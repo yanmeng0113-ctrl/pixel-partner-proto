@@ -1,0 +1,36 @@
+; Engine configuration file.
+; 《像素拍档》Pixel Partner — Web 可玩版（Godot 4.4）
+
+config_version=5
+
+[application]
+
+config/name="像素拍档"
+config/description="实拍收服像素宠物：遇见→拍照收服→像素化→喂养升级→学技能→打怪探索→二段进化"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.4", "GL Compatibility")
+config/icon="res://assets/icons/ic-07.png"
+
+[autoload]
+
+State="*res://scripts/state.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+window/handheld/orientation="landscape"
+
+[gui]
+
+theme/default_font="res://NotoSansCJK-Regular.ttc"
+theme/default_font_size=20
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+environment/defaults/default_clear_color=Color(0.09, 0.11, 0.16, 1)
