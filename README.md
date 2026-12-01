@@ -1,1 +1,26 @@
-# pixel-partner-proto
+# 《像素拍档》Pixel Partner — 可玩原型
+
+实拍收服像素宠物：遇见 → 拍照收服 → 像素化 → 喂养培养升级 → 学技能 → 打怪探索 → 二段进化。
+
+- **在线试玩**：GitHub Pages（见仓库 Pages 地址，由 Actions 自动部署 Web 构建）
+- **引擎**：Godot 4.4.1（Web 导出，thread support off）
+- **设计基线**：GDD v3.2 冻结稿（框架案/完整包存于制作目录，未随仓发布）
+
+## 仓库内容
+
+| 路径 | 内容 |
+|---|---|
+| `game/` | Godot 工程源码：`project.godot`、`main.tscn`、`scripts/`（gamedata 数值表 / state 存档 / main 全流程 UI 与战斗）、`samples/index.json` 样本索引 |
+| `docs/` | 素材包三份 MANIFEST（物种一段 / 二段进化 / 背景图标）＋样本照片来源清单（Wikimedia Commons 开放许可，逐张登记） |
+| `qa/` | 无头实玩驱动 `drive.js` ＋全程步骤 `stepsFINAL2.json`（收服→喂养→学技能→进化→委托→战斗→重进存档） |
+| `.github/workflows/` | 部署流水线：拉取 Web 构建包 → 校验 sha256 → 发布 GitHub Pages |
+
+## 素材纪律
+
+游戏内视觉全部走素材包：专属生成原画 → 品红色键去背 → sprite＋rects＋源文件留档。猫/狗花色用 Gate 0 对照包（BC/BD 系列），其余物种 PS 系列、二段进化 PE 系列、背景 BG 系列、图标 IC 系列，清单见 `docs/`。
+
+## 已知边界（原型口径）
+
+- 上传照片的「生成」在本原型中为花色确认＋对照包匹配；实时 AI 重绘＋True Pixel 修格为离线管线与后续后端事项。
+- 一期只做二段进化；溪流湿地章节为二期。
+- 本构建为 Web 验证版；正式容器（微信小程序）为后续阶段。
