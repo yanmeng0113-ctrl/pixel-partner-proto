@@ -1,0 +1,97 @@
+[
+ {
+  "file": "sample_cat_black_01.jpg",
+  "species": "cat",
+  "coat": "black"
+ },
+ {
+  "file": "sample_cat_calico_01.jpg",
+  "species": "cat",
+  "coat": "calico"
+ },
+ {
+  "file": "sample_cat_orange_01.jpg",
+  "species": "cat",
+  "coat": "orange"
+ },
+ {
+  "file": "sample_cat_siamese_01.jpg",
+  "species": "cat",
+  "coat": "siamese"
+ },
+ {
+  "file": "sample_cat_tabby_01.jpg",
+  "species": "cat",
+  "coat": "tabby"
+ },
+ {
+  "file": "sample_cat_white_01.jpg",
+  "species": "cat",
+  "coat": "white"
+ },
+ {
+  "file": "sample_dog_bordercollie_01.jpg",
+  "species": "dog",
+  "coat": "bordercollie"
+ },
+ {
+  "file": "sample_dog_dalmatian_01.jpg",
+  "species": "dog",
+  "coat": "dalmatian"
+ },
+ {
+  "file": "sample_dog_goldenretriever_01.jpg",
+  "species": "dog",
+  "coat": "golden"
+ },
+ {
+  "file": "sample_dog_husky_01.jpg",
+  "species": "dog",
+  "coat": "husky"
+ },
+ {
+  "file": "sample_dog_labrador_01.jpg",
+  "species": "dog",
+  "coat": "yellowlab"
+ },
+ {
+  "file": "sample_dog_shiba_01.jpg",
+  "species": "dog",
+  "coat": "shiba"
+ },
+ {
+  "file": "sample_frog_01.jpg",
+  "species": "frog",
+  "coat": "frog"
+ },
+ {
+  "file": "sample_goldfish_01.jpg",
+  "species": "goldfish",
+  "coat": "goldfish"
+ },
+ {
+  "file": "sample_koi_01.jpg",
+  "species": "koi",
+  "coat": "koi"
+ },
+ {
+  "file": "sample_pigeon_01.jpg",
+  "species": "pigeon",
+  "coat": "pigeon"
+ },
+ {
+  "file": "sample_rabbit_01.jpg",
+  "species": "rabbit",
+  "coat": "rabbit"
+ },
+ {
+  "file": "sample_sparrow_01.jpg",
+  "species": "sparrow",
+  "coat": "sparrow"
+ },
+ {
+  "file": "sample_turtle_01.jpg",
+  "species": "turtle",
+  "coat": "turtle"
+ }
+]
