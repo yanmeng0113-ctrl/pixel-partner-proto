@@ -656,6 +656,15 @@ func _cap_show_confirm() -> void:
 	v.add_child(cap_feat_label)
 	_cap_rebuild_coats()
 	_cap_update_features()
+	if not cap_from_upload:
+		var cred := _credit_for_sample_file(cap_photo_ref.get_file())
+		var credit_line := "署名：" + _credit_author_text(cred)
+		var lic := String(cred.get("license", "")).strip_edges() if not cred.is_empty() else ""
+		if lic != "":
+			credit_line += "  ·  " + lic
+		var credit_l := lbl(credit_line, 14, Color(0.75, 0.8, 0.9))
+		credit_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.add_child(credit_l)
 	var brow := HBoxContainer.new()
 	brow.add_theme_constant_override("separation", 12)
 	cap_stage.add_child(brow)
@@ -1718,7 +1727,7 @@ func _build_credits() -> void:
 		list.add_child(lbl("致谢清单见 docs/SAMPLE-SOURCES.md。", 16))
 	else:
 		for e in items:
-			var line := String(e.get("label", "")) + "  ·  " + String(e.get("author", "")) + "  ·  " + String(e.get("license", ""))
+			var line := String(e.get("label", "")) + "  ·  " + _credit_author_text(e) + "  ·  " + String(e.get("license", ""))
 			if not bool(e.get("in_sample_library", true)):
 				line += "  （来源清单收录，当前试玩样本库未放入）"
 			list.add_child(lbl(line, 15, Color(0.9, 0.92, 0.96)))
@@ -1733,6 +1742,22 @@ func _load_sample_credits() -> Dictionary:
 		if typeof(parsed) == TYPE_DICTIONARY:
 			return parsed
 	return {}
+
+func _credit_for_sample_file(filename: String) -> Dictionary:
+	var credits := _load_sample_credits()
+	var items: Array = credits.get("items", [])
+	for e in items:
+		if typeof(e) == TYPE_DICTIONARY and String(e.get("file", "")) == filename:
+			return e
+	return {}
+
+func _credit_author_text(entry: Dictionary) -> String:
+	if entry.is_empty():
+		return "作者未从来源页取到"
+	var author_val: Variant = entry.get("author", null)
+	if typeof(author_val) == TYPE_STRING and String(author_val).strip_edges() != "":
+		return String(author_val).strip_edges()
+	return "作者未从来源页取到"
 
 func _show_credits() -> void:
 	if credits_layer == null:
