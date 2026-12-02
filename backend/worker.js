@@ -222,6 +222,8 @@ function memCount(key, windowMs) {
 }
 
 async function incrementWindow(cache, url, windowSeconds) {
+  const mem = memCount(url, windowSeconds * 1000);
+  let cached = 0;
   if (cache && typeof cache.match === "function") {
     try {
       const req = new Request(url, { method: "GET" });
@@ -234,12 +236,12 @@ async function incrementWindow(cache, url, windowSeconds) {
       await cache.put(req, new Response(String(count), {
         headers: { "Cache-Control": `max-age=${windowSeconds}`, "Content-Type": "text/plain" },
       }));
-      return count;
+      cached = count;
     } catch {
-      // fall through to memory
+      cached = 0;
     }
   }
-  return memCount(url, windowSeconds * 1000);
+  return Math.max(mem, cached);
 }
 
 export async function rateLimitOk(request, env) {
@@ -247,8 +249,10 @@ export async function rateLimitOk(request, env) {
   const minute = Math.floor(Date.now() / 60000);
   const day = Math.floor(Date.now() / 86400000);
   const cache = (typeof caches !== "undefined" && caches.default) ? caches.default : (env && env.__cache) || null;
-  const perMin = await incrementWindow(cache, `https://pixel-partner-rate.invalid/m/${ip}/${minute}`, 120);
-  const perDay = await incrementWindow(cache, `https://pixel-partner-rate.invalid/d/${ip}/${day}`, 172800);
+  // Cache API only persists URLs on this Worker's own origin; a dummy .invalid host is ignored.
+  const base = new URL(request.url).origin;
+  const perMin = await incrementWindow(cache, `${base}/__rate/m/${ip}/${minute}`, 120);
+  const perDay = await incrementWindow(cache, `${base}/__rate/d/${ip}/${day}`, 172800);
   if (perMin > RATE_PER_MINUTE || perDay > RATE_PER_DAY) return false;
   return true;
 }
