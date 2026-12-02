@@ -1,10 +1,16 @@
 // 《像素拍档》识别后端：接收照片 base64 → 预检 → Workers AI 视觉模型识别物种/花色/关键特征 → 校验归一化后返回
 // 合同：POST /recognize {"image":"<base64,无data:前缀>"}
 //   成功 → {"ok":true,"species","coat","features":[],"confidence"}
-//   失败 → {"ok":false,"reason"}  reason: no_animal | uncertain | face | rate_limited | forbidden | bad_json | bad_image | ai_error | parse | not_found
+//   失败 → {"ok":false,"reason"}  reason: no_animal | uncertain | face | rate_limited | budget | forbidden | bad_json | bad_image | ai_error | parse | not_found
 //
-// 安全口径（演示包）：不向游戏客户端下发密钥。浏览器请求必须来自允许的 Origin；
-// 按 IP 限流。可选 Worker 密钥 RECOG_DEV_KEY 仅供无 Origin 的调试调用（curl / wrangler），不得写入游戏导出。
+// Origin 白名单不是鉴权，只拦浏览器跨站（CORS）。curl 等非浏览器客户端可以伪造 Origin 头，仍可能通过。
+// 不要把密钥写进游戏客户端或导出包。可选 Worker 密钥 RECOG_DEV_KEY 仅供无 Origin 的调试调用（curl / wrangler）。
+//
+// 限流用 SQLite Durable Object（Workers 免费版可用），不写 Workers KV，以免撞上免费版每天约 1000 次 KV 写入上限。
+//   单 IP：每分钟 8 次、每天 40 次（IPv6 按 /64 聚合）。所有通过来源检查的 POST /recognize 都计数，含被拒请求。
+//   全站共同日预算：每天 80 次实际调用 Workers AI（预检拒绝不计入预算），防止刷爆模型配额。
+// 日切按 UTC 00:00（北京时间 08:00）。Durable Object 不可用时拒绝请求，不再退化为单实例内存计数。
+// Workers Rate Limiting binding 周期只有 10/60 秒、且按机房近似计数，无法单独落实全站日预算，故本方案以 Durable Object 为准。
 
 export const SPECIES = ["cat", "dog", "sparrow", "pigeon", "frog", "turtle", "rabbit", "goldfish", "koi"];
 export const COATS = {
@@ -17,6 +23,7 @@ export const FEATURE_MAX_LEN = 32;
 export const FEATURE_MAX_COUNT = 4;
 export const RATE_PER_MINUTE = 8;
 export const RATE_PER_DAY = 40;
+export const GLOBAL_AI_PER_DAY = 80;
 export const MIN_IMAGE_SIDE = 32;
 export const SOLID_BYTES_PER_PIXEL = 0.02;
 
@@ -208,68 +215,174 @@ export function authorizeRequest(request, env) {
   return { ok: false, reason: "forbidden" };
 }
 
-const memRate = new Map();
-
-function memCount(key, windowMs) {
-  const now = Date.now();
-  const rec = memRate.get(key);
-  if (!rec || now - rec.start >= windowMs) {
-    memRate.set(key, { start: now, count: 1 });
-    return 1;
-  }
-  rec.count += 1;
-  return rec.count;
+export function utcMinuteKey(now = Date.now()) {
+  return Math.floor(now / 60000);
 }
 
-async function incrementWindow(cache, url, windowSeconds) {
-  const mem = memCount(url, windowSeconds * 1000);
-  let cached = 0;
-  if (cache && typeof cache.match === "function") {
-    try {
-      const req = new Request(url, { method: "GET" });
-      const hit = await cache.match(req);
-      let count = 1;
-      if (hit) {
-        const n = parseInt(await hit.text(), 10);
-        count = (Number.isFinite(n) ? n : 0) + 1;
-      }
-      await cache.put(req, new Response(String(count), {
-        headers: { "Cache-Control": `max-age=${windowSeconds}`, "Content-Type": "text/plain" },
-      }));
-      cached = count;
-    } catch {
-      cached = 0;
+export function utcDayKey(now = Date.now()) {
+  return Math.floor(now / 86400000);
+}
+
+export function ipv6Prefix64(ip) {
+  let s = String(ip || "").trim();
+  s = s.replace(/^\[/, "").replace(/\]$/, "").split("%")[0];
+  if (!s) return "0000:0000:0000:0000";
+  const lastColon = s.lastIndexOf(":");
+  if (s.includes(".") && lastColon !== -1) {
+    // IPv4-mapped / dotted suffix: keep the IPv6 prefix logic on the hex part only
+    s = s.slice(0, lastColon);
+  }
+  let hextets;
+  if (s.includes("::")) {
+    const [left, right] = s.split("::");
+    const l = left ? left.split(":").filter(Boolean) : [];
+    const r = right ? right.split(":").filter(Boolean) : [];
+    const fill = Math.max(0, 8 - l.length - r.length);
+    hextets = [...l, ...Array(fill).fill("0"), ...r];
+  } else {
+    hextets = s.split(":").filter(Boolean);
+  }
+  while (hextets.length < 8) hextets.push("0");
+  return hextets.slice(0, 4).map((h) => h.toLowerCase().padStart(4, "0")).join(":");
+}
+
+export function rateLimitSubject(ip) {
+  const raw = String(ip || "unknown").trim() || "unknown";
+  if (raw.includes(":")) return "v6:" + ipv6Prefix64(raw);
+  return "v4:" + raw;
+}
+
+class MemoryStorage {
+  constructor() {
+    this.map = new Map();
+  }
+  async get(key) {
+    return this.map.has(key) ? this.map.get(key) : undefined;
+  }
+  async put(key, value) {
+    this.map.set(key, value);
+  }
+}
+
+export function createMemoryLimiter() {
+  return new RecogLimiter(new MemoryStorage());
+}
+
+export class RecogLimiter {
+  constructor(storage) {
+    this.storage = storage;
+  }
+
+  async _load() {
+    const data = await this.storage.get("counts");
+    if (data && typeof data === "object") return data;
+    return { minutes: {}, days: {}, global: {} };
+  }
+
+  async _save(data) {
+    await this.storage.put("counts", data);
+  }
+
+  _prune(data, minute, day) {
+    for (const k of Object.keys(data.minutes || {})) {
+      if (!k.endsWith(":" + minute)) delete data.minutes[k];
+    }
+    for (const k of Object.keys(data.days || {})) {
+      if (!k.endsWith(":" + day)) delete data.days[k];
+    }
+    for (const k of Object.keys(data.global || {})) {
+      if (k !== String(day)) delete data.global[k];
     }
   }
-  return Math.max(mem, cached);
+
+  async checkAndCountIp(ip, now = Date.now()) {
+    const subject = rateLimitSubject(ip);
+    const minute = utcMinuteKey(now);
+    const day = utcDayKey(now);
+    const data = await this._load();
+    this._prune(data, minute, day);
+    const mk = `${subject}:${minute}`;
+    const dk = `${subject}:${day}`;
+    const perMin = data.minutes[mk] || 0;
+    const perDay = data.days[dk] || 0;
+    if (perMin >= RATE_PER_MINUTE || perDay >= RATE_PER_DAY) {
+      await this._save(data);
+      return { ok: false, reason: "rate_limited", perMin, perDay };
+    }
+    data.minutes[mk] = perMin + 1;
+    data.days[dk] = perDay + 1;
+    await this._save(data);
+    return { ok: true, reason: null, perMin: perMin + 1, perDay: perDay + 1 };
+  }
+
+  async consumeGlobalAi(now = Date.now()) {
+    const day = utcDayKey(now);
+    const data = await this._load();
+    for (const k of Object.keys(data.global || {})) {
+      if (k !== String(day)) delete data.global[k];
+    }
+    const used = data.global[String(day)] || 0;
+    if (used >= GLOBAL_AI_PER_DAY) {
+      await this._save(data);
+      return { ok: false, reason: "budget", used };
+    }
+    data.global[String(day)] = used + 1;
+    await this._save(data);
+    return { ok: true, reason: null, used: used + 1 };
+  }
+}
+
+// SQLite Durable Object（wrangler: class_name = RecogLimiterDO, new_sqlite_classes）。
+// 不 import "cloudflare:workers"，以便 Node 单测直接引用本文件。
+export class RecogLimiterDO {
+  constructor(state, _env) {
+    this.limiter = new RecogLimiter(state.storage);
+  }
+  async checkAndCountIp(ip, now) {
+    return this.limiter.checkAndCountIp(ip, now);
+  }
+  async consumeGlobalAi(now) {
+    return this.limiter.consumeGlobalAi(now);
+  }
+}
+
+export function getLimiter(env) {
+  if (env && env.__limiter) return env.__limiter;
+  const ns = env && env.RECOG_LIMITER;
+  if (ns && typeof ns.idFromName === "function" && typeof ns.get === "function") {
+    return ns.get(ns.idFromName("global"));
+  }
+  return null;
+}
+
+function clockNow(env) {
+  if (env && typeof env.__now === "number" && Number.isFinite(env.__now)) return env.__now;
+  return Date.now();
 }
 
 export async function rateLimitOk(request, env) {
-  const ip = encodeURIComponent(clientIp(request));
-  const minute = Math.floor(Date.now() / 60000);
-  const day = Math.floor(Date.now() / 86400000);
-  const kv = env && env.RATE_KV;
-  // workers.dev 上 Cache API 不会跨请求持久化；用 KV 做共享计数，内存只作同隔离的补齐。
-  const perMin = await incrementStore(kv, `m:${ip}:${minute}`, 120);
-  const perDay = await incrementStore(kv, `d:${ip}:${day}`, 172800);
-  if (perMin > RATE_PER_MINUTE || perDay > RATE_PER_DAY) return false;
-  return true;
+  const limiter = getLimiter(env);
+  if (!limiter || typeof limiter.checkAndCountIp !== "function") return false;
+  try {
+    const r = await limiter.checkAndCountIp(clientIp(request), clockNow(env));
+    return !!(r && r.ok);
+  } catch {
+    return false;
+  }
 }
 
-async function incrementStore(kv, key, ttlSeconds) {
-  const mem = memCount(key, ttlSeconds * 1000);
-  let remote = 0;
-  if (kv && typeof kv.get === "function") {
-    try {
-      const cur = parseInt((await kv.get(key)) || "0", 10);
-      remote = (Number.isFinite(cur) ? cur : 0) + 1;
-      await kv.put(key, String(remote), { expirationTtl: Math.max(60, ttlSeconds) });
-    } catch {
-      remote = 0;
-    }
+async function consumeAiBudget(env) {
+  const limiter = getLimiter(env);
+  if (!limiter || typeof limiter.consumeGlobalAi !== "function") {
+    return { ok: false, reason: "budget" };
   }
-  return Math.max(mem, remote);
+  try {
+    return await limiter.consumeGlobalAi(clockNow(env));
+  } catch {
+    return { ok: false, reason: "budget" };
+  }
 }
+
 
 function b64ToBytes(b64) {
   try {
@@ -312,6 +425,10 @@ export default {
     if (!bytes) return json({ ok: false, reason: "bad_image" }, 400, cors);
     const pre = precheckImage(bytes);
     if (!pre.ok) return json({ ok: false, reason: pre.reason }, 200, cors);
+    const budget = await consumeAiBudget(env);
+    if (!budget.ok) {
+      return json({ ok: false, reason: "budget" }, 429, cors);
+    }
     let out;
     try {
       const r = await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", { prompt: PROMPT, image: b64, max_tokens: 400 });

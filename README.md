@@ -2,7 +2,8 @@
 
 实拍收服像素宠物：遇见 → 拍照收服 → 按花色匹配已有像素形象 → 喂养培养升级 → 学技能 → 打怪探索 → 二段进化。
 
-- **在线试玩**：GitHub Pages（见仓库 Pages 地址，由 Actions 自动部署 Web 构建）
+- **在线试玩**：https://yanmeng0113-ctrl.github.io/pixel-partner-proto/（Actions 从 GitHub Release `pages-web-build` 部署 Web 构建）
+- **当前线上包对应的仓库提交**：`56f616319241db5b4aefc2c414ed2de12e998208`（本分支对游戏脚本与试玩相关文件的修改，需重新导出并部署 Pages 后才会出现在现网；识别 Worker 的修改需另行部署后生效）
 - **引擎**：Godot 4.4.1（Web 导出，thread support off）
 - **设计基线**：GDD v3.2 冻结稿（框架案/完整包存于制作目录，未随仓发布）
 
@@ -10,8 +11,8 @@
 
 | 路径 | 内容 |
 |---|---|
-| `game/` | Godot 工程源码：`project.godot`、`main.tscn`、`scripts/`（gamedata 数值表 / state 存档 / main 全流程 UI 与战斗）、`samples/index.json` 样本索引 |
-| `backend/` | 识别 Worker 源码与本地单测。安全与发布步骤见 `docs/DEMO-FIXES-AND-DEPLOY.md` |
+| `game/` | Godot 工程源码：`project.godot`、`main.tscn`、`scripts/`（gamedata 数值表 / state 存档 / main 全流程 UI 与战斗）、`samples/index.json` 样本索引、`samples/credits.json` 样本致谢 |
+| `backend/` | 识别 Worker 源码、Durable Object 限流与本地单测。发布步骤见 `docs/DEMO-FIXES-AND-DEPLOY.md` |
 | `docs/` | 素材包三份 MANIFEST（物种一段 / 二段进化 / 背景图标）＋样本照片来源清单（Wikimedia Commons 开放许可，逐张登记） |
 | `qa/` | 无头实玩驱动 `drive.js` ＋全程步骤 `stepsFINAL2.json`（收服→喂养→学技能→进化→委托→战斗→重进存档） |
 | `.github/workflows/` | 部署流水线：拉取 Web 构建包 → 校验 sha256 → 发布 GitHub Pages |
@@ -25,3 +26,5 @@
 - 上传照片在本原型中为识别物种/花色后按花色**匹配已有像素形象**，原图进入档案；不是按这张照片即时生成独一无二的像素宠。离线重绘管线为后续事项。
 - 一期只做二段进化；溪流湿地章节为二期。
 - 本构建为 Web 验证版；正式容器（微信小程序）为后续阶段。
+- 识别接口的 Origin 白名单只拦浏览器跨站，不是鉴权；`curl` 伪造 Origin 仍可能通过。详情见 `docs/DEMO-FIXES-AND-DEPLOY.md`。
+- 样本照片来自 Wikimedia Commons（CC BY / BY-SA / GFDL / 公有领域），游戏内「样本致谢」与 `docs/SAMPLE-SOURCES.md` 列出作者与许可。重新导出并部署后，公开试玩页才能看到署名。

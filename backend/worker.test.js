@@ -10,6 +10,13 @@ import {
   authorizeRequest,
   CONFIDENCE_MIN,
   SOLID_BYTES_PER_PIXEL,
+  RATE_PER_MINUTE,
+  RATE_PER_DAY,
+  GLOBAL_AI_PER_DAY,
+  createMemoryLimiter,
+  rateLimitSubject,
+  ipv6Prefix64,
+  RecogLimiterDO,
 } from "./worker.js";
 import worker from "./worker.js";
 
@@ -169,6 +176,7 @@ test("GET / still answers the health check", async () => {
 test("POST /recognize from a foreign origin is forbidden and does not call the model", async () => {
   let called = false;
   const env = {
+    __limiter: createMemoryLimiter(),
     AI: { run: async () => { called = true; return { response: "{}" }; } },
   };
   const res = await worker.fetch(new Request("https://pixel-partner-recognize.example/recognize", {
@@ -184,6 +192,7 @@ test("POST /recognize from a foreign origin is forbidden and does not call the m
 test("precheck rejects a solid-blue-sized JPEG without calling the model", async () => {
   let called = false;
   const env = {
+    __limiter: createMemoryLimiter(),
     AI: { run: async () => { called = true; return { response: "{\"species\":\"turtle\",\"confidence\":1}" }; } },
   };
   const bytes = makeJpeg(640, 480, 2086);
@@ -201,4 +210,150 @@ test("precheck rejects a solid-blue-sized JPEG without calling the model", async
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { ok: false, reason: "no_animal" });
   assert.equal(called, false);
+});
+
+function allowedPost(body, extraHeaders = {}) {
+  return new Request("https://pixel-partner-recognize.example/recognize", {
+    method: "POST",
+    headers: {
+      Origin: "https://yanmeng0113-ctrl.github.io",
+      "Content-Type": "application/json",
+      ...extraHeaders,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+function detailedJpegB64() {
+  return Buffer.from(makeJpeg(320, 240, 20000)).toString("base64");
+}
+
+test("RecogLimiter enforces per-IP per-minute cap", async () => {
+  const lim = createMemoryLimiter();
+  const t0 = Date.UTC(2026, 11, 2, 0, 0, 0);
+  for (let i = 0; i < RATE_PER_MINUTE; i++) {
+    const r = await lim.checkAndCountIp("1.2.3.4", t0);
+    assert.equal(r.ok, true, `call ${i + 1}`);
+  }
+  const over = await lim.checkAndCountIp("1.2.3.4", t0);
+  assert.equal(over.ok, false);
+  assert.equal(over.reason, "rate_limited");
+  assert.equal((await lim.checkAndCountIp("1.2.3.4", t0 + 60000)).ok, true);
+  assert.equal((await lim.checkAndCountIp("5.6.7.8", t0)).ok, true);
+});
+
+test("RecogLimiter enforces per-IP daily cap and resets at the next UTC day", async () => {
+  const lim = createMemoryLimiter();
+  const t0 = Date.UTC(2026, 11, 2, 0, 0, 0);
+  for (let i = 0; i < RATE_PER_DAY; i++) {
+    const r = await lim.checkAndCountIp("1.2.3.4", t0 + i * 60000);
+    assert.equal(r.ok, true, `call ${i + 1}`);
+  }
+  const over = await lim.checkAndCountIp("1.2.3.4", t0 + RATE_PER_DAY * 60000);
+  assert.equal(over.ok, false);
+  assert.equal(over.reason, "rate_limited");
+  assert.equal((await lim.checkAndCountIp("1.2.3.4", t0 + 86400000)).ok, true);
+});
+
+test("RecogLimiter enforces the global daily AI budget and resets next UTC day", async () => {
+  const lim = createMemoryLimiter();
+  const t0 = Date.UTC(2026, 11, 2, 0, 0, 0);
+  for (let i = 0; i < GLOBAL_AI_PER_DAY; i++) {
+    assert.equal((await lim.consumeGlobalAi(t0)).ok, true, `budget ${i + 1}`);
+  }
+  const over = await lim.consumeGlobalAi(t0);
+  assert.equal(over.ok, false);
+  assert.equal(over.reason, "budget");
+  assert.equal((await lim.consumeGlobalAi(t0 + 86400000)).ok, true);
+});
+
+test("IPv6 addresses in the same /64 share a rate-limit subject", () => {
+  assert.equal(ipv6Prefix64("2a09:bac5:d4c1:16d8:0000:0000:01ad:0045"), "2a09:bac5:d4c1:16d8");
+  assert.equal(rateLimitSubject("2a09:bac5:d4c1:16d8::1ad:45"), rateLimitSubject("2a09:bac5:d4c1:16d8:0:0:1ad:99"));
+  assert.notEqual(rateLimitSubject("2a09:bac5:d4c1:16d8::1"), rateLimitSubject("2a09:bac5:d4c1:16d9::1"));
+  assert.equal(rateLimitSubject("203.0.113.9"), "v4:203.0.113.9");
+});
+
+test("POST /recognize is 429 after the per-IP minute cap and does not call the model", async () => {
+  const limiter = createMemoryLimiter();
+  let called = 0;
+  const env = {
+    __limiter: limiter,
+    AI: { run: async () => { called += 1; return { response: "{\"species\":\"turtle\",\"coat\":\"turtle\",\"features\":[\"褐色背甲\"],\"confidence\":1}" }; } },
+  };
+  const t0 = Date.UTC(2026, 11, 2, 12, 0, 0);
+  env.__now = t0;
+  for (let i = 0; i < RATE_PER_MINUTE; i++) {
+    assert.equal((await limiter.checkAndCountIp("198.51.100.10", t0)).ok, true);
+  }
+  const res = await worker.fetch(allowedPost({ image: detailedJpegB64() }, { "CF-Connecting-IP": "198.51.100.10" }), env);
+  assert.equal(res.status, 429);
+  assert.equal((await res.json()).reason, "rate_limited");
+  assert.equal(called, 0);
+});
+
+test("precheck rejection counts toward the IP cap but not the global AI budget", async () => {
+  const limiter = createMemoryLimiter();
+  const env = {
+    __limiter: limiter,
+    AI: { run: async () => { throw new Error("model should not run"); } },
+  };
+  const t0 = Date.UTC(2026, 11, 2, 12, 0, 0);
+  env.__now = t0;
+  const bytes = makeJpeg(640, 480, 2086);
+  const res = await worker.fetch(allowedPost({ image: Buffer.from(bytes).toString("base64") }, { "CF-Connecting-IP": "198.51.100.20" }), env);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).reason, "no_animal");
+  const afterIp = await limiter.checkAndCountIp("198.51.100.20", t0);
+  assert.equal(afterIp.ok, true);
+  assert.equal(afterIp.perMin, 2);
+  const budget = await limiter.consumeGlobalAi(t0);
+  assert.equal(budget.ok, true);
+  assert.equal(budget.used, 1);
+});
+
+test("global AI budget is enforced on POST /recognize and skips the model", async () => {
+  const limiter = createMemoryLimiter();
+  const t0 = Date.UTC(2026, 11, 2, 12, 0, 0);
+  for (let i = 0; i < GLOBAL_AI_PER_DAY; i++) {
+    assert.equal((await limiter.consumeGlobalAi(t0)).ok, true);
+  }
+  let called = 0;
+  const env = {
+    __limiter: limiter,
+    AI: { run: async () => { called += 1; return { response: "{}" }; } },
+  };
+  env.__now = t0;
+  const res = await worker.fetch(allowedPost({ image: detailedJpegB64() }, { "CF-Connecting-IP": "198.51.100.30" }), env);
+  assert.equal(res.status, 429);
+  assert.equal((await res.json()).reason, "budget");
+  assert.equal(called, 0);
+});
+
+test("missing limiter fails closed without calling the model", async () => {
+  let called = false;
+  const env = {
+    AI: { run: async () => { called = true; return { response: "{}" }; } },
+  };
+  const res = await worker.fetch(allowedPost({ image: detailedJpegB64() }), env);
+  assert.equal(res.status, 429);
+  assert.equal((await res.json()).reason, "rate_limited");
+  assert.equal(called, false);
+});
+
+test("RecogLimiterDO delegates to the same limiter logic", async () => {
+  const store = new Map();
+  const state = {
+    storage: {
+      async get(key) { return store.get(key); },
+      async put(key, value) { store.set(key, value); },
+    },
+  };
+  const dos = new RecogLimiterDO(state, {});
+  const t0 = Date.UTC(2026, 11, 2, 0, 0, 0);
+  for (let i = 0; i < RATE_PER_MINUTE; i++) {
+    assert.equal((await dos.checkAndCountIp("10.0.0.1", t0)).ok, true);
+  }
+  assert.equal((await dos.checkAndCountIp("10.0.0.1", t0)).ok, false);
+  assert.equal((await dos.consumeGlobalAi(t0)).ok, true);
 });
