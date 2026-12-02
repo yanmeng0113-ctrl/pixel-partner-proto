@@ -248,13 +248,27 @@ export async function rateLimitOk(request, env) {
   const ip = encodeURIComponent(clientIp(request));
   const minute = Math.floor(Date.now() / 60000);
   const day = Math.floor(Date.now() / 86400000);
-  const cache = (typeof caches !== "undefined" && caches.default) ? caches.default : (env && env.__cache) || null;
-  // Cache API only persists URLs on this Worker's own origin; a dummy .invalid host is ignored.
-  const base = new URL(request.url).origin;
-  const perMin = await incrementWindow(cache, `${base}/__rate/m/${ip}/${minute}`, 120);
-  const perDay = await incrementWindow(cache, `${base}/__rate/d/${ip}/${day}`, 172800);
+  const kv = env && env.RATE_KV;
+  // workers.dev 上 Cache API 不会跨请求持久化；用 KV 做共享计数，内存只作同隔离的补齐。
+  const perMin = await incrementStore(kv, `m:${ip}:${minute}`, 120);
+  const perDay = await incrementStore(kv, `d:${ip}:${day}`, 172800);
   if (perMin > RATE_PER_MINUTE || perDay > RATE_PER_DAY) return false;
   return true;
+}
+
+async function incrementStore(kv, key, ttlSeconds) {
+  const mem = memCount(key, ttlSeconds * 1000);
+  let remote = 0;
+  if (kv && typeof kv.get === "function") {
+    try {
+      const cur = parseInt((await kv.get(key)) || "0", 10);
+      remote = (Number.isFinite(cur) ? cur : 0) + 1;
+      await kv.put(key, String(remote), { expirationTtl: Math.max(60, ttlSeconds) });
+    } catch {
+      remote = 0;
+    }
+  }
+  return Math.max(mem, remote);
 }
 
 function b64ToBytes(b64) {

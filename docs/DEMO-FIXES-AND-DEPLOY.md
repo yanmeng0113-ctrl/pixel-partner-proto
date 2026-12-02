@@ -11,6 +11,8 @@ cd backend
 # 可选：仅供 curl / wrangler 调试的无 Origin 调用；不要写进 Godot 导出
 # npx wrangler secret put RECOG_DEV_KEY
 npx wrangler deploy worker.js --name pixel-partner-recognize
+# 需保留 Workers AI 绑定 name=AI，以及限流 KV 绑定 name=RATE_KV
+# （namespace: pixel-partner-recognize-rate / f1b6aed9e6b844a58ba613867e9c6b36）
 ```
 
 发布后请确认：
