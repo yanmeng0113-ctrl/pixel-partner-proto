@@ -1,0 +1,9 @@
+# Local export/import artifacts (not part of the source PR)
+/game/.godot/
+/game/NotoSansCJK-Regular.ttc
+/game/assets/
+/game/samples/*.jpg
+/game/samples/*.png
+/game/samples/*.webp
+/build/
+/game/**/*.import

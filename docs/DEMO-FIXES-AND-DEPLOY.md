@@ -35,8 +35,8 @@ cd backend && npm test
 
 1. 用 Godot **4.4.1** 打开 `game/`（Web 预设已关闭 thread support）。
 2. 按现有 Web 预设导出到 `../build/web/index.html`（导出目录可按本机习惯调整，不要把密钥或 `.env` 打进包）。
-3. 将导出的 `web/` 打成 `build.zip`。
-4. 更新流水线使用的 Drive 文件（id 见 `.github/workflows/deploy-pages.yml`），或改为仓库内构建产物。
-5. 把工作流里的 sha256 改成新包的值，再合并到 `main`（或手动 `workflow_dispatch`）以部署 Pages。
+3. 将导出的 `web/` 打成 `build.zip`（压缩包根目录为 `web/`）。
+4. 把 `build.zip` 上传到本仓库 GitHub Release 标签 `pages-web-build`（可用 `gh release upload pages-web-build build.zip --clobber`，若标签不存在则先 `gh release create`）。
+5. 把 `.github/workflows/deploy-pages.yml` 里的 sha256 改成新包的值，推到 `main`（或手动 `workflow_dispatch`）以部署 Pages。
 
 未完成第 2 步时，https://yanmeng0113-ctrl.github.io/pixel-partner-proto/ 仍是旧构建。

@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  release:
+    types: [published, released]
 
 permissions:
   contents: read
@@ -21,18 +23,13 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Download web build package (Google Drive)
+      - name: Download web build package (GitHub Release)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          URL="https://drive.usercontent.google.com/download?id=13e-27tHtPAQd_H7UCvk4JPhTNzDdErUY&export=download&confirm=t"
-          ok=0
-          for i in $(seq 1 30); do
-            if curl -fL --retry 3 -o build.zip "$URL"; then ok=1; break; fi
-            echo "download attempt $i failed, retry in 20s"
-            sleep 20
-          done
-          [ "$ok" = "1" ] || { echo "build package download failed"; exit 1; }
-          echo "4c547b54f40b7e83af33c65d37eaa6ecb1655db640a4894d2a5f8057267077b9  build.zip" | sha256sum -c -
+          gh release download pages-web-build --repo "${{ github.repository }}" --pattern build.zip
+          echo "9970525c1630e53fa9e02be3d54386568117e95438e0981b77186488b318e761  build.zip" | sha256sum -c -
           mkdir -p site unpack
           unzip -q build.zip -d unpack
           cp -r unpack/web/. site/
