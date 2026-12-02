@@ -535,7 +535,7 @@ func _on_recog_done(result: int, code: int, _headers: PackedStringArray, body: P
 		return
 	if code == 429:
 		# 可能是单 IP 限流或全站日预算用尽，正文 reason 再细分
-		var limited := JSON.parse_string(body.get_string_from_utf8())
+		var limited: Variant = JSON.parse_string(body.get_string_from_utf8())
 		if typeof(limited) == TYPE_DICTIONARY and String(limited.get("reason", "")) == "budget":
 			_recog_abort("今日全站识别次数已用完，请明天再试")
 		else:
