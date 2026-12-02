@@ -21,6 +21,11 @@ var cap_species: String = ""
 var cap_coat: String = ""
 var cap_from_upload: bool = false
 var cap_upload_bytes: PackedByteArray = PackedByteArray()
+var cap_recog_features: Array = []
+var cap_recog_label: String = ""
+var cap_http: HTTPRequest = null
+
+const RECOG_URL := "https://pixel-partner-recognize.yanmeng0113.workers.dev/recognize"
 
 # 战斗态（见 battle 段）
 var battle: Dictionary = {}
@@ -361,7 +366,7 @@ func _cap_show_source_choice() -> void:
 	var v2 := VBoxContainer.new()
 	p2.add_child(v2)
 	v2.add_child(lbl("上传我的照片", 22))
-	v2.add_child(lbl("上传你自己拍的照片：系统给出识别候选，你确认物种与花色后按最近素材包匹配生成像素版。", 15, Color(0.8, 0.85, 0.95)))
+	v2.add_child(lbl("上传你自己拍的照片：AI 识别物种与花色，你确认后按最近素材包匹配生成像素版。", 15, Color(0.8, 0.85, 0.95)))
 	var bb2 := btn("选择照片上传", 200)
 	bb2.pressed.connect(_cap_upload)
 	v2.add_child(bb2)
@@ -450,12 +455,70 @@ func _on_web_file(args: Array) -> void:
 	cap_from_upload = true
 	cap_photo_ref = ""
 	cap_photo_tex = ImageTexture.create_from_image(img)
-	# 上传路线：给出识别候选（随机推荐一个模板），由玩家在确认页改选——即「最近包匹配兜底」
-	var keys: Array = GameData.SPECIES.keys()
-	cap_species = String(keys[rng.randi_range(0, keys.size() - 1)])
-	var coats: Array = GameData.COATS[cap_species]
-	cap_coat = String(coats[rng.randi_range(0, coats.size() - 1)]["slug"])
+	cap_recog_features = []
+	cap_recog_label = ""
+	_cap_recognize(img)
+
+func _cap_recognize(img: Image) -> void:
+	_cap_clear()
+	cap_stage.add_child(lbl("正在识别这张照片…", 24, Color(1.0, 0.85, 0.4)))
+	cap_stage.add_child(lbl("照片会发到识别服务，认出物种与花色后，再由你确认。", 15, Color(0.8, 0.85, 0.95)))
+	var small: Image = img.duplicate()
+	var max_side := 768.0
+	var sc := minf(1.0, max_side / float(maxi(small.get_width(), small.get_height())))
+	if sc < 1.0:
+		small.resize(int(small.get_width() * sc), int(small.get_height() * sc), Image.INTERPOLATE_LANCZOS)
+	var jpg := small.save_jpg_to_buffer(0.82)
+	var payload := JSON.stringify({"image": Marshalls.raw_to_base64(jpg)})
+	cap_http = HTTPRequest.new()
+	cap_http.timeout = 45.0
+	add_child(cap_http)
+	cap_http.request_completed.connect(_on_recog_done)
+	if cap_http.request(RECOG_URL, ["Content-Type: application/json"], HTTPClient.METHOD_POST, payload) != OK:
+		_recog_fail("识别服务连接失败")
+
+func _on_recog_done(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if cap_http:
+		cap_http.queue_free()
+		cap_http = null
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		_recog_fail("识别服务暂时不可用")
+		return
+	var parsed = JSON.parse_string(body.get_string_from_utf8())
+	if typeof(parsed) != TYPE_DICTIONARY or not bool(parsed.get("ok", false)):
+		var reason := ""
+		if typeof(parsed) == TYPE_DICTIONARY:
+			reason = String(parsed.get("reason", ""))
+		if reason == "no_animal":
+			_recog_fail("没有在这张照片里认出小动物")
+		elif reason == "uncertain":
+			_recog_fail("识别把握不大")
+		else:
+			_recog_fail("识别服务暂时不可用")
+		return
+	cap_species = String(parsed["species"])
+	cap_coat = String(parsed["coat"])
+	cap_recog_features = parsed.get("features", [])
+	cap_recog_label = "AI 识别结果（可改选，确认后按最近素材包匹配）："
 	_cap_show_confirm()
+
+func _recog_fail(why: String) -> void:
+	# 诚实兜底：不给假候选，玩家手动选物种与花色
+	if cap_http:
+		cap_http.queue_free()
+		cap_http = null
+	cap_species = "cat"
+	cap_coat = "tabby"
+	cap_recog_features = []
+	cap_recog_label = "自动识别未成功（%s），请手动选择物种与花色：" % why
+	_cap_show_confirm()
+
+func _has_cjk(t: String) -> bool:
+	for i in t.length():
+		var c := t.unicode_at(i)
+		if c >= 0x4E00 and c <= 0x9FFF:
+			return true
+	return false
 
 var cap_sp_opt: OptionButton
 var cap_coat_opt: OptionButton
@@ -480,7 +543,7 @@ func _cap_show_confirm() -> void:
 	var v := VBoxContainer.new()
 	p.add_child(v)
 	if cap_from_upload:
-		v.add_child(lbl("系统识别候选（可改选，确认后按最近素材包匹配）：", 16, Color(0.85, 0.9, 1.0)))
+		v.add_child(lbl(cap_recog_label if cap_recog_label != "" else "请选择物种与花色（可改选）：", 16, Color(0.85, 0.9, 1.0)))
 	else:
 		v.add_child(lbl("识别结果（样本库已离线识别，可改选）：", 16, Color(0.85, 0.9, 1.0)))
 	cap_sp_opt = OptionButton.new()
@@ -531,8 +594,17 @@ func _cap_update_features() -> void:
 	var coat := GameData.coat_info(cap_species, cap_coat)
 	var sp: Dictionary = GameData.SPECIES[cap_species]
 	var feats: PackedStringArray = []
-	for f in coat.get("features", []):
-		feats.append("· " + String(f))
+	var use_model := false
+	if cap_from_upload and cap_recog_features.size() > 0:
+		for f in cap_recog_features:
+			if _has_cjk(String(f)):
+				use_model = true
+	if use_model:
+		for f in cap_recog_features:
+			feats.append("· " + String(f))
+	else:
+		for f in coat.get("features", []):
+			feats.append("· " + String(f))
 	cap_feat_label.text = "物种：%s（%s 级 · %s系 · %s生）\n关键特征（将作为重绘约束）：\n%s" % [
 		sp["name"], sp["tier"], sp["diet"], sp["eco"], "\n".join(feats)]
 
