@@ -16,8 +16,8 @@ import {
   createMemoryLimiter,
   rateLimitSubject,
   ipv6Prefix64,
-  RecogLimiterDO,
-} from "./worker.js";
+} from "./logic.js";
+import { RecogLimiterDO } from "./worker.js";
 import worker from "./worker.js";
 
 function makeJpeg(width, height, totalBytes) {

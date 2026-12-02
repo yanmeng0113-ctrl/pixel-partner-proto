@@ -1,6 +1,6 @@
 # 《像素拍档》识别 Worker。本轮不要部署；合并后发布时用本配置替换原先的 RATE_KV 绑定。
 name = "pixel-partner-recognize"
-main = "worker.js"
+main = "worker.js"  # workerd 入口；逻辑在 logic.js，入口只导出 RecogLimiterDO 与 default
 compatibility_date = "2025-11-01"
 
 [ai]
