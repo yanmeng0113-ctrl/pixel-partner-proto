@@ -32,7 +32,7 @@ jobs:
             sleep 20
           done
           [ "$ok" = "1" ] || { echo "build package download failed"; exit 1; }
-          echo "418732dd508135bd226bde01264ee755849eb1ef0d5b0d14d89ac413b77f6e35  build.zip" | sha256sum -c -
+          echo "4c547b54f40b7e83af33c65d37eaa6ecb1655db640a4894d2a5f8057267077b9  build.zip" | sha256sum -c -
           mkdir -p site unpack
           unzip -q build.zip -d unpack
           cp -r unpack/web/. site/
