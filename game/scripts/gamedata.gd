@@ -124,6 +124,20 @@ const FOODS := {
 	"mix": {"name": "杂系食材", "icon": "IC-03", "diet": "杂"},
 }
 
+# 按当前形态返回天赋技说明，避免仪式「已进阶」与养成页仍写进阶前数值不一致
+static func talent_desc(tid: String, stage: int) -> String:
+	var advanced := stage >= 2
+	match tid:
+		"lianji":
+			return "（已进阶）攻击时 35% 概率追加一击（60% 伤害）。" if advanced else "攻击时 25% 概率追加一击（60% 伤害）；二段进阶 35%。"
+		"tieqiao":
+			return "（已进阶）受到的伤害 -32%。" if advanced else "受到的伤害 -25%；二段进阶 -32%。"
+		"yuelang":
+			return "（已进阶）攻击伤害 +16%。" if advanced else "攻击伤害 +10%；二段进阶 +16%。"
+		_:
+			var tal: Dictionary = TALENTS.get(tid, {})
+			return String(tal.get("desc", ""))
+
 static func species_info(sid: String) -> Dictionary:
 	return SPECIES.get(sid, {})
 

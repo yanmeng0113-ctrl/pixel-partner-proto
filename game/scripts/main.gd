@@ -1,7 +1,7 @@
 extends Control
 
 ## 《像素拍档》主界面与全部流程（单场景，代码构建 UI）
-## 核心循环：遇见→拍照收服→像素化生成→喂养培养升级→学技能→打怪探索→二段进化＋生境委托
+## 核心循环：遇见→拍照收服→匹配已有形象→喂养培养升级→学技能→打怪探索→二段进化＋生境委托
 
 const PET_DIR := "res://assets/pets/"
 const PE_DIR := "res://assets/pe/"
@@ -12,7 +12,10 @@ var screens: Dictionary = {}
 var current_screen: String = ""
 var top_info: Label
 var toast_label: Label
+var toast_panel: PanelContainer
 var rng := RandomNumberGenerator.new()
+
+const UPLOAD_NOTICE := "上传前请注意：照片将发送到识别服务（Cloudflare Workers AI，Llama 3.2 视觉模型）用于识别物种与花色。本演示服务不保存你的照片；确认后按花色匹配已有像素形象，原图只留在你的游戏档案里。请不要上传含可辨人脸或他人肖像的照片。"
 
 # 收服流程临时态
 var cap_photo_tex: Texture2D = null
@@ -47,7 +50,7 @@ func _ready() -> void:
 	_build_battle()
 	_build_dex()
 	_build_commission()
-	move_child(toast_label, get_child_count() - 1)  # 提示条置顶，不被各屏背景盖住
+	move_child(toast_panel, get_child_count() - 1)  # 提示条置顶，不被各屏背景盖住
 	State.state_changed.connect(_refresh_top)
 	_refresh_top()
 	show_screen("home")
@@ -84,23 +87,42 @@ func _build_chrome() -> void:
 	top_info.add_theme_font_size_override("font_size", 16)
 	top.add_child(top_info)
 
+	toast_panel = PanelContainer.new()
+	toast_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	toast_panel.offset_left = 16
+	toast_panel.offset_right = -16
+	toast_panel.offset_top = 52
+	toast_panel.grow_vertical = Control.GROW_DIRECTION_END
+	toast_panel.custom_minimum_size = Vector2(0, 44)
+	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast_panel.z_index = 40
+	var toast_sb := StyleBoxFlat.new()
+	toast_sb.bg_color = Color(0.08, 0.1, 0.16, 0.94)
+	toast_sb.border_color = Color(1.0, 0.85, 0.4, 0.85)
+	toast_sb.set_border_width_all(2)
+	toast_sb.set_corner_radius_all(8)
+	toast_sb.content_margin_left = 16
+	toast_sb.content_margin_right = 16
+	toast_sb.content_margin_top = 8
+	toast_sb.content_margin_bottom = 8
+	toast_panel.add_theme_stylebox_override("panel", toast_sb)
 	toast_label = Label.new()
-	toast_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	toast_label.add_theme_font_size_override("font_size", 19)
 	toast_label.add_theme_color_override("font_color", Color(1, 0.95, 0.6))
-	toast_label.offset_top = -64
-	toast_label.offset_left = -500
-	toast_label.offset_right = 500
-	toast_label.modulate.a = 0.0
-	add_child(toast_label)
+	toast_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	toast_panel.add_child(toast_label)
+	toast_panel.modulate.a = 0.0
+	add_child(toast_panel)
 
 func toast(msg: String, dur: float = 3.2) -> void:
 	toast_label.text = msg
+	toast_panel.reset_size()
 	var tw := create_tween()
-	toast_label.modulate.a = 1.0
+	toast_panel.modulate.a = 1.0
 	tw.tween_interval(dur)
-	tw.tween_property(toast_label, "modulate:a", 0.0, 0.6)
+	tw.tween_property(toast_panel, "modulate:a", 0.0, 0.6)
 
 func _refresh_top() -> void:
 	if top_info == null:
@@ -350,7 +372,7 @@ func _cap_clear() -> void:
 func _cap_show_source_choice() -> void:
 	_cap_clear()
 	cap_stage.add_child(lbl("遇见 · 拍照收服", 26, Color(1.0, 0.85, 0.4)))
-	cap_stage.add_child(lbl("把现实里的小动物拍下来，它就会以像素形态成为你的拍档。照片即归属凭证。", 16, Color(0.8, 0.85, 0.95)))
+	cap_stage.add_child(lbl("把现实里的小动物拍下来，确认物种与花色后，将按花色匹配已有像素形象；原图进入档案，作为归属凭证。", 16, Color(0.8, 0.85, 0.95)))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	cap_stage.add_child(row)
@@ -366,10 +388,13 @@ func _cap_show_source_choice() -> void:
 	var v2 := VBoxContainer.new()
 	p2.add_child(v2)
 	v2.add_child(lbl("上传我的照片", 22))
-	v2.add_child(lbl("上传你自己拍的照片：AI 识别物种与花色，你确认后按最近素材包匹配生成像素版。", 15, Color(0.8, 0.85, 0.95)))
+	v2.add_child(lbl("上传你自己拍的照片：识别服务会判断物种与花色，你确认后按花色匹配已有像素形象，原图进入档案。", 15, Color(0.8, 0.85, 0.95)))
 	var bb2 := btn("选择照片上传", 200)
 	bb2.pressed.connect(_cap_upload)
 	v2.add_child(bb2)
+	var notice := lbl(UPLOAD_NOTICE, 14, Color(1.0, 0.88, 0.6))
+	notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cap_stage.add_child(notice)
 
 func _cap_show_samples() -> void:
 	_cap_clear()
@@ -434,7 +459,7 @@ func _web_pick_file() -> void:
 		i.click();
 	})();
 	""")
-	toast("已打开文件选择，选一张宠物照片吧。", 3.0)
+	toast("请先阅读上传说明，并选一张没有人物面孔的宠物照片。", 3.5)
 
 func _on_web_file(args: Array) -> void:
 	if args.is_empty():
@@ -462,7 +487,7 @@ func _on_web_file(args: Array) -> void:
 func _cap_recognize(img: Image) -> void:
 	_cap_clear()
 	cap_stage.add_child(lbl("正在识别这张照片…", 24, Color(1.0, 0.85, 0.4)))
-	cap_stage.add_child(lbl("照片会发到识别服务，认出物种与花色后，再由你确认。", 15, Color(0.8, 0.85, 0.95)))
+	cap_stage.add_child(lbl("照片正在发往识别服务（Cloudflare Workers AI），用于识别物种与花色；确认后按花色匹配已有形象，不会按这张照片即时生成新形象。", 15, Color(0.8, 0.85, 0.95)))
 	var small: Image = img.duplicate()
 	var max_side := 768.0
 	var sc := minf(1.0, max_side / float(maxi(small.get_width(), small.get_height())))
@@ -481,7 +506,16 @@ func _on_recog_done(result: int, code: int, _headers: PackedStringArray, body: P
 	if cap_http:
 		cap_http.queue_free()
 		cap_http = null
-	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+	if result != HTTPRequest.RESULT_SUCCESS:
+		_recog_fail("识别服务暂时不可用")
+		return
+	if code == 429:
+		_recog_fail("识别次数过多，请稍后再试")
+		return
+	if code == 403:
+		_recog_fail("当前页面不在识别服务的允许来源内")
+		return
+	if code != 200:
 		_recog_fail("识别服务暂时不可用")
 		return
 	var parsed = JSON.parse_string(body.get_string_from_utf8())
@@ -492,14 +526,23 @@ func _on_recog_done(result: int, code: int, _headers: PackedStringArray, body: P
 		if reason == "no_animal":
 			_recog_fail("没有在这张照片里认出小动物")
 		elif reason == "uncertain":
-			_recog_fail("识别把握不大")
+			_recog_fail("识别把握不大，或这不是清单内的物种，请手动选择")
+		elif reason == "face":
+			_recog_fail("图中有可辨人脸，请换一张没有人物的照片")
+		elif reason == "rate_limited":
+			_recog_fail("识别次数过多，请稍后再试")
+		elif reason == "forbidden":
+			_recog_fail("当前页面不在识别服务的允许来源内")
 		else:
 			_recog_fail("识别服务暂时不可用")
 		return
 	cap_species = String(parsed["species"])
 	cap_coat = String(parsed["coat"])
-	cap_recog_features = parsed.get("features", [])
-	cap_recog_label = "AI 识别结果（可改选，确认后按最近素材包匹配）："
+	cap_recog_features = []
+	for f in parsed.get("features", []):
+		if _has_cjk(String(f)):
+			cap_recog_features.append(String(f))
+	cap_recog_label = "识别结果（可改选，确认后按花色匹配已有形象）："
 	_cap_show_confirm()
 
 func _recog_fail(why: String) -> void:
@@ -565,12 +608,16 @@ func _cap_show_confirm() -> void:
 	var brow := HBoxContainer.new()
 	brow.add_theme_constant_override("separation", 12)
 	cap_stage.add_child(brow)
-	var ok := btn("确认无误 · 开始像素召唤", 260)
+	var ok := btn("确认无误 · 匹配已有形象", 260)
 	ok.pressed.connect(_cap_start_ritual)
 	brow.add_child(ok)
 	var back := btn("换一张", 140)
 	back.pressed.connect(_cap_show_source_choice)
 	brow.add_child(back)
+	if cap_from_upload:
+		var notice := lbl(UPLOAD_NOTICE, 14, Color(1.0, 0.88, 0.6))
+		notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cap_stage.add_child(notice)
 
 func _cap_rebuild_coats() -> void:
 	cap_coat_opt.clear()
@@ -594,24 +641,21 @@ func _cap_update_features() -> void:
 	var coat := GameData.coat_info(cap_species, cap_coat)
 	var sp: Dictionary = GameData.SPECIES[cap_species]
 	var feats: PackedStringArray = []
-	var use_model := false
 	if cap_from_upload and cap_recog_features.size() > 0:
 		for f in cap_recog_features:
-			if _has_cjk(String(f)):
-				use_model = true
-	if use_model:
-		for f in cap_recog_features:
-			feats.append("· " + String(f))
-	else:
+			var fs := String(f)
+			if _has_cjk(fs):
+				feats.append("· " + fs)
+	if feats.is_empty():
 		for f in coat.get("features", []):
 			feats.append("· " + String(f))
-	cap_feat_label.text = "物种：%s（%s 级 · %s系 · %s生）\n关键特征（将作为重绘约束）：\n%s" % [
+	cap_feat_label.text = "物种：%s（%s 级 · %s系 · %s生）\n关键特征（用于对照已有形象）：\n%s" % [
 		sp["name"], sp["tier"], sp["diet"], sp["eco"], "\n".join(feats)]
 
 func _cap_start_ritual() -> void:
 	_cap_clear()
-	cap_stage.add_child(lbl("像素召唤仪式", 26, Color(1.0, 0.85, 0.4)))
-	cap_stage.add_child(lbl("正在按原图重绘像素版，并修格锁色……", 16, Color(0.8, 0.85, 0.95)))
+	cap_stage.add_child(lbl("匹配已有形象", 26, Color(1.0, 0.85, 0.4)))
+	cap_stage.add_child(lbl("正在按花色匹配已有像素形象……", 16, Color(0.8, 0.85, 0.95)))
 	var stars := HBoxContainer.new()
 	stars.alignment = BoxContainer.ALIGNMENT_CENTER
 	stars.add_theme_constant_override("separation", 18)
@@ -655,7 +699,7 @@ func _cap_show_result() -> void:
 		"met_date": State.today_str(),
 	}
 	var st := GameData.stats_of(pet)
-	cap_stage.add_child(lbl("召唤完成！", 26, Color(1.0, 0.85, 0.4)))
+	cap_stage.add_child(lbl("已匹配已有形象！", 26, Color(1.0, 0.85, 0.4)))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	cap_stage.add_child(row)
@@ -677,9 +721,10 @@ func _cap_show_result() -> void:
 	else:
 		var n := GameData.stars_of(floatval, false)
 		stars_txt = "资质 %s（个体浮动 %.2f）" % ["★".repeat(n) + "☆".repeat(5 - n), floatval]
-	var info := lbl("原图（左）与像素版（右）——品种＋花色级保真，归属由花色大特征＋原图＋名字共同锚定。\n%s · %s · %s\n战力 %.0f ｜ 力 %.0f 灵 %.0f 体 %.0f 精 %.0f ｜ HP %d\n%s" % [
+	var info := lbl("原图（左）已进入档案。右侧是按花色匹配的已有像素形象，不是按这张照片即时生成的。归属由花色大特征、原图与名字共同记录。\n%s · %s · %s\n战力 %.0f ｜ 力 %.0f 灵 %.0f 体 %.0f 精 %.0f ｜ HP %d\n%s" % [
 		String(sp["name"]), String(coat["name"]), ("S 级邂逅" if variant else String(sp["tier"]) + " 级物种"),
 		float(st["power"]), float(st["str"]), float(st["agi"]), float(st["con"]), float(st["spr"]), int(st["hp"]), stars_txt], 17)
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cap_stage.add_child(info)
 	var name_row := HBoxContainer.new()
 	name_row.add_theme_constant_override("separation", 10)
@@ -740,6 +785,10 @@ func _cap_finalize(pet: Dictionary) -> void:
 
 # ================= 养成 =================
 var care_body: VBoxContainer
+var care_scroll: ScrollContainer
+var care_hero: HBoxContainer
+var care_hero_tex: TextureRect
+var care_hero_info: Label
 
 func _build_petcare() -> void:
 	var s := make_screen()
@@ -749,47 +798,65 @@ func _build_petcare() -> void:
 	back.position = Vector2(20, 8)
 	back.pressed.connect(func() -> void: show_screen("home"))
 	s.add_child(back)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
-	scroll.offset_left = 40
-	scroll.offset_right = -40
-	scroll.offset_top = 56
-	scroll.offset_bottom = -16
-	s.add_child(scroll)
+	care_hero = HBoxContainer.new()
+	care_hero.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	care_hero.offset_left = 40
+	care_hero.offset_right = -40
+	care_hero.offset_top = 56
+	care_hero.offset_bottom = 250
+	care_hero.add_theme_constant_override("separation", 16)
+	s.add_child(care_hero)
+	care_hero_tex = TextureRect.new()
+	care_hero_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	care_hero_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	care_hero_tex.custom_minimum_size = Vector2(220, 180)
+	care_hero.add_child(care_hero_tex)
+	care_hero_info = lbl("", 17)
+	care_hero_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	care_hero.add_child(care_hero_info)
+	care_scroll = ScrollContainer.new()
+	care_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	care_scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	care_scroll.offset_left = 40
+	care_scroll.offset_right = -40
+	care_scroll.offset_top = 258
+	care_scroll.offset_bottom = -16
+	s.add_child(care_scroll)
 	care_body = VBoxContainer.new()
 	care_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	care_body.add_theme_constant_override("separation", 10)
-	scroll.add_child(care_body)
+	care_scroll.add_child(care_body)
 
 func _refresh_petcare() -> void:
 	if care_body == null:
 		return
+	if care_hero:
+		care_hero.visible = true
+	if care_scroll:
+		care_scroll.offset_top = 258
 	for ch in care_body.get_children():
 		ch.queue_free()
 	var pet := State.active_pet()
 	if pet.is_empty():
+		if care_hero:
+			care_hero.visible = false
+		if care_scroll:
+			care_scroll.offset_top = 56
 		care_body.add_child(lbl("还没有伙伴，先去收服一只吧。", 18))
 		return
 	var sp: Dictionary = GameData.SPECIES[pet["species"]]
 	var coat := GameData.coat_info(pet["species"], pet["coat"])
 	var st := GameData.stats_of(pet)
 	var bs := GameData.bond_stage_of(int(pet["bond"]))
-	# 头部用纵向布局：自动换行的长标签进 HBox 会触发最小高度误算（实测 4365px），故图在上、信息在下全宽排
-	var tr := TextureRect.new()
-	tr.texture = pet_texture(pet)
-	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	tr.custom_minimum_size = Vector2(240, 190)
-	care_body.add_child(tr)
-	var info := lbl("%s · %s（%s）· Lv%d（经验 %d/%d）\n%s ｜ 个体浮动 %.2f ｜ 形态：%s\n战力 %.0f ｜ 力 %.0f 灵 %.0f 体 %.0f 精 %.0f ｜ HP %d\n亲密度：%s %d 点 ｜ 倾向 野性%d 灵性%d 羁绊%d\n天赋技：%s——%s" % [
+	# 精灵固定在页眉下方，不随养成内容滚动，避免被页眉裁切
+	care_hero_tex.texture = pet_texture(pet)
+	care_hero_info.text = "%s · %s（%s）· Lv%d（经验 %d/%d）\n%s ｜ 个体浮动 %.2f ｜ 形态：%s\n战力 %.0f ｜ 力 %.0f 灵 %.0f 体 %.0f 精 %.0f ｜ HP %d\n亲密度：%s %d 点 ｜ 倾向 野性%d 灵性%d 羁绊%d\n天赋技：%s——%s" % [
 		pet_display_name(pet), String(sp["name"]), String(coat["name"]), int(pet["level"]), int(pet["xp"]), GameData.xp_need(int(pet["level"])),
 		tier_badge(pet), float(pet["float"]), "二段·成熟形" if int(pet["stage"]) >= 2 else "一段·本真形",
 		float(st["power"]), float(st["str"]), float(st["agi"]), float(st["con"]), float(st["spr"]), int(st["hp"]),
 		GameData.BOND_STAGES[bs], int(pet["bond"]),
 		int(pet["tendency"]["wild"]), int(pet["tendency"]["spirit"]), int(pet["tendency"]["bond"]),
-		String(GameData.TALENTS[sp["talent"]]["name"]), String(GameData.TALENTS[sp["talent"]]["desc"])], 17)
-	care_body.add_child(info)
+		String(GameData.TALENTS[sp["talent"]]["name"]), GameData.talent_desc(String(sp["talent"]), int(pet["stage"]))]
 
 	# ---- 喂养 ----
 	care_body.add_child(lbl("喂养（食材按食性分肉/草/杂：喂对食性加成高，喂错只果腹）", 20, Color(1.0, 0.85, 0.4)))
@@ -835,22 +902,27 @@ func _refresh_petcare() -> void:
 	if int(pet["stage"]) >= 2:
 		lines.append("已完成二段进化。三段·觉醒形为二期内容（倾向已在记录中）。")
 		can = false
+	elif bool(pet.get("guide_evo", false)):
+		lines.append("首宠首日引导进化：资格豁免、材料已由引导发齐、免现实凭证——可直接进化。")
 	else:
-		if bool(pet.get("guide_evo", false)):
-			lines.append("首宠首日引导进化：资格豁免、材料已由引导发齐、免现实凭证——可直接进化。")
-		else:
-			var lv_ok: bool = int(pet["level"]) >= need_lv
-			var mat_ok: bool = State.inv("evo_mat") >= 20
-			var vou_ok: bool = bool(pet.get("voucher", false))
-			lines.append("等级 Lv%d / 需 Lv%d %s" % [int(pet["level"]), need_lv, "✓" if lv_ok else "✗"])
-			lines.append("进化材料 %d / 20 %s（探索掉落 20%/场，连续 4 场未掉第 5 场必得）" % [State.inv("evo_mat"), "✓" if mat_ok else "✗"])
-			lines.append("现实凭证（带它赢过一场探索）%s" % ("✓" if vou_ok else "✗"))
-			can = lv_ok and mat_ok and vou_ok
-		care_body.add_child(lbl("\n".join(lines), 16, Color(0.85, 0.9, 1.0)))
+		var lv_ok: bool = int(pet["level"]) >= need_lv
+		var mat_ok: bool = State.inv("evo_mat") >= 20
+		var vou_ok: bool = bool(pet.get("voucher", false))
+		lines.append("等级 Lv%d / 需 Lv%d %s" % [int(pet["level"]), need_lv, "✓" if lv_ok else "✗"])
+		lines.append("进化材料 %d / 20 %s（探索掉落 20%/场，连续 4 场未掉第 5 场必得）" % [State.inv("evo_mat"), "✓" if mat_ok else "✗"])
+		lines.append("现实凭证（带它赢过一场探索）%s" % ("✓" if vou_ok else "✗"))
+		can = lv_ok and mat_ok and vou_ok
+	var evo_status := lbl("\n".join(lines), 16, Color(0.85, 0.9, 1.0))
+	evo_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	care_body.add_child(evo_status)
+	if int(pet["stage"]) < 2:
 		var eb := btn("进化！", 180)
 		eb.disabled = not can
 		eb.pressed.connect(_evolve)
 		care_body.add_child(eb)
+	var care_tail := Control.new()
+	care_tail.custom_minimum_size = Vector2(0, 28)
+	care_body.add_child(care_tail)
 
 func _feed(fkey: String) -> void:
 	var pet := State.active_pet()
@@ -890,6 +962,10 @@ func _evolve() -> void:
 	State.update_pet(pet)
 	_refresh_top()
 	# 进化仪式：前后对比卡
+	if care_hero:
+		care_hero.visible = false
+	if care_scroll:
+		care_scroll.offset_top = 56
 	for ch in care_body.get_children():
 		ch.queue_free()
 	care_body.add_child(lbl("进化仪式", 26, Color(1.0, 0.85, 0.4)))
@@ -911,7 +987,9 @@ func _evolve() -> void:
 	after.custom_minimum_size = Vector2(340, 260)
 	row.add_child(after)
 	var st := GameData.stats_of(pet)
-	care_body.add_child(lbl("%s 进化为二段·成熟形！花色、斑纹、变异与相遇档案全程继承——还是它本人，只是长大了。\n新战力 %.0f ｜ HP %d ｜ 天赋技已进阶。" % [String(pet["name"]), float(st["power"]), int(st["hp"])], 17))
+	var evo_copy := lbl("%s 进化为二段·成熟形！花色、斑纹、变异与相遇档案全程继承——还是它本人，只是长大了。\n新战力 %.0f ｜ HP %d ｜ 天赋技已进阶：%s" % [String(pet["name"]), float(st["power"]), int(st["hp"]), GameData.talent_desc(String(GameData.SPECIES[pet["species"]]["talent"]), 2)], 17)
+	evo_copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	care_body.add_child(evo_copy)
 	var back := btn("返回养成", 160)
 	back.pressed.connect(_refresh_petcare)
 	care_body.add_child(back)
@@ -965,8 +1043,12 @@ var bt_log: Label
 var bt_aid_btn: Button
 var bt_swap_btn: Button
 var bt_flee_btn: Button
+var bt_pause_btn: Button
+var bt_pet_hp_lbl: Label
+var bt_enemy_hp_lbl: Label
 var bt_timer: Timer
 var bt_log_lines: Array = []
+var bt_auto_paused: bool = false
 
 func _build_battle() -> void:
 	var s := make_screen()
@@ -994,7 +1076,10 @@ func _build_battle() -> void:
 	einfo.add_child(bt_enemy_name)
 	bt_enemy_hp = ProgressBar.new()
 	bt_enemy_hp.custom_minimum_size = Vector2(420, 22)
+	bt_enemy_hp.show_percentage = false
 	einfo.add_child(bt_enemy_hp)
+	bt_enemy_hp_lbl = lbl("", 15, Color(0.95, 0.9, 0.85))
+	einfo.add_child(bt_enemy_hp_lbl)
 	bt_enemy_tex = TextureRect.new()
 	bt_enemy_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bt_enemy_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -1016,7 +1101,10 @@ func _build_battle() -> void:
 	pinfo.add_child(bt_pet_name)
 	bt_pet_hp = ProgressBar.new()
 	bt_pet_hp.custom_minimum_size = Vector2(420, 22)
+	bt_pet_hp.show_percentage = false
 	pinfo.add_child(bt_pet_hp)
+	bt_pet_hp_lbl = lbl("", 15, Color(0.85, 1.0, 0.9))
+	pinfo.add_child(bt_pet_hp_lbl)
 	# 日志
 	var lp := panel_box(v, Vector2.ZERO, Vector2(1100, 170))
 	lp.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1037,8 +1125,11 @@ func _build_battle() -> void:
 	bt_flee_btn = btn("撤退", 120)
 	bt_flee_btn.pressed.connect(_battle_flee)
 	orow.add_child(bt_flee_btn)
+	bt_pause_btn = btn("暂停自动", 160)
+	bt_pause_btn.pressed.connect(_battle_toggle_pause)
+	orow.add_child(bt_pause_btn)
 	bt_timer = Timer.new()
-	bt_timer.wait_time = 0.8
+	bt_timer.wait_time = 2.4
 	bt_timer.timeout.connect(_battle_round)
 	add_child(bt_timer)
 
@@ -1066,7 +1157,7 @@ func _start_battle(chid: String) -> void:
 	var wild: Array = ch["wild"]
 	var esp: String = String(wild[rng.randi_range(0, wild.size() - 1)])
 	var main_lv: int = int(pet["level"])
-	var e_lv: int = clampi(int(round((float(ch["base_lv"]) + float(main_lv)) / 2.0)) + rng.randi_range(0, 1), 1, 30)
+	var e_lv: int = clampi(maxi(int(ch["base_lv"]), int(round((float(ch["base_lv"]) + float(main_lv)) / 2.0))) + rng.randi_range(0, 1), 1, 30)
 	var ecoats: Array = GameData.COATS[esp]
 	var ecoat: Dictionary = ecoats[rng.randi_range(0, ecoats.size() - 1)]
 	var epet: Dictionary = {
@@ -1091,7 +1182,11 @@ func _start_battle(chid: String) -> void:
 	bt_bg.texture = load(BG_DIR + String(ch["bg"]) + ".png")
 	bt_pet_tex.texture = pet_texture(pet)
 	bt_enemy_tex.texture = load(PET_DIR + String(ecoat["pack"]) + ".png")
-	bt_log_lines = ["在%s遇到了%s！战斗半自动推进，你可以放援护技、替换伙伴或撤退。" % [String(ch["name"]), String(epet["name"])]]
+	bt_auto_paused = false
+	if bt_pause_btn:
+		bt_pause_btn.text = "暂停自动"
+		bt_pause_btn.disabled = false
+	bt_log_lines = ["在%s遇到了%s！战斗会自动推进，但节奏已放慢。你可以随时点「暂停自动」再使用援护技、替换伙伴或撤退。" % [String(ch["name"]), String(epet["name"])]]
 	_battle_sync_ui()
 	show_screen("battle")
 	bt_timer.start()
@@ -1114,10 +1209,19 @@ func _battle_sync_ui() -> void:
 	bt_pet_hp.value = me["hp"]
 	bt_enemy_hp.max_value = foe["max_hp"]
 	bt_enemy_hp.value = foe["hp"]
-	bt_log.text = "\n".join(bt_log_lines.slice(maxi(0, bt_log_lines.size() - 6)))
-	bt_aid_btn.disabled = int(battle.get("aid_cd", 0)) > 0 or bool(battle.get("over", false))
+	if bt_pet_hp_lbl:
+		bt_pet_hp_lbl.text = "HP %d / %d" % [int(me["hp"]), int(me["max_hp"])]
+	if bt_enemy_hp_lbl:
+		bt_enemy_hp_lbl.text = "HP %d / %d" % [int(foe["hp"]), int(foe["max_hp"])]
+	bt_log.text = "\n".join(bt_log_lines.slice(maxi(0, bt_log_lines.size() - 10)))
+	var over: bool = bool(battle.get("over", false))
+	bt_aid_btn.disabled = int(battle.get("aid_cd", 0)) > 0 or over
 	bt_aid_btn.text = "援护技（冷却 %d）" % int(battle["aid_cd"]) if int(battle.get("aid_cd", 0)) > 0 else "援护技（伙伴协助/治疗）"
-	bt_swap_btn.disabled = bool(battle.get("over", false)) or battle["partners"].is_empty()
+	bt_swap_btn.disabled = over or battle["partners"].is_empty()
+	bt_flee_btn.disabled = over
+	if bt_pause_btn:
+		bt_pause_btn.disabled = over
+		bt_pause_btn.text = "继续自动" if bt_auto_paused and not over else "暂停自动"
 
 func _blog(line: String) -> void:
 	bt_log_lines.append(line)
@@ -1238,6 +1342,18 @@ func _battle_round() -> void:
 	elif int(me["hp"]) <= 0:
 		_battle_lose()
 
+func _battle_toggle_pause() -> void:
+	if battle.is_empty() or bool(battle.get("over", false)):
+		return
+	bt_auto_paused = not bt_auto_paused
+	if bt_auto_paused:
+		bt_timer.stop()
+		_blog("已暂停自动推进，你可以手动使用援护、替换或撤退。")
+	else:
+		_blog("继续自动推进。")
+		bt_timer.start()
+	_battle_sync_ui()
+
 func _battle_aid() -> void:
 	if battle.is_empty() or bool(battle["over"]) or int(battle["aid_cd"]) > 0:
 		return
@@ -1292,7 +1408,8 @@ func _battle_swap_menu() -> void:
 	bt_pet_tex.texture = pet_texture(np)
 	_blog("替换！%s 上场（%s 回到辅助位）。" % [String(np["name"]), String(me_pet["name"])])
 	_battle_sync_ui()
-	bt_timer.start()
+	if not bt_auto_paused and not bool(battle.get("over", false)):
+		bt_timer.start()
 
 func _battle_flee() -> void:
 	if battle.is_empty():
@@ -1341,7 +1458,7 @@ func _battle_win() -> void:
 	State.save_game()
 	_refresh_top()
 	_blog("胜利！%s 获得经验 %d。掉落：%s %s" % [String(pet["name"]), xp_gain, "、".join(drops) if drops.size() > 0 else "无", " ".join(msgs)])
-	bt_log.text = "\n".join(bt_log_lines.slice(maxi(0, bt_log_lines.size() - 6)))
+	_battle_sync_ui()
 	toast("战斗胜利！回小屋看看伙伴，或继续探索。", 3.5)
 	var back := btn("返回探索", 160)
 	back.position = Vector2(1050, 640)
@@ -1359,7 +1476,7 @@ func _battle_lose() -> void:
 	pet["battles"] = int(pet.get("battles", 0)) + 1
 	State.update_pet(pet)
 	_blog("败下阵来……但伙伴不会死亡、不会消失，喂点东西再来就好。安慰经验 +4。")
-	bt_log.text = "\n".join(bt_log_lines.slice(maxi(0, bt_log_lines.size() - 6)))
+	_battle_sync_ui()
 	var back := btn("返回探索", 160)
 	back.position = Vector2(1050, 640)
 	back.pressed.connect(func() -> void:
@@ -1402,25 +1519,36 @@ func _refresh_dex() -> void:
 	var total := 0
 	for sid in GameData.SPECIES.keys():
 		var sp: Dictionary = GameData.SPECIES[sid]
-		var lines: Array = []
+		dex_body.add_child(lbl("%s（%s 级）" % [String(sp["name"]), String(sp["tier"])], 18, Color(0.95, 0.96, 1.0)))
+		var grid := GridContainer.new()
+		grid.columns = 4
+		grid.add_theme_constant_override("h_separation", 12)
+		grid.add_theme_constant_override("v_separation", 6)
+		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		for c in GameData.COATS[sid]:
 			total += 1
 			var key: String = sid + ":" + String(c["slug"])
+			var cell: Label
 			if dex.has(key):
 				got += 1
-				lines.append("✓ %s" % String(c["name"]))
+				cell = lbl("✓ %s" % String(c["name"]), 16, Color(0.85, 1.0, 0.8))
 			else:
-				lines.append("· %s（未收服）" % String(c["name"]))
-		dex_body.add_child(lbl("%s（%s 级）——%s" % [String(sp["name"]), String(sp["tier"]), " ｜ ".join(lines)], 16, Color(0.9, 0.93, 1.0)))
+				cell = lbl("%s（未收服）" % String(c["name"]), 16, Color(0.85, 0.88, 0.95))
+			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			cell.custom_minimum_size = Vector2(240, 0)
+			grid.add_child(cell)
+		dex_body.add_child(grid)
 	dex_body.add_child(lbl("已点亮 %d / %d 格" % [got, total], 17, Color(1.0, 0.9, 0.55)))
-	# 变异专区
+	# 变异专区（无变异时也保留标题，避免标题空许）
 	var vars: Array = []
 	for p in State.pets():
 		if bool(p.get("variant", false)):
 			vars.append("%s（%s · S 级邂逅 · %s 相遇）" % [String(p["name"]), String(GameData.SPECIES[p["species"]]["name"]), String(p.get("met_date", ""))])
+	dex_body.add_child(lbl("变异专区", 20, Color(1.0, 0.7, 0.85)))
 	if vars.size() > 0:
-		dex_body.add_child(lbl("变异专区", 20, Color(1.0, 0.7, 0.85)))
 		dex_body.add_child(lbl("\n".join(vars), 16, Color(1.0, 0.85, 0.9)))
+	else:
+		dex_body.add_child(lbl("暂无变异个体。", 16, Color(0.8, 0.75, 0.85)))
 	# 我的伙伴一览（含相遇档案）
 	dex_body.add_child(lbl("我的伙伴", 20, Color(1.0, 0.85, 0.4)))
 	for p in State.pets():
@@ -1457,7 +1585,9 @@ func _refresh_commission() -> void:
 	var def: Dictionary = GameData.COMMISSIONS[int(c["idx"])]
 	com_body.add_child(lbl("生境委托（游戏层派发的现实拍摄目标）", 24, Color(1.0, 0.85, 0.4)))
 	com_body.add_child(lbl("今日委托：%s" % String(def["text"]), 19))
-	com_body.add_child(lbl("完成方式：在现实里拍到符合条件的动物并在「收服」里完成收服（样本库选图同样计打卡）。判定只比对物种标签/生态位，不采精确坐标。完不成无惩罚，只是少拿当日奖励。", 15, Color(0.8, 0.85, 0.95)))
+	var how := lbl("完成方式：在现实里拍到符合条件的动物并在「收服」里完成收服（样本库选图同样计打卡）。判定只比对物种标签或生态位，不采精确坐标。完不成没有惩罚，只是拿不到当天的奖励。", 15, Color(0.8, 0.85, 0.95))
+	how.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	com_body.add_child(how)
 	var status := "未完成"
 	if bool(c.get("claimed", false)):
 		status = "已完成并领取奖励"
