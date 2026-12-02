@@ -27,6 +27,8 @@ var cap_upload_bytes: PackedByteArray = PackedByteArray()
 var cap_recog_features: Array = []
 var cap_recog_label: String = ""
 var cap_http: HTTPRequest = null
+var cap_unverified: bool = false
+var credits_layer: Control = null
 
 const RECOG_URL := "https://pixel-partner-recognize.yanmeng0113.workers.dev/recognize"
 
@@ -50,6 +52,7 @@ func _ready() -> void:
 	_build_battle()
 	_build_dex()
 	_build_commission()
+	_build_credits()
 	move_child(toast_panel, get_child_count() - 1)  # 提示条置顶，不被各屏背景盖住
 	State.state_changed.connect(_refresh_top)
 	_refresh_top()
@@ -209,6 +212,8 @@ func pet_display_name(pet: Dictionary) -> String:
 	var s: String = pet["name"]
 	if bool(pet.get("variant", false)):
 		s += "（变异·S级邂逅）"
+	if bool(pet.get("unverified", false)):
+		s += "（未验证）"
 	return s
 
 func tier_badge(pet: Dictionary) -> String:
@@ -283,6 +288,9 @@ func _build_home() -> void:
 	home_pet_row = HBoxContainer.new()
 	home_pet_row.add_theme_constant_override("separation", 6)
 	side.add_child(home_pet_row)
+	var credits_b := btn("样本致谢", 160)
+	credits_b.pressed.connect(_show_credits)
+	side.add_child(credits_b)
 	var reset_b := btn("重置存档", 160)
 	reset_b.pressed.connect(func() -> void:
 		State.reset_game()
@@ -395,10 +403,18 @@ func _cap_show_source_choice() -> void:
 	var notice := lbl(UPLOAD_NOTICE, 14, Color(1.0, 0.88, 0.6))
 	notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cap_stage.add_child(notice)
+	var credit_row := HBoxContainer.new()
+	credit_row.add_theme_constant_override("separation", 12)
+	cap_stage.add_child(credit_row)
+	credit_row.add_child(lbl("样本照片来自 Wikimedia Commons（CC BY / BY-SA / GFDL / 公有领域）。", 14, Color(0.75, 0.8, 0.9)))
+	var cred_b := btn("样本致谢", 140)
+	cred_b.pressed.connect(_show_credits)
+	credit_row.add_child(cred_b)
 
 func _cap_show_samples() -> void:
 	_cap_clear()
 	cap_stage.add_child(lbl("样本照片库（点选一张）", 24, Color(1.0, 0.85, 0.4)))
+	cap_stage.add_child(lbl("这些照片来自 Wikimedia Commons，作者与许可见「样本致谢」。", 15, Color(0.75, 0.8, 0.9)))
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -418,12 +434,19 @@ func _cap_show_samples() -> void:
 		var entry: Dictionary = e
 		tb.pressed.connect(func() -> void: _cap_pick_sample(entry))
 		grid.add_child(tb)
+	var back_row := HBoxContainer.new()
+	back_row.add_theme_constant_override("separation", 12)
+	cap_stage.add_child(back_row)
 	var back := btn("← 返回", 140)
 	back.pressed.connect(_cap_show_source_choice)
-	cap_stage.add_child(back)
+	back_row.add_child(back)
+	var cred_b := btn("样本致谢", 140)
+	cred_b.pressed.connect(_show_credits)
+	back_row.add_child(cred_b)
 
 func _cap_pick_sample(entry: Dictionary) -> void:
 	cap_from_upload = false
+	cap_unverified = false
 	cap_photo_ref = "res://samples/" + String(entry["file"])
 	cap_photo_tex = load(cap_photo_ref)
 	cap_species = String(entry["species"])
@@ -478,6 +501,7 @@ func _on_web_file(args: Array) -> void:
 		toast("这张图片读不出来，换一张试试。", 3.5)
 		return
 	cap_from_upload = true
+	cap_unverified = false
 	cap_photo_ref = ""
 	cap_photo_tex = ImageTexture.create_from_image(img)
 	cap_recog_features = []
@@ -500,23 +524,28 @@ func _cap_recognize(img: Image) -> void:
 	add_child(cap_http)
 	cap_http.request_completed.connect(_on_recog_done)
 	if cap_http.request(RECOG_URL, ["Content-Type: application/json"], HTTPClient.METHOD_POST, payload) != OK:
-		_recog_fail("识别服务连接失败")
+		_recog_unverified("识别服务连接失败")
 
 func _on_recog_done(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	if cap_http:
 		cap_http.queue_free()
 		cap_http = null
 	if result != HTTPRequest.RESULT_SUCCESS:
-		_recog_fail("识别服务暂时不可用")
+		_recog_unverified("识别服务暂时不可用或已超时")
 		return
 	if code == 429:
-		_recog_fail("识别次数过多，请稍后再试")
+		# 可能是单 IP 限流或全站日预算用尽，正文 reason 再细分
+		var limited := JSON.parse_string(body.get_string_from_utf8())
+		if typeof(limited) == TYPE_DICTIONARY and String(limited.get("reason", "")) == "budget":
+			_recog_abort("今日全站识别次数已用完，请明天再试")
+		else:
+			_recog_abort("识别次数过多，请稍后再试")
 		return
 	if code == 403:
-		_recog_fail("当前页面不在识别服务的允许来源内")
+		_recog_abort("当前页面不在识别服务的允许来源内")
 		return
 	if code != 200:
-		_recog_fail("识别服务暂时不可用")
+		_recog_unverified("识别服务暂时不可用")
 		return
 	var parsed = JSON.parse_string(body.get_string_from_utf8())
 	if typeof(parsed) != TYPE_DICTIONARY or not bool(parsed.get("ok", false)):
@@ -524,17 +553,21 @@ func _on_recog_done(result: int, code: int, _headers: PackedStringArray, body: P
 		if typeof(parsed) == TYPE_DICTIONARY:
 			reason = String(parsed.get("reason", ""))
 		if reason == "no_animal":
-			_recog_fail("没有在这张照片里认出小动物")
+			_recog_abort("没有在这张照片里认出小动物，请换一张照片")
 		elif reason == "uncertain":
-			_recog_fail("识别把握不大，或这不是清单内的物种，请手动选择")
+			_recog_abort("识别把握不大，或这不是清单内的物种，请换一张照片")
 		elif reason == "face":
-			_recog_fail("图中有可辨人脸，请换一张没有人物的照片")
+			_recog_abort("图中有可辨人脸，请换一张没有人物的照片")
 		elif reason == "rate_limited":
-			_recog_fail("识别次数过多，请稍后再试")
+			_recog_abort("识别次数过多，请稍后再试")
+		elif reason == "budget":
+			_recog_abort("今日全站识别次数已用完，请明天再试")
 		elif reason == "forbidden":
-			_recog_fail("当前页面不在识别服务的允许来源内")
+			_recog_abort("当前页面不在识别服务的允许来源内")
+		elif reason == "bad_image" or reason == "bad_json":
+			_recog_abort("这张照片无法用于识别，请换一张")
 		else:
-			_recog_fail("识别服务暂时不可用")
+			_recog_unverified("识别服务暂时不可用")
 		return
 	cap_species = String(parsed["species"])
 	cap_coat = String(parsed["coat"])
@@ -545,15 +578,31 @@ func _on_recog_done(result: int, code: int, _headers: PackedStringArray, body: P
 	cap_recog_label = "识别结果（可改选，确认后按花色匹配已有形象）："
 	_cap_show_confirm()
 
-func _recog_fail(why: String) -> void:
-	# 诚实兜底：不给假候选，玩家手动选物种与花色
+func _recog_abort(why: String) -> void:
+	# 明确拒绝（人脸、未认出动物、限流等）：丢弃该照片，不进确认页、不能手选收服
 	if cap_http:
 		cap_http.queue_free()
 		cap_http = null
+	cap_photo_tex = null
+	cap_photo_ref = ""
+	cap_upload_bytes = PackedByteArray()
+	cap_from_upload = false
+	cap_unverified = false
+	cap_recog_features = []
+	cap_recog_label = ""
+	toast(why, 4.5)
+	_cap_show_source_choice()
+
+func _recog_unverified(why: String) -> void:
+	# 仅服务故障、超时或接口不可用时允许手选，并明确标记「未验证」
+	if cap_http:
+		cap_http.queue_free()
+		cap_http = null
+	cap_unverified = true
 	cap_species = "cat"
 	cap_coat = "tabby"
 	cap_recog_features = []
-	cap_recog_label = "自动识别未成功（%s），请手动选择物种与花色：" % why
+	cap_recog_label = "识别未验证（%s）。仅在服务不可用时开放手选；本次收服将标记为「未验证」。" % why
 	_cap_show_confirm()
 
 func _has_cjk(t: String) -> bool:
@@ -586,6 +635,8 @@ func _cap_show_confirm() -> void:
 	var v := VBoxContainer.new()
 	p.add_child(v)
 	if cap_from_upload:
+		if cap_unverified:
+			v.add_child(lbl("未验证", 20, Color(1.0, 0.55, 0.35)))
 		v.add_child(lbl(cap_recog_label if cap_recog_label != "" else "请选择物种与花色（可改选）：", 16, Color(0.85, 0.9, 1.0)))
 	else:
 		v.add_child(lbl("识别结果（样本库已离线识别，可改选）：", 16, Color(0.85, 0.9, 1.0)))
@@ -697,6 +748,7 @@ func _cap_show_result() -> void:
 		"voucher": false, "guide_evo": false, "battles": 0,
 		"tendency": {"wild": 0, "spirit": 0, "bond": 0},
 		"met_date": State.today_str(),
+		"unverified": cap_from_upload and cap_unverified,
 	}
 	var st := GameData.stats_of(pet)
 	cap_stage.add_child(lbl("已匹配已有形象！", 26, Color(1.0, 0.85, 0.4)))
@@ -721,7 +773,8 @@ func _cap_show_result() -> void:
 	else:
 		var n := GameData.stars_of(floatval, false)
 		stars_txt = "资质 %s（个体浮动 %.2f）" % ["★".repeat(n) + "☆".repeat(5 - n), floatval]
-	var info := lbl("原图（左）已进入档案。右侧是按花色匹配的已有像素形象，不是按这张照片即时生成的。归属由花色大特征、原图与名字共同记录。\n%s · %s · %s\n战力 %.0f ｜ 力 %.0f 灵 %.0f 体 %.0f 精 %.0f ｜ HP %d\n%s" % [
+	var unverified_txt := "本次收服标记为「未验证」（识别服务当时不可用，物种与花色为手选）。\n" if cap_unverified else ""
+	var info := lbl(unverified_txt + "原图（左）已进入档案。右侧是按花色匹配的已有像素形象，不是按这张照片即时生成的。归属由花色大特征、原图与名字共同记录。\n%s · %s · %s\n战力 %.0f ｜ 力 %.0f 灵 %.0f 体 %.0f 精 %.0f ｜ HP %d\n%s" % [
 		String(sp["name"]), String(coat["name"]), ("S 级邂逅" if variant else String(sp["tier"]) + " 级物种"),
 		float(st["power"]), float(st["str"]), float(st["agi"]), float(st["con"]), float(st["spr"]), int(st["hp"]), stars_txt], 17)
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -754,8 +807,7 @@ func _cap_finalize(pet: Dictionary) -> void:
 		if img.load_jpg_from_buffer(cap_upload_bytes) != OK and img.load_png_from_buffer(cap_upload_bytes) != OK and img.load_webp_from_buffer(cap_upload_bytes) != OK:
 			img = null
 		if img != null:
-			if img.get_width() > 512 or img.get_height() > 512:
-				img.resize(mini(img.get_width(), 512), mini(img.get_height(), 512))
+			_fit_image_long_edge(img, 512)
 			var p := State.UPLOAD_DIR + "/" + String(pet["id"]) + ".jpg"
 			img.save_jpg(p, 0.85)
 			pet["photo"] = p
@@ -1614,3 +1666,83 @@ func _refresh_commission() -> void:
 	var next_def: Dictionary = GameData.COMMISSIONS[(int(c["idx"]) + 1) % GameData.COMMISSIONS.size()]
 	com_body.add_child(lbl("明日约定（今晚预告的次日委托）：%s" % String(next_def["text"]), 16, Color(0.75, 0.85, 0.75)))
 	com_body.add_child(lbl("每日探索目标（纯游戏内，可选）：赢 1 场探索战斗 / 喂食 1 次——只做提醒，不与任何惩罚挂钩。", 14, Color(0.65, 0.7, 0.8)))
+
+func _fit_image_long_edge(img: Image, max_side: int) -> void:
+	# 按比例缩放，长边不超过 max_side，避免 4:3 被压成正方形
+	var w := img.get_width()
+	var h := img.get_height()
+	var long_side := maxi(w, h)
+	if long_side <= max_side:
+		return
+	var scale := float(max_side) / float(long_side)
+	var nw := maxi(1, int(round(float(w) * scale)))
+	var nh := maxi(1, int(round(float(h) * scale)))
+	img.resize(nw, nh, Image.INTERPOLATE_LANCZOS)
+
+func _build_credits() -> void:
+	credits_layer = Control.new()
+	credits_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	credits_layer.visible = false
+	credits_layer.z_index = 30
+	add_child(credits_layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0.05, 0.06, 0.1, 0.94)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	credits_layer.add_child(dim)
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_FULL_RECT)
+	v.offset_left = 36
+	v.offset_right = -36
+	v.offset_top = 24
+	v.offset_bottom = -24
+	v.add_theme_constant_override("separation", 10)
+	credits_layer.add_child(v)
+	v.add_child(lbl("样本照片致谢", 26, Color(1.0, 0.85, 0.4)))
+	var intro := "演示用样本照片全部来自 Wikimedia Commons，许可为 CC BY、CC BY-SA、GFDL 或公有领域。作者与许可按来源页面登记；完整链接见仓库 docs/SAMPLE-SOURCES.md。"
+	var credits = _load_sample_credits()
+	if typeof(credits) == TYPE_DICTIONARY and String(credits.get("intro", "")) != "":
+		intro = String(credits["intro"])
+	var intro_l := lbl(intro, 15, Color(0.8, 0.85, 0.95))
+	intro_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(intro_l)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 8)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	var items: Array = credits.get("items", []) if typeof(credits) == TYPE_DICTIONARY else []
+	if items.is_empty():
+		list.add_child(lbl("致谢清单见 docs/SAMPLE-SOURCES.md。", 16))
+	else:
+		for e in items:
+			var line := String(e.get("label", "")) + "  ·  " + String(e.get("author", "")) + "  ·  " + String(e.get("license", ""))
+			if not bool(e.get("in_sample_library", true)):
+				line += "  （来源清单收录，当前试玩样本库未放入）"
+			list.add_child(lbl(line, 15, Color(0.9, 0.92, 0.96)))
+	var close_b := btn("关闭", 160)
+	close_b.pressed.connect(_hide_credits)
+	v.add_child(close_b)
+
+func _load_sample_credits() -> Dictionary:
+	var path := "res://samples/credits.json"
+	if FileAccess.file_exists(path):
+		var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if typeof(parsed) == TYPE_DICTIONARY:
+			return parsed
+	return {}
+
+func _show_credits() -> void:
+	if credits_layer == null:
+		return
+	credits_layer.visible = true
+	move_child(credits_layer, get_child_count() - 1)
+	if toast_panel:
+		move_child(toast_panel, get_child_count() - 1)
+
+func _hide_credits() -> void:
+	if credits_layer:
+		credits_layer.visible = false
+

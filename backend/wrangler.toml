@@ -1,0 +1,16 @@
+# 《像素拍档》识别 Worker。本轮不要部署；合并后发布时用本配置替换原先的 RATE_KV 绑定。
+name = "pixel-partner-recognize"
+main = "worker.js"  # workerd 入口；逻辑在 logic.js，入口只导出 RecogLimiterDO 与 default
+compatibility_date = "2025-11-01"
+
+[ai]
+binding = "AI"
+
+# SQLite-backed Durable Object：Workers 免费版可用，不占用 KV 每日写入配额。
+[[durable_objects.bindings]]
+name = "RECOG_LIMITER"
+class_name = "RecogLimiterDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RecogLimiterDO"]
