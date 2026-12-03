@@ -16,6 +16,7 @@ import {
   createMemoryLimiter,
   rateLimitSubject,
   ipv6Prefix64,
+  getLimiter,
 } from "./logic.js";
 import { RecogLimiterDO } from "./worker.js";
 import worker from "./worker.js";
@@ -356,4 +357,34 @@ test("RecogLimiterDO delegates to the same limiter logic", async () => {
   }
   assert.equal((await dos.checkAndCountIp("10.0.0.1", t0)).ok, false);
   assert.equal((await dos.consumeGlobalAi(t0)).ok, true);
+});
+
+test("getLimiter wraps a fetch-only Durable Object stub and counts", async () => {
+  const store = new Map();
+  const dos = new RecogLimiterDO({
+    storage: {
+      async get(key) { return store.get(key); },
+      async put(key, value) { store.set(key, value); },
+    },
+  }, {});
+  let called = false;
+  const env = {
+    RECOG_LIMITER: {
+      idFromName: () => "global",
+      get: () => ({
+        // no RPC methods; only fetch, as in production stubs
+        fetch: (input, init) => dos.fetch(input instanceof Request ? input : new Request(input, init)),
+      }),
+    },
+    AI: { run: async () => { called = true; return { response: "{}" }; } },
+  };
+  const limiter = getLimiter(env);
+  const t0 = Date.UTC(2026, 11, 3, 0, 0, 0);
+  assert.equal((await limiter.checkAndCountIp("203.0.113.9", t0)).ok, true);
+  const res = await worker.fetch(allowedPost({
+    image: Buffer.from(makeJpeg(16, 16, 800)).toString("base64"),
+  }, { "CF-Connecting-IP": "203.0.113.10" }), env);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: false, reason: "no_animal" });
+  assert.equal(called, false);
 });
