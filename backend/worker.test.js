@@ -18,8 +18,7 @@ import {
   ipv6Prefix64,
   getLimiter,
 } from "./logic.js";
-import { RecogLimiterDO } from "./worker.js";
-import worker from "./worker.js";
+import worker, { RecogLimiterDO } from "./logic.js";
 
 function makeJpeg(width, height, totalBytes) {
   const sof = Uint8Array.from([
