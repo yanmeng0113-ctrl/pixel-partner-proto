@@ -345,13 +345,50 @@ export class RecogLimiterDO {
   async consumeGlobalAi(now) {
     return this.limiter.consumeGlobalAi(now);
   }
+  async fetch(request) {
+    let body = {};
+    try { body = await request.json(); } catch { body = {}; }
+    const action = new URL(request.url).pathname.replace(/^\//, "");
+    if (action === "checkAndCountIp") {
+      return Response.json(await this.checkAndCountIp(body.ip, body.now));
+    }
+    if (action === "consumeGlobalAi") {
+      return Response.json(await this.consumeGlobalAi(body.now));
+    }
+    return Response.json({ ok: false, reason: "not_found" }, { status: 404 });
+  }
+}
+
+// workerd 的 Durable Object 桩默认只有 fetch()。
+// 直接调 stub.checkAndCountIp 需要 class extends DurableObject（cloudflare:workers），
+// 但本文件要给 Node 单测直接 import，不能加这个 import。
+// 因此生产路径走 stub.fetch；测试里的 __limiter 或已带方法的桩仍直接使用。
+function wrapLimiterStub(stub) {
+  if (!stub) return null;
+  if (typeof stub.checkAndCountIp === "function" && typeof stub.consumeGlobalAi === "function") {
+    return stub;
+  }
+  if (typeof stub.fetch !== "function") return null;
+  const call = async (action, payload) => {
+    const res = await stub.fetch(new Request("https://recog-limiter/" + action, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    }));
+    if (!res.ok) throw new Error("limiter " + action + " failed");
+    return res.json();
+  };
+  return {
+    checkAndCountIp(ip, now) { return call("checkAndCountIp", { ip, now }); },
+    consumeGlobalAi(now) { return call("consumeGlobalAi", { now }); },
+  };
 }
 
 export function getLimiter(env) {
   if (env && env.__limiter) return env.__limiter;
   const ns = env && env.RECOG_LIMITER;
   if (ns && typeof ns.idFromName === "function" && typeof ns.get === "function") {
-    return ns.get(ns.idFromName("global"));
+    return wrapLimiterStub(ns.get(ns.idFromName("global")));
   }
   return null;
 }
