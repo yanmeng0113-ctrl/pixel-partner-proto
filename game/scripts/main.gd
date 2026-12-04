@@ -26,6 +26,7 @@ var cap_from_upload: bool = false
 var cap_upload_bytes: PackedByteArray = PackedByteArray()
 var cap_recog_features: Array = []
 var cap_recog_label: String = ""
+var cap_recog_confidence: float = -1.0
 var cap_http: HTTPRequest = null
 var cap_unverified: bool = false
 var credits_layer: Control = null
@@ -94,11 +95,13 @@ func _build_chrome() -> void:
 	toast_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	toast_panel.offset_left = 16
 	toast_panel.offset_right = -16
-	toast_panel.offset_top = 52
+	# 顶栏约到 y=50，各屏返回钮在全局约 y=64～104；下移到顶栏与返回钮之下，避免挡住
+	toast_panel.offset_top = 112
 	toast_panel.grow_vertical = Control.GROW_DIRECTION_END
 	toast_panel.custom_minimum_size = Vector2(0, 44)
 	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toast_panel.z_index = 40
+	toast_panel.clip_contents = true
 	var toast_sb := StyleBoxFlat.new()
 	toast_sb.bg_color = Color(0.08, 0.1, 0.16, 0.94)
 	toast_sb.border_color = Color(1.0, 0.85, 0.4, 0.85)
@@ -115,13 +118,19 @@ func _build_chrome() -> void:
 	toast_label.add_theme_font_size_override("font_size", 19)
 	toast_label.add_theme_color_override("font_color", Color(1, 0.95, 0.6))
 	toast_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	toast_label.max_lines_visible = 3
 	toast_panel.add_child(toast_label)
 	toast_panel.modulate.a = 0.0
 	add_child(toast_panel)
 
 func toast(msg: String, dur: float = 3.2) -> void:
 	toast_label.text = msg
-	toast_panel.reset_size()
+	# 按面板实际宽度锁定最小宽度；左右已锚定，不再设 size，避免锚点冲突
+	# 也不对未给定宽度的 AUTOWRAP 标签调用 reset_size()
+	var w := maxf(size.x - 32.0, 200.0)
+	toast_panel.custom_minimum_size = Vector2(w, 44)
+	# 边距 16+16、描边与内容边距后，标签可用宽度略收
+	toast_label.custom_minimum_size = Vector2(maxf(w - 40.0, 160.0), 0)
 	var tw := create_tween()
 	toast_panel.modulate.a = 1.0
 	tw.tween_interval(dur)
@@ -405,8 +414,11 @@ func _cap_show_source_choice() -> void:
 	cap_stage.add_child(notice)
 	var credit_row := HBoxContainer.new()
 	credit_row.add_theme_constant_override("separation", 12)
+	credit_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cap_stage.add_child(credit_row)
-	credit_row.add_child(lbl("样本照片来自 Wikimedia Commons（CC BY / BY-SA / GFDL / 公有领域）。", 14, Color(0.75, 0.8, 0.9)))
+	var credit_l := lbl("样本照片来自 Wikimedia Commons（CC BY / BY-SA / 公有领域）。", 14, Color(0.75, 0.8, 0.9))
+	credit_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	credit_row.add_child(credit_l)
 	var cred_b := btn("样本致谢", 140)
 	cred_b.pressed.connect(_show_credits)
 	credit_row.add_child(cred_b)
@@ -417,6 +429,7 @@ func _cap_show_samples() -> void:
 	cap_stage.add_child(lbl("这些照片来自 Wikimedia Commons，作者与许可见「样本致谢」。", 15, Color(0.75, 0.8, 0.9)))
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	cap_stage.add_child(scroll)
 	var grid := GridContainer.new()
@@ -434,9 +447,16 @@ func _cap_show_samples() -> void:
 		var entry: Dictionary = e
 		tb.pressed.connect(func() -> void: _cap_pick_sample(entry))
 		grid.add_child(tb)
+	# 为底栏预留固定高度，让滚动区停在按钮上方，避免挡住最后一行缩略图
+	var footer := Control.new()
+	footer.custom_minimum_size = Vector2(0, 56)
+	footer.size_flags_vertical = Control.SIZE_SHRINK_END
+	footer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cap_stage.add_child(footer)
 	var back_row := HBoxContainer.new()
 	back_row.add_theme_constant_override("separation", 12)
-	cap_stage.add_child(back_row)
+	back_row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	footer.add_child(back_row)
 	var back := btn("← 返回", 140)
 	back.pressed.connect(_cap_show_source_choice)
 	back_row.add_child(back)
@@ -447,6 +467,7 @@ func _cap_show_samples() -> void:
 func _cap_pick_sample(entry: Dictionary) -> void:
 	cap_from_upload = false
 	cap_unverified = false
+	cap_recog_confidence = -1.0
 	cap_photo_ref = "res://samples/" + String(entry["file"])
 	cap_photo_tex = load(cap_photo_ref)
 	cap_species = String(entry["species"])
@@ -506,6 +527,7 @@ func _on_web_file(args: Array) -> void:
 	cap_photo_tex = ImageTexture.create_from_image(img)
 	cap_recog_features = []
 	cap_recog_label = ""
+	cap_recog_confidence = -1.0
 	_cap_recognize(img)
 
 func _cap_recognize(img: Image) -> void:
@@ -533,50 +555,41 @@ func _on_recog_done(result: int, code: int, _headers: PackedStringArray, body: P
 	if result != HTTPRequest.RESULT_SUCCESS:
 		_recog_unverified("识别服务暂时不可用或已超时")
 		return
-	if code == 429:
-		# 可能是单 IP 限流或全站日预算用尽，正文 reason 再细分
-		var limited: Variant = JSON.parse_string(body.get_string_from_utf8())
-		if typeof(limited) == TYPE_DICTIONARY and String(limited.get("reason", "")) == "budget":
-			_recog_abort("今日全站识别次数已用完，请明天再试")
-		else:
-			_recog_abort("识别次数过多，请稍后再试")
-		return
-	if code == 403:
-		_recog_abort("当前页面不在识别服务的允许来源内")
-		return
-	if code != 200:
-		_recog_unverified("识别服务暂时不可用")
-		return
 	var parsed = JSON.parse_string(body.get_string_from_utf8())
-	if typeof(parsed) != TYPE_DICTIONARY or not bool(parsed.get("ok", false)):
-		var reason := ""
-		if typeof(parsed) == TYPE_DICTIONARY:
-			reason = String(parsed.get("reason", ""))
-		if reason == "no_animal":
-			_recog_abort("没有在这张照片里认出小动物，请换一张照片")
-		elif reason == "uncertain":
-			_recog_abort("识别把握不大，或这不是清单内的物种，请换一张照片")
-		elif reason == "face":
-			_recog_abort("图中有可辨人脸，请换一张没有人物的照片")
-		elif reason == "rate_limited":
-			_recog_abort("识别次数过多，请稍后再试")
-		elif reason == "budget":
-			_recog_abort("今日全站识别次数已用完，请明天再试")
-		elif reason == "forbidden":
-			_recog_abort("当前页面不在识别服务的允许来源内")
-		elif reason == "bad_image" or reason == "bad_json":
-			_recog_abort("这张照片无法用于识别，请换一张")
-		else:
-			_recog_unverified("识别服务暂时不可用")
+	if code == 200 and typeof(parsed) == TYPE_DICTIONARY and bool(parsed.get("ok", false)):
+		cap_species = String(parsed["species"])
+		cap_coat = String(parsed["coat"])
+		cap_recog_features = []
+		for f in parsed.get("features", []):
+			var fs := String(f)
+			if _feature_usable(fs):
+				cap_recog_features.append(fs)
+		cap_recog_confidence = -1.0
+		if parsed.has("confidence") and (typeof(parsed["confidence"]) == TYPE_FLOAT or typeof(parsed["confidence"]) == TYPE_INT):
+			cap_recog_confidence = clampf(float(parsed["confidence"]), 0.0, 1.0)
+		cap_recog_label = "识别结果（可改选，确认后按花色匹配已有形象）："
+		_cap_show_confirm()
 		return
-	cap_species = String(parsed["species"])
-	cap_coat = String(parsed["coat"])
-	cap_recog_features = []
-	for f in parsed.get("features", []):
-		if _has_cjk(String(f)):
-			cap_recog_features.append(String(f))
-	cap_recog_label = "识别结果（可改选，确认后按花色匹配已有形象）："
-	_cap_show_confirm()
+	# 非 200 也先解析正文 reason，避免 400 的 bad_image / bad_json 被当成服务故障而开放手选
+	var reason := ""
+	if typeof(parsed) == TYPE_DICTIONARY:
+		reason = String(parsed.get("reason", ""))
+	if reason == "no_animal":
+		_recog_abort("没有在这张照片里认出小动物，请换一张照片")
+	elif reason == "uncertain":
+		_recog_abort("识别把握不大，或这不是清单内的物种，请换一张照片")
+	elif reason == "face":
+		_recog_abort("图中有可辨人脸，请换一张没有人物的照片")
+	elif reason == "budget":
+		_recog_abort("今日全站识别次数已用完，请明天再试")
+	elif reason == "rate_limited" or code == 429:
+		_recog_abort("识别次数过多，请稍后再试")
+	elif reason == "forbidden" or code == 403:
+		_recog_abort("当前页面不在识别服务的允许来源内")
+	elif reason == "bad_image" or reason == "bad_json":
+		_recog_abort("这张照片无法用于识别，请换一张")
+	else:
+		_recog_unverified("识别服务暂时不可用")
 
 func _recog_abort(why: String) -> void:
 	# 明确拒绝（人脸、未认出动物、限流等）：丢弃该照片，不进确认页、不能手选收服
@@ -590,6 +603,7 @@ func _recog_abort(why: String) -> void:
 	cap_unverified = false
 	cap_recog_features = []
 	cap_recog_label = ""
+	cap_recog_confidence = -1.0
 	toast(why, 4.5)
 	_cap_show_source_choice()
 
@@ -602,6 +616,7 @@ func _recog_unverified(why: String) -> void:
 	cap_species = "cat"
 	cap_coat = "tabby"
 	cap_recog_features = []
+	cap_recog_confidence = -1.0
 	cap_recog_label = "识别未验证（%s）。仅在服务不可用时开放手选；本次收服将标记为「未验证」。" % why
 	_cap_show_confirm()
 
@@ -611,6 +626,18 @@ func _has_cjk(t: String) -> bool:
 		if c >= 0x4E00 and c <= 0x9FFF:
 			return true
 	return false
+
+func _has_latin(t: String) -> bool:
+	for i in t.length():
+		var c := t.unicode_at(i)
+		if (c >= 0x41 and c <= 0x5A) or (c >= 0x61 and c <= 0x7A):
+			return true
+	return false
+
+# 含拉丁字母的条目整条丢弃；须有汉字。过滤后全空则由调用方回退花色预设。
+func _feature_usable(t: String) -> bool:
+	var s := t.strip_edges()
+	return not s.is_empty() and _has_cjk(s) and not _has_latin(s)
 
 var cap_sp_opt: OptionButton
 var cap_coat_opt: OptionButton
@@ -656,15 +683,23 @@ func _cap_show_confirm() -> void:
 	v.add_child(cap_feat_label)
 	_cap_rebuild_coats()
 	_cap_update_features()
+	if cap_from_upload and not cap_unverified and cap_recog_confidence >= 0.0:
+		v.add_child(lbl("识别把握：%d%%" % int(round(cap_recog_confidence * 100.0)), 15, Color(0.75, 0.8, 0.9)))
 	if not cap_from_upload:
 		var cred := _credit_for_sample_file(cap_photo_ref.get_file())
 		var credit_line := "署名：" + _credit_author_text(cred)
 		var lic := String(cred.get("license", "")).strip_edges() if not cred.is_empty() else ""
 		if lic != "":
 			credit_line += "  ·  " + lic
+		var credit_row := HBoxContainer.new()
+		credit_row.add_theme_constant_override("separation", 8)
 		var credit_l := lbl(credit_line, 14, Color(0.75, 0.8, 0.9))
 		credit_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		v.add_child(credit_l)
+		credit_row.add_child(credit_l)
+		var source_url := String(cred.get("source", "")).strip_edges() if not cred.is_empty() else ""
+		if source_url != "":
+			credit_row.add_child(_credit_link_button("来源", source_url, 80))
+		v.add_child(credit_row)
 	var brow := HBoxContainer.new()
 	brow.add_theme_constant_override("separation", 12)
 	cap_stage.add_child(brow)
@@ -704,7 +739,7 @@ func _cap_update_features() -> void:
 	if cap_from_upload and cap_recog_features.size() > 0:
 		for f in cap_recog_features:
 			var fs := String(f)
-			if _has_cjk(fs):
+			if _feature_usable(fs):
 				feats.append("· " + fs)
 	if feats.is_empty():
 		for f in coat.get("features", []):
@@ -969,9 +1004,11 @@ func _refresh_petcare() -> void:
 		var lv_ok: bool = int(pet["level"]) >= need_lv
 		var mat_ok: bool = State.inv("evo_mat") >= 20
 		var vou_ok: bool = bool(pet.get("voucher", false))
-		lines.append("等级 Lv%d / 需 Lv%d %s" % [int(pet["level"]), need_lv, "✓" if lv_ok else "✗"])
-		lines.append("进化材料 %d / 20 %s（探索掉落 20%/场，连续 4 场未掉第 5 场必得）" % [State.inv("evo_mat"), "✓" if mat_ok else "✗"])
-		lines.append("现实凭证（带它赢过一场探索）%s" % ("✓" if vou_ok else "✗"))
+		var mark_ok := "已达成"
+		var mark_no := "未达成"
+		lines.append("等级 Lv%d / 需 Lv%d %s" % [int(pet["level"]), need_lv, mark_ok if lv_ok else mark_no])
+		lines.append("进化材料 %d / 20 %s（探索掉落 20%%/场，连续 4 场未掉第 5 场必得）" % [State.inv("evo_mat"), mark_ok if mat_ok else mark_no])
+		lines.append("现实凭证（带它赢过一场探索）%s" % (mark_ok if vou_ok else mark_no))
 		can = lv_ok and mat_ok and vou_ok
 	var evo_status := lbl("\n".join(lines), 16, Color(0.85, 0.9, 1.0))
 	evo_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1101,6 +1138,8 @@ var bt_pet_hp: ProgressBar
 var bt_enemy_name: Label
 var bt_pet_name: Label
 var bt_log: Label
+var bt_log_scroll: ScrollContainer
+var bt_end_btn: Button
 var bt_aid_btn: Button
 var bt_swap_btn: Button
 var bt_flee_btn: Button
@@ -1166,16 +1205,27 @@ func _build_battle() -> void:
 	pinfo.add_child(bt_pet_hp)
 	bt_pet_hp_lbl = lbl("", 15, Color(0.85, 1.0, 0.9))
 	pinfo.add_child(bt_pet_hp_lbl)
-	# 日志
+	# 日志：可滚动，结算/掉落行始终能看到；高度随剩余空间伸展，但不侵占底部操作区
 	var lp := panel_box(v, Vector2.ZERO, Vector2(1100, 170))
 	lp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lp.custom_minimum_size = Vector2(0, 120)
+	bt_log_scroll = ScrollContainer.new()
+	bt_log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	bt_log_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bt_log_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bt_log_scroll.resized.connect(_battle_fit_log)
+	lp.add_child(bt_log_scroll)
 	bt_log = lbl("", 16, Color(0.9, 0.93, 1.0))
-	bt_log.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	bt_log.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	lp.add_child(bt_log)
-	# 操作
+	bt_log.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bt_log.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bt_log_scroll.add_child(bt_log)
+	# 操作行与结束按钮预留固定底部空间，避免「返回探索」压在日志上
 	var orow := HBoxContainer.new()
 	orow.add_theme_constant_override("separation", 12)
+	orow.custom_minimum_size.y = 48
+	orow.size_flags_vertical = Control.SIZE_SHRINK_END
+	orow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(orow)
 	bt_aid_btn = btn("援护技（伙伴协助/治疗）", 300)
 	bt_aid_btn.pressed.connect(_battle_aid)
@@ -1189,6 +1239,12 @@ func _build_battle() -> void:
 	bt_pause_btn = btn("暂停自动", 160)
 	bt_pause_btn.pressed.connect(_battle_toggle_pause)
 	orow.add_child(bt_pause_btn)
+	bt_end_btn = btn("返回探索", 160)
+	bt_end_btn.visible = false
+	bt_end_btn.pressed.connect(func() -> void:
+		bt_end_btn.visible = false
+		show_screen("explore"))
+	orow.add_child(bt_end_btn)
 	bt_timer = Timer.new()
 	bt_timer.wait_time = 2.4
 	bt_timer.timeout.connect(_battle_round)
@@ -1244,6 +1300,8 @@ func _start_battle(chid: String) -> void:
 	bt_pet_tex.texture = pet_texture(pet)
 	bt_enemy_tex.texture = load(PET_DIR + String(ecoat["pack"]) + ".png")
 	bt_auto_paused = false
+	if bt_end_btn:
+		bt_end_btn.visible = false
 	if bt_pause_btn:
 		bt_pause_btn.text = "暂停自动"
 		bt_pause_btn.disabled = false
@@ -1274,7 +1332,9 @@ func _battle_sync_ui() -> void:
 		bt_pet_hp_lbl.text = "HP %d / %d" % [int(me["hp"]), int(me["max_hp"])]
 	if bt_enemy_hp_lbl:
 		bt_enemy_hp_lbl.text = "HP %d / %d" % [int(foe["hp"]), int(foe["max_hp"])]
-	bt_log.text = "\n".join(bt_log_lines.slice(maxi(0, bt_log_lines.size() - 10)))
+	bt_log.text = "\n".join(bt_log_lines)
+	_battle_fit_log()
+	call_deferred("_battle_scroll_log")
 	var over: bool = bool(battle.get("over", false))
 	bt_aid_btn.disabled = int(battle.get("aid_cd", 0)) > 0 or over
 	bt_aid_btn.text = "援护技（冷却 %d）" % int(battle["aid_cd"]) if int(battle.get("aid_cd", 0)) > 0 else "援护技（伙伴协助/治疗）"
@@ -1286,6 +1346,21 @@ func _battle_sync_ui() -> void:
 
 func _blog(line: String) -> void:
 	bt_log_lines.append(line)
+
+func _battle_fit_log() -> void:
+	if bt_log == null or bt_log_scroll == null:
+		return
+	var w := bt_log_scroll.size.x
+	if w > 1.0:
+		bt_log.custom_minimum_size.x = w
+
+func _battle_scroll_log() -> void:
+	if bt_log_scroll == null:
+		return
+	_battle_fit_log()
+	var bar := bt_log_scroll.get_v_scroll_bar()
+	if bar:
+		bt_log_scroll.scroll_vertical = int(bar.max_value)
 
 func _dmg_calc(att: Dictionary, def: Dictionary) -> Dictionary:
 	var ast: Dictionary = att["st"]
@@ -1521,12 +1596,8 @@ func _battle_win() -> void:
 	_blog("胜利！%s 获得经验 %d。掉落：%s %s" % [String(pet["name"]), xp_gain, "、".join(drops) if drops.size() > 0 else "无", " ".join(msgs)])
 	_battle_sync_ui()
 	toast("战斗胜利！回小屋看看伙伴，或继续探索。", 3.5)
-	var back := btn("返回探索", 160)
-	back.position = Vector2(1050, 640)
-	back.pressed.connect(func() -> void:
-		back.queue_free()
-		show_screen("explore"))
-	screens["battle"].add_child(back)
+	if bt_end_btn:
+		bt_end_btn.visible = true
 
 func _battle_lose() -> void:
 	bt_timer.stop()
@@ -1538,12 +1609,8 @@ func _battle_lose() -> void:
 	State.update_pet(pet)
 	_blog("败下阵来……但伙伴不会死亡、不会消失，喂点东西再来就好。安慰经验 +4。")
 	_battle_sync_ui()
-	var back := btn("返回探索", 160)
-	back.position = Vector2(1050, 640)
-	back.pressed.connect(func() -> void:
-		back.queue_free()
-		show_screen("explore"))
-	screens["battle"].add_child(back)
+	if bt_end_btn:
+		bt_end_btn.visible = true
 
 # ================= 图鉴 =================
 var dex_body: VBoxContainer
@@ -1707,13 +1774,16 @@ func _build_credits() -> void:
 	v.add_theme_constant_override("separation", 10)
 	credits_layer.add_child(v)
 	v.add_child(lbl("样本照片致谢", 26, Color(1.0, 0.85, 0.4)))
-	var intro := "演示用样本照片全部来自 Wikimedia Commons，许可为 CC BY、CC BY-SA、GFDL 或公有领域。作者与许可按来源页面登记；完整链接见仓库 docs/SAMPLE-SOURCES.md。"
+	var intro := "演示用样本照片全部来自 Wikimedia Commons，许可为 CC BY、CC BY-SA 或公有领域。作者与许可按来源页面登记；完整链接见致谢清单。"
 	var credits = _load_sample_credits()
 	if typeof(credits) == TYPE_DICTIONARY and String(credits.get("intro", "")) != "":
 		intro = String(credits["intro"])
 	var intro_l := lbl(intro, 15, Color(0.8, 0.85, 0.95))
 	intro_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(intro_l)
+	var credits_doc_url := String(credits.get("credits_doc_url", "")).strip_edges() if typeof(credits) == TYPE_DICTIONARY else ""
+	if credits_doc_url != "":
+		v.add_child(_credit_link_button("完整致谢清单", credits_doc_url, 200))
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1724,13 +1794,24 @@ func _build_credits() -> void:
 	scroll.add_child(list)
 	var items: Array = credits.get("items", []) if typeof(credits) == TYPE_DICTIONARY else []
 	if items.is_empty():
-		list.add_child(lbl("致谢清单见 docs/SAMPLE-SOURCES.md。", 16))
+		list.add_child(lbl("致谢清单见仓库 docs/CREDITS.md。", 16))
 	else:
 		for e in items:
 			var line := String(e.get("label", "")) + "  ·  " + _credit_author_text(e) + "  ·  " + String(e.get("license", ""))
 			if not bool(e.get("in_sample_library", true)):
 				line += "  （来源清单收录，当前试玩样本库未放入）"
-			list.add_child(lbl(line, 15, Color(0.9, 0.92, 0.96)))
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 8)
+			var line_l := lbl(line, 15, Color(0.9, 0.92, 0.96))
+			line_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(line_l)
+			var source_url := String(e.get("source", "")).strip_edges() if typeof(e) == TYPE_DICTIONARY else ""
+			if source_url != "":
+				row.add_child(_credit_link_button("来源", source_url, 80))
+			var license_url := String(e.get("license_url", "")).strip_edges() if typeof(e) == TYPE_DICTIONARY else ""
+			if license_url != "":
+				row.add_child(_credit_link_button("许可", license_url, 80))
+			list.add_child(row)
 	var close_b := btn("关闭", 160)
 	close_b.pressed.connect(_hide_credits)
 	v.add_child(close_b)
@@ -1758,6 +1839,62 @@ func _credit_author_text(entry: Dictionary) -> String:
 	if typeof(author_val) == TYPE_STRING and String(author_val).strip_edges() != "":
 		return String(author_val).strip_edges()
 	return "作者未从来源页取到"
+
+func _credit_link_button(text: String, url: String, min_w: int = 80) -> Button:
+	var b := btn(text, min_w)
+	var captured := url
+	b.pressed.connect(func() -> void:
+		_open_safe_credit_url(captured))
+	return b
+
+func _open_safe_credit_url(url: String) -> void:
+	if not _is_safe_credit_url(url):
+		toast("该链接不在允许范围内，已拦截。", 3.0)
+		return
+	OS.shell_open(url)
+
+# https，且主机为 commons.wikimedia.org、creativecommons.org，
+# 或 github.com 且路径以 /yanmeng0113-ctrl/ 开头。与 qa/check-credits.js 同一套规则。
+func _is_safe_credit_url(url: String) -> bool:
+	var s := url.strip_edges()
+	if s.is_empty():
+		return false
+	if s.substr(0, 8).to_lower() != "https://":
+		return false
+	for i in s.length():
+		var code := s.unicode_at(i)
+		if code <= 32 or code == 92 or code == 127:
+			return false
+	if s.contains("@"):
+		return false
+	var rest := s.substr(8)
+	if rest.is_empty() or rest.begins_with("/") or rest.begins_with("["):
+		return false
+	var slash := rest.find("/")
+	var hostport := rest if slash < 0 else rest.substr(0, slash)
+	var path_and_more := "/" if slash < 0 else rest.substr(slash)
+	if hostport.is_empty():
+		return false
+	var host := hostport
+	var colon := hostport.find(":")
+	if colon >= 0:
+		var port := hostport.substr(colon + 1)
+		host = hostport.substr(0, colon)
+		if port != "443":
+			return false
+	host = host.to_lower()
+	if host != "commons.wikimedia.org" and host != "creativecommons.org" and host != "github.com":
+		return false
+	if host == "github.com":
+		var path_only := path_and_more
+		var q := path_only.find("?")
+		if q >= 0:
+			path_only = path_only.substr(0, q)
+		var hash_at := path_only.find("#")
+		if hash_at >= 0:
+			path_only = path_only.substr(0, hash_at)
+		return path_only.begins_with("/yanmeng0113-ctrl/")
+	return true
 
 func _show_credits() -> void:
 	if credits_layer == null:
