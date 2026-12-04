@@ -662,9 +662,15 @@ func _cap_show_confirm() -> void:
 		var lic := String(cred.get("license", "")).strip_edges() if not cred.is_empty() else ""
 		if lic != "":
 			credit_line += "  ·  " + lic
+		var credit_row := HBoxContainer.new()
+		credit_row.add_theme_constant_override("separation", 8)
 		var credit_l := lbl(credit_line, 14, Color(0.75, 0.8, 0.9))
 		credit_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		v.add_child(credit_l)
+		credit_row.add_child(credit_l)
+		var source_url := String(cred.get("source", "")).strip_edges() if not cred.is_empty() else ""
+		if source_url != "":
+			credit_row.add_child(_credit_link_button("来源", source_url, 80))
+		v.add_child(credit_row)
 	var brow := HBoxContainer.new()
 	brow.add_theme_constant_override("separation", 12)
 	cap_stage.add_child(brow)
@@ -1707,13 +1713,16 @@ func _build_credits() -> void:
 	v.add_theme_constant_override("separation", 10)
 	credits_layer.add_child(v)
 	v.add_child(lbl("样本照片致谢", 26, Color(1.0, 0.85, 0.4)))
-	var intro := "演示用样本照片全部来自 Wikimedia Commons，许可为 CC BY、CC BY-SA、GFDL 或公有领域。作者与许可按来源页面登记；完整链接见仓库 docs/SAMPLE-SOURCES.md。"
+	var intro := "演示用样本照片全部来自 Wikimedia Commons，许可为 CC BY、CC BY-SA、GFDL 或公有领域。作者与许可按来源页面登记；完整链接见致谢清单。"
 	var credits = _load_sample_credits()
 	if typeof(credits) == TYPE_DICTIONARY and String(credits.get("intro", "")) != "":
 		intro = String(credits["intro"])
 	var intro_l := lbl(intro, 15, Color(0.8, 0.85, 0.95))
 	intro_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(intro_l)
+	var credits_doc_url := String(credits.get("credits_doc_url", "")).strip_edges() if typeof(credits) == TYPE_DICTIONARY else ""
+	if credits_doc_url != "":
+		v.add_child(_credit_link_button("完整致谢清单", credits_doc_url, 200))
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1724,13 +1733,24 @@ func _build_credits() -> void:
 	scroll.add_child(list)
 	var items: Array = credits.get("items", []) if typeof(credits) == TYPE_DICTIONARY else []
 	if items.is_empty():
-		list.add_child(lbl("致谢清单见 docs/SAMPLE-SOURCES.md。", 16))
+		list.add_child(lbl("致谢清单见仓库 docs/CREDITS.md。", 16))
 	else:
 		for e in items:
 			var line := String(e.get("label", "")) + "  ·  " + _credit_author_text(e) + "  ·  " + String(e.get("license", ""))
 			if not bool(e.get("in_sample_library", true)):
 				line += "  （来源清单收录，当前试玩样本库未放入）"
-			list.add_child(lbl(line, 15, Color(0.9, 0.92, 0.96)))
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 8)
+			var line_l := lbl(line, 15, Color(0.9, 0.92, 0.96))
+			line_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(line_l)
+			var source_url := String(e.get("source", "")).strip_edges() if typeof(e) == TYPE_DICTIONARY else ""
+			if source_url != "":
+				row.add_child(_credit_link_button("来源", source_url, 80))
+			var license_url := String(e.get("license_url", "")).strip_edges() if typeof(e) == TYPE_DICTIONARY else ""
+			if license_url != "":
+				row.add_child(_credit_link_button("许可", license_url, 80))
+			list.add_child(row)
 	var close_b := btn("关闭", 160)
 	close_b.pressed.connect(_hide_credits)
 	v.add_child(close_b)
@@ -1758,6 +1778,61 @@ func _credit_author_text(entry: Dictionary) -> String:
 	if typeof(author_val) == TYPE_STRING and String(author_val).strip_edges() != "":
 		return String(author_val).strip_edges()
 	return "作者未从来源页取到"
+
+func _credit_link_button(text: String, url: String, min_w: int = 80) -> Button:
+	var b := btn(text, min_w)
+	var captured := url
+	b.pressed.connect(func() -> void:
+		_open_safe_credit_url(captured))
+	return b
+
+func _open_safe_credit_url(url: String) -> void:
+	if not _is_safe_credit_url(url):
+		return
+	OS.shell_open(url)
+
+# https，且主机为 commons.wikimedia.org、creativecommons.org，
+# 或 github.com 且路径以 /yanmeng0113-ctrl/ 开头。与 qa/check-credits.js 同一套规则。
+func _is_safe_credit_url(url: String) -> bool:
+	var s := url.strip_edges()
+	if s.is_empty():
+		return false
+	if s.substr(0, 8).to_lower() != "https://":
+		return false
+	for i in s.length():
+		var code := s.unicode_at(i)
+		if code <= 32 or code == 92 or code == 127:
+			return false
+	if s.contains("@"):
+		return false
+	var rest := s.substr(8)
+	if rest.is_empty() or rest.begins_with("/") or rest.begins_with("["):
+		return false
+	var slash := rest.find("/")
+	var hostport := rest if slash < 0 else rest.substr(0, slash)
+	var path_and_more := "/" if slash < 0 else rest.substr(slash)
+	if hostport.is_empty():
+		return false
+	var host := hostport
+	var colon := hostport.find(":")
+	if colon >= 0:
+		var port := hostport.substr(colon + 1)
+		host = hostport.substr(0, colon)
+		if port != "443":
+			return false
+	host = host.to_lower()
+	if host != "commons.wikimedia.org" and host != "creativecommons.org" and host != "github.com":
+		return false
+	if host == "github.com":
+		var path_only := path_and_more
+		var q := path_only.find("?")
+		if q >= 0:
+			path_only = path_only.substr(0, q)
+		var hash_at := path_only.find("#")
+		if hash_at >= 0:
+			path_only = path_only.substr(0, hash_at)
+		return path_only.begins_with("/yanmeng0113-ctrl/")
+	return true
 
 func _show_credits() -> void:
 	if credits_layer == null:
