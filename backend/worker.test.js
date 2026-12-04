@@ -17,6 +17,7 @@ import {
   rateLimitSubject,
   ipv6Prefix64,
   getLimiter,
+  clientIp,
 } from "./logic.js";
 import worker, { RecogLimiterDO } from "./logic.js";
 
@@ -120,6 +121,37 @@ test("precheck lets a reasonably detailed image through", () => {
   const pre = precheckImage(photo);
   assert.equal(pre.ok, true);
   assert.deepEqual(pre.dim, { width: 320, height: 240, kind: "jpeg" });
+  const png = makePng(320, 240, 20000);
+  const prePng = precheckImage(png);
+  assert.equal(prePng.ok, true);
+  assert.deepEqual(prePng.dim, { width: 320, height: 240, kind: "png" });
+});
+
+test("precheck rejects unparseable or unknown image formats as bad_image", () => {
+  const random = new Uint8Array(64);
+  random.fill(0x41);
+  const preRand = precheckImage(random);
+  assert.equal(preRand.ok, false);
+  assert.equal(preRand.reason, "bad_image");
+
+  // WebP 文件头：RIFF....WEBP
+  const webp = new Uint8Array(64);
+  webp.set(Buffer.from("RIFF"), 0);
+  webp.set(Buffer.from("WEBP"), 8);
+  assert.equal(precheckImage(webp).reason, "bad_image");
+
+  // GIF 文件头
+  const gif = new Uint8Array(64);
+  gif.set(Buffer.from("GIF89a"), 0);
+  assert.equal(precheckImage(gif).reason, "bad_image");
+
+  // JPEG 魔数在但读不出尺寸
+  const brokenJpeg = new Uint8Array(64);
+  brokenJpeg[0] = 0xff;
+  brokenJpeg[1] = 0xd8;
+  brokenJpeg[2] = 0x00;
+  brokenJpeg[3] = 0x10;
+  assert.equal(precheckImage(brokenJpeg).reason, "bad_image");
 });
 
 test("features keep only Chinese and drop English, with a looser cut", () => {
@@ -204,6 +236,7 @@ test("precheck rejects a solid-blue-sized JPEG without calling the model", async
     headers: {
       Origin: "https://yanmeng0113-ctrl.github.io",
       "Content-Type": "application/json",
+      "CF-Connecting-IP": "198.51.100.21",
     },
     body: JSON.stringify({ image: b64 }),
   }), env);
@@ -335,10 +368,66 @@ test("missing limiter fails closed without calling the model", async () => {
   const env = {
     AI: { run: async () => { called = true; return { response: "{}" }; } },
   };
-  const res = await worker.fetch(allowedPost({ image: detailedJpegB64() }), env);
+  const res = await worker.fetch(allowedPost({ image: detailedJpegB64() }, { "CF-Connecting-IP": "198.51.100.40" }), env);
   assert.equal(res.status, 429);
   assert.equal((await res.json()).reason, "rate_limited");
   assert.equal(called, false);
+});
+
+test("clientIp only uses CF-Connecting-IP and ignores X-Forwarded-For", () => {
+  const cf = new Request("https://example/recognize", {
+    headers: { "CF-Connecting-IP": "203.0.113.50", "X-Forwarded-For": "1.2.3.4, 5.6.7.8" },
+  });
+  assert.equal(clientIp(cf), "203.0.113.50");
+  const xffOnly = new Request("https://example/recognize", {
+    headers: { "X-Forwarded-For": "1.2.3.4" },
+  });
+  assert.equal(clientIp(xffOnly), null);
+  const emptyCf = new Request("https://example/recognize", {
+    headers: { "CF-Connecting-IP": "   ", "X-Forwarded-For": "1.2.3.4" },
+  });
+  assert.equal(clientIp(emptyCf), null);
+  const missing = new Request("https://example/recognize");
+  assert.equal(clientIp(missing), null);
+});
+
+test("POST /recognize without CF-Connecting-IP is rejected even if XFF is present", async () => {
+  const limiter = createMemoryLimiter();
+  let called = 0;
+  const env = {
+    __limiter: limiter,
+    AI: { run: async () => { called += 1; return { response: "{}" }; } },
+  };
+  const t0 = Date.UTC(2026, 11, 4, 12, 0, 0);
+  env.__now = t0;
+  const res = await worker.fetch(allowedPost({ image: detailedJpegB64() }, { "X-Forwarded-For": "1.2.3.4" }), env);
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).reason, "no_client_ip");
+  assert.equal(called, 0);
+  const after = await limiter.checkAndCountIp("1.2.3.4", t0);
+  assert.equal(after.perMin, 1);
+  assert.equal(after.ok, true);
+});
+
+test("POST /recognize rejects unknown image formats before the model and budget", async () => {
+  const limiter = createMemoryLimiter();
+  let called = 0;
+  const env = {
+    __limiter: limiter,
+    AI: { run: async () => { called += 1; return { response: "{}" }; } },
+  };
+  const t0 = Date.UTC(2026, 11, 4, 13, 0, 0);
+  env.__now = t0;
+  const garbage = Buffer.alloc(64, 0x41).toString("base64");
+  const res = await worker.fetch(allowedPost({ image: garbage }, { "CF-Connecting-IP": "198.51.100.60" }), env);
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).reason, "bad_image");
+  assert.equal(called, 0);
+  const budget = await limiter.consumeGlobalAi(t0);
+  assert.equal(budget.ok, true);
+  assert.equal(budget.used, 1);
+  const afterIp = await limiter.checkAndCountIp("198.51.100.60", t0);
+  assert.equal(afterIp.perMin, 2);
 });
 
 test("RecogLimiterDO delegates to the same limiter logic", async () => {
