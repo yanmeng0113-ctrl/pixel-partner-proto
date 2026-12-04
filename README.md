@@ -3,7 +3,7 @@
 实拍收服像素宠物：遇见 → 拍照收服 → 按花色匹配已有像素形象 → 喂养培养升级 → 学技能 → 打怪探索 → 二段进化。
 
 - **在线试玩**：https://yanmeng0113-ctrl.github.io/pixel-partner-proto/（Actions 从 GitHub Release `pages-web-build` 部署 Web 构建）
-- **当前线上包对应的仓库提交**：`b91e325db0c1dfe331e4b550e2a64a169ec2b45f`（PR #6 合并提交：游戏客户端 UI 优化、致谢链接与收服兜底；识别 Worker 未随本轮重新部署）
+- **当前线上包对应的仓库提交**：`0a765c41399e578337c81589f8e5fac105ce33d7`（PR #7 合并提交：狸花虎斑特征文案与战斗日志自动滚动；识别 Worker 未随本轮重新部署）
 - **引擎**：Godot 4.4.1（Web 导出，thread support off）
 - **设计基线**：GDD v3.2 冻结稿（框架案/完整包存于制作目录，未随仓发布）
 
