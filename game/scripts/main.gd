@@ -1117,6 +1117,8 @@ var bt_pet_hp: ProgressBar
 var bt_enemy_name: Label
 var bt_pet_name: Label
 var bt_log: Label
+var bt_log_scroll: ScrollContainer
+var bt_end_btn: Button
 var bt_aid_btn: Button
 var bt_swap_btn: Button
 var bt_flee_btn: Button
@@ -1182,16 +1184,27 @@ func _build_battle() -> void:
 	pinfo.add_child(bt_pet_hp)
 	bt_pet_hp_lbl = lbl("", 15, Color(0.85, 1.0, 0.9))
 	pinfo.add_child(bt_pet_hp_lbl)
-	# 日志
+	# 日志：可滚动，结算/掉落行始终能看到；高度随剩余空间伸展，但不侵占底部操作区
 	var lp := panel_box(v, Vector2.ZERO, Vector2(1100, 170))
 	lp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lp.custom_minimum_size = Vector2(0, 120)
+	bt_log_scroll = ScrollContainer.new()
+	bt_log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	bt_log_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bt_log_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bt_log_scroll.resized.connect(_battle_fit_log)
+	lp.add_child(bt_log_scroll)
 	bt_log = lbl("", 16, Color(0.9, 0.93, 1.0))
-	bt_log.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	bt_log.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	lp.add_child(bt_log)
-	# 操作
+	bt_log.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bt_log.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bt_log_scroll.add_child(bt_log)
+	# 操作行与结束按钮预留固定底部空间，避免「返回探索」压在日志上
 	var orow := HBoxContainer.new()
 	orow.add_theme_constant_override("separation", 12)
+	orow.custom_minimum_size.y = 48
+	orow.size_flags_vertical = Control.SIZE_SHRINK_END
+	orow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(orow)
 	bt_aid_btn = btn("援护技（伙伴协助/治疗）", 300)
 	bt_aid_btn.pressed.connect(_battle_aid)
@@ -1205,6 +1218,12 @@ func _build_battle() -> void:
 	bt_pause_btn = btn("暂停自动", 160)
 	bt_pause_btn.pressed.connect(_battle_toggle_pause)
 	orow.add_child(bt_pause_btn)
+	bt_end_btn = btn("返回探索", 160)
+	bt_end_btn.visible = false
+	bt_end_btn.pressed.connect(func() -> void:
+		bt_end_btn.visible = false
+		show_screen("explore"))
+	orow.add_child(bt_end_btn)
 	bt_timer = Timer.new()
 	bt_timer.wait_time = 2.4
 	bt_timer.timeout.connect(_battle_round)
@@ -1260,6 +1279,8 @@ func _start_battle(chid: String) -> void:
 	bt_pet_tex.texture = pet_texture(pet)
 	bt_enemy_tex.texture = load(PET_DIR + String(ecoat["pack"]) + ".png")
 	bt_auto_paused = false
+	if bt_end_btn:
+		bt_end_btn.visible = false
 	if bt_pause_btn:
 		bt_pause_btn.text = "暂停自动"
 		bt_pause_btn.disabled = false
@@ -1290,7 +1311,9 @@ func _battle_sync_ui() -> void:
 		bt_pet_hp_lbl.text = "HP %d / %d" % [int(me["hp"]), int(me["max_hp"])]
 	if bt_enemy_hp_lbl:
 		bt_enemy_hp_lbl.text = "HP %d / %d" % [int(foe["hp"]), int(foe["max_hp"])]
-	bt_log.text = "\n".join(bt_log_lines.slice(maxi(0, bt_log_lines.size() - 10)))
+	bt_log.text = "\n".join(bt_log_lines)
+	_battle_fit_log()
+	call_deferred("_battle_scroll_log")
 	var over: bool = bool(battle.get("over", false))
 	bt_aid_btn.disabled = int(battle.get("aid_cd", 0)) > 0 or over
 	bt_aid_btn.text = "援护技（冷却 %d）" % int(battle["aid_cd"]) if int(battle.get("aid_cd", 0)) > 0 else "援护技（伙伴协助/治疗）"
@@ -1302,6 +1325,21 @@ func _battle_sync_ui() -> void:
 
 func _blog(line: String) -> void:
 	bt_log_lines.append(line)
+
+func _battle_fit_log() -> void:
+	if bt_log == null or bt_log_scroll == null:
+		return
+	var w := bt_log_scroll.size.x
+	if w > 1.0:
+		bt_log.custom_minimum_size.x = w
+
+func _battle_scroll_log() -> void:
+	if bt_log_scroll == null:
+		return
+	_battle_fit_log()
+	var bar := bt_log_scroll.get_v_scroll_bar()
+	if bar:
+		bt_log_scroll.scroll_vertical = int(bar.max_value)
 
 func _dmg_calc(att: Dictionary, def: Dictionary) -> Dictionary:
 	var ast: Dictionary = att["st"]
@@ -1537,12 +1575,8 @@ func _battle_win() -> void:
 	_blog("胜利！%s 获得经验 %d。掉落：%s %s" % [String(pet["name"]), xp_gain, "、".join(drops) if drops.size() > 0 else "无", " ".join(msgs)])
 	_battle_sync_ui()
 	toast("战斗胜利！回小屋看看伙伴，或继续探索。", 3.5)
-	var back := btn("返回探索", 160)
-	back.position = Vector2(1050, 640)
-	back.pressed.connect(func() -> void:
-		back.queue_free()
-		show_screen("explore"))
-	screens["battle"].add_child(back)
+	if bt_end_btn:
+		bt_end_btn.visible = true
 
 func _battle_lose() -> void:
 	bt_timer.stop()
@@ -1554,12 +1588,8 @@ func _battle_lose() -> void:
 	State.update_pet(pet)
 	_blog("败下阵来……但伙伴不会死亡、不会消失，喂点东西再来就好。安慰经验 +4。")
 	_battle_sync_ui()
-	var back := btn("返回探索", 160)
-	back.position = Vector2(1050, 640)
-	back.pressed.connect(func() -> void:
-		back.queue_free()
-		show_screen("explore"))
-	screens["battle"].add_child(back)
+	if bt_end_btn:
+		bt_end_btn.visible = true
 
 # ================= 图鉴 =================
 var dex_body: VBoxContainer
