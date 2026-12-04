@@ -1149,6 +1149,7 @@ var bt_enemy_hp_lbl: Label
 var bt_timer: Timer
 var bt_log_lines: Array = []
 var bt_auto_paused: bool = false
+var _bt_log_scroll_gen: int = 0
 
 func _build_battle() -> void:
 	var s := make_screen()
@@ -1355,12 +1356,27 @@ func _battle_fit_log() -> void:
 		bt_log.custom_minimum_size.x = w
 
 func _battle_scroll_log() -> void:
-	if bt_log_scroll == null:
+	# 等文本布局完成后再滚到底；只 deferred 一次时 max_value 往往还是旧值
+	_bt_log_scroll_gen += 1
+	var gen := _bt_log_scroll_gen
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	if gen != _bt_log_scroll_gen or bt_log_scroll == null:
+		return
+	_battle_fit_log()
+	await get_tree().process_frame
+	if gen != _bt_log_scroll_gen or bt_log_scroll == null:
 		return
 	_battle_fit_log()
 	var bar := bt_log_scroll.get_v_scroll_bar()
-	if bar:
-		bt_log_scroll.scroll_vertical = int(bar.max_value)
+	if bar == null:
+		return
+	# Godot 4 可滚动上限是 max_value - page（page 为可视高度）
+	var max_scroll := int(round(bar.max_value - bar.page))
+	if max_scroll < 0:
+		max_scroll = 0
+	bt_log_scroll.scroll_vertical = max_scroll
 
 func _dmg_calc(att: Dictionary, def: Dictionary) -> Dictionary:
 	var ast: Dictionary = att["st"]
