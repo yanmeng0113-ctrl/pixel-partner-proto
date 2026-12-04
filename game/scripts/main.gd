@@ -413,8 +413,11 @@ func _cap_show_source_choice() -> void:
 	cap_stage.add_child(notice)
 	var credit_row := HBoxContainer.new()
 	credit_row.add_theme_constant_override("separation", 12)
+	credit_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cap_stage.add_child(credit_row)
-	credit_row.add_child(lbl("样本照片来自 Wikimedia Commons（CC BY / BY-SA / GFDL / 公有领域）。", 14, Color(0.75, 0.8, 0.9)))
+	var credit_l := lbl("样本照片来自 Wikimedia Commons（CC BY / BY-SA / GFDL / 公有领域）。", 14, Color(0.75, 0.8, 0.9))
+	credit_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	credit_row.add_child(credit_l)
 	var cred_b := btn("样本致谢", 140)
 	cred_b.pressed.connect(_show_credits)
 	credit_row.add_child(cred_b)
