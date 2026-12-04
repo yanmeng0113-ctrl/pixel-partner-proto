@@ -153,7 +153,8 @@ export function precheckImage(bytes) {
   }
   const dim = parseImageDimensions(bytes);
   if (!dim) {
-    return { ok: true, reason: null, dim: null };
+    // 无法解析为 JPEG/PNG（含魔数对但读不出尺寸）时直接拒绝，避免空耗全局识别额度
+    return { ok: false, reason: "bad_image", dim: null };
   }
   if (dim.width < MIN_IMAGE_SIDE || dim.height < MIN_IMAGE_SIDE) {
     return { ok: false, reason: "no_animal" };
@@ -192,10 +193,13 @@ function json(obj, status, cors) {
   return new Response(JSON.stringify(obj), { status, headers: { ...cors, "Content-Type": "application/json" } });
 }
 
-function clientIp(request) {
-  return request.headers.get("CF-Connecting-IP") ||
-    (request.headers.get("X-Forwarded-For") || "").split(",")[0].trim() ||
-    "unknown";
+// 只认 Cloudflare 注入的 CF-Connecting-IP。不回退 X-Forwarded-For（可伪造）。
+// 缺少或为空时返回 null，由调用方失败安全拒绝。正常经 Cloudflare 的请求都会带该头。
+export function clientIp(request) {
+  const raw = request.headers.get("CF-Connecting-IP");
+  if (typeof raw !== "string") return null;
+  const ip = raw.trim();
+  return ip ? ip : null;
 }
 
 function bearerToken(request) {
@@ -399,10 +403,12 @@ function clockNow(env) {
 }
 
 export async function rateLimitOk(request, env) {
+  const ip = clientIp(request);
+  if (!ip) return false;
   const limiter = getLimiter(env);
   if (!limiter || typeof limiter.checkAndCountIp !== "function") return false;
   try {
-    const r = await limiter.checkAndCountIp(clientIp(request), clockNow(env));
+    const r = await limiter.checkAndCountIp(ip, clockNow(env));
     return !!(r && r.ok);
   } catch {
     return false;
@@ -452,6 +458,9 @@ export default {
     }
     const auth = authorizeRequest(request, env);
     if (!auth.ok) return json({ ok: false, reason: "forbidden" }, 403, cors);
+    if (!clientIp(request)) {
+      return json({ ok: false, reason: "no_client_ip" }, 400, cors);
+    }
     if (!(await rateLimitOk(request, env))) {
       return json({ ok: false, reason: "rate_limited" }, 429, cors);
     }
@@ -462,7 +471,11 @@ export default {
     const bytes = b64ToBytes(b64);
     if (!bytes) return json({ ok: false, reason: "bad_image" }, 400, cors);
     const pre = precheckImage(bytes);
-    if (!pre.ok) return json({ ok: false, reason: pre.reason }, 200, cors);
+    if (!pre.ok) {
+      // bad_image 与请求体无法解码同一口径（HTTP 400）；no_animal 等预检仍为 200
+      const status = pre.reason === "bad_image" ? 400 : 200;
+      return json({ ok: false, reason: pre.reason }, status, cors);
+    }
     const budget = await consumeAiBudget(env);
     if (!budget.ok) {
       return json({ ok: false, reason: "budget" }, 429, cors);
