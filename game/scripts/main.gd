@@ -58,7 +58,9 @@ func _ready() -> void:
 	State.state_changed.connect(_refresh_top)
 	_refresh_top()
 	show_screen("home")
-	if State.pets().is_empty():
+	if State.load_warning != "":
+		toast(State.load_warning, 6.0)
+	elif State.pets().is_empty():
 		toast("欢迎来到《像素拍档》！先去「收服新伙伴」，把现实里的小家伙变成像素拍档吧。", 6.0)
 
 # ================= 基础 UI 工具 =================
@@ -236,6 +238,7 @@ var home_pet_tex: TextureRect
 var home_pet_info: Label
 var home_pet_row: HBoxContainer
 var home_commission_tip: Label
+var home_float_tween: Tween
 
 func _build_home() -> void:
 	var s := make_screen()
@@ -332,6 +335,7 @@ func _refresh_home() -> void:
 			State.set_active(pid)
 			_refresh_home())
 		home_pet_row.add_child(b)
+	_stop_home_float()
 	if pet.is_empty():
 		home_pet_tex.texture = null
 		home_pet_info.text = "还没有伙伴。去收服第一只像素拍档吧！"
@@ -343,11 +347,18 @@ func _refresh_home() -> void:
 		pet_display_name(pet), int(pet["level"]), GameData.SPECIES[pet["species"]]["name"],
 		tier_badge(pet), float(st["power"]), GameData.BOND_STAGES[bs], int(pet["bond"]),
 		"二段·成熟形" if int(pet["stage"]) >= 2 else "一段·本真形"]
-	# 待机浮动（程序位移表现，GDD 第六章口径）
-	var tw := create_tween().set_loops()
+	# 待机浮动（程序位移表现，GDD 第六章口径）；刷新前已停掉旧 Tween，避免叠加
 	home_pet_tex.position.y = 0
-	tw.tween_property(home_pet_tex, "position:y", -8.0, 1.1).set_trans(Tween.TRANS_SINE)
-	tw.tween_property(home_pet_tex, "position:y", 0.0, 1.1).set_trans(Tween.TRANS_SINE)
+	home_float_tween = create_tween().set_loops()
+	home_float_tween.tween_property(home_pet_tex, "position:y", -8.0, 1.1).set_trans(Tween.TRANS_SINE)
+	home_float_tween.tween_property(home_pet_tex, "position:y", 0.0, 1.1).set_trans(Tween.TRANS_SINE)
+
+func _stop_home_float() -> void:
+	if home_float_tween != null:
+		home_float_tween.kill()
+		home_float_tween = null
+	if home_pet_tex != null:
+		home_pet_tex.position.y = 0
 
 # ================= 收服 =================
 var cap_stage: VBoxContainer
