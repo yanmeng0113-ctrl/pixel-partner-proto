@@ -4,10 +4,13 @@ extends Node
 ## 存档落 user://save.json（Web 端即 IndexedDB 持久化），重进自动读回。
 
 const SAVE_PATH := "user://save.json"
+const SAVE_TMP_PATH := "user://save.json.tmp"
 const UPLOAD_DIR := "user://uploads"
+const SAVE_VERSION := 1
 
 var data: Dictionary = {}
 var rng := RandomNumberGenerator.new()
+var load_warning: String = ""
 
 signal state_changed
 
@@ -32,21 +35,82 @@ func default_data() -> Dictionary:
 	}
 
 func load_game() -> void:
-	if FileAccess.file_exists(SAVE_PATH):
-		var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
-		if f:
-			var parsed = JSON.parse_string(f.get_as_text())
-			if typeof(parsed) == TYPE_DICTIONARY:
-				data = default_data()
-				for k in parsed.keys():
-					data[k] = parsed[k]
-				return
+	load_warning = ""
+	if not FileAccess.file_exists(SAVE_PATH):
+		data = default_data()
+		return
+	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if f == null:
+		_fail_load_with_backup("存档无法打开，已尝试备份原文件并使用默认进度。")
+		return
+	var parsed = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(parsed) != TYPE_DICTIONARY:
+		_fail_load_with_backup("存档已损坏，已备份原文件并使用默认进度。")
+		return
+	data = _merge_save(default_data(), parsed)
+	data["version"] = SAVE_VERSION
+
+func _fail_load_with_backup(msg: String) -> void:
+	_backup_corrupt_save()
 	data = default_data()
+	load_warning = msg
+	# 备份后再写入一份干净默认档，避免下次启动反复读坏档
+	save_game()
+
+func _backup_corrupt_save() -> void:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return
+	var src := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if src == null:
+		return
+	var raw := src.get_buffer(src.get_length())
+	src.close()
+	var ts := Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "-")
+	var bak_path := "user://save-corrupt-%s.json" % ts
+	var dst := FileAccess.open(bak_path, FileAccess.WRITE)
+	if dst == null:
+		return
+	dst.store_buffer(raw)
+	dst.close()
+
+func _merge_save(base: Dictionary, incoming: Dictionary) -> Dictionary:
+	# 以当前版本默认结构为底，按键深合并；字典递归，数组与标量以存档为准，保留玩家进度。
+	var out: Dictionary = base.duplicate(true)
+	for k in incoming.keys():
+		var iv: Variant = incoming[k]
+		if not out.has(k):
+			out[k] = iv
+			continue
+		var ov: Variant = out[k]
+		if typeof(ov) == TYPE_DICTIONARY:
+			if typeof(iv) == TYPE_DICTIONARY:
+				out[k] = _merge_save(ov, iv)
+			# 类型不对则保留默认，避免把 inventory 等嵌套表冲掉
+		elif typeof(ov) == TYPE_ARRAY:
+			if typeof(iv) == TYPE_ARRAY:
+				out[k] = iv
+		else:
+			out[k] = iv
+	return out
 
 func save_game() -> void:
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify(data))
+	# 先写临时文件再替换，尽量原子写入
+	var f := FileAccess.open(SAVE_TMP_PATH, FileAccess.WRITE)
+	if f == null:
+		emit_signal("state_changed")
+		return
+	f.store_string(JSON.stringify(data))
+	f.flush()
+	f.close()
+	var da := DirAccess.open("user://")
+	if da:
+		var renamed := da.rename("save.json.tmp", "save.json")
+		if renamed != OK:
+			# 部分平台 rename 不能覆盖，先删再改名
+			if FileAccess.file_exists(SAVE_PATH):
+				da.remove("save.json")
+			da.rename("save.json.tmp", "save.json")
 	emit_signal("state_changed")
 
 func reset_game() -> void:
