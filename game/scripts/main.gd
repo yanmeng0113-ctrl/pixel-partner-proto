@@ -558,8 +558,9 @@ func _on_recog_done(result: int, code: int, _headers: PackedStringArray, body: P
 		cap_coat = String(parsed["coat"])
 		cap_recog_features = []
 		for f in parsed.get("features", []):
-			if _has_cjk(String(f)):
-				cap_recog_features.append(String(f))
+			var fs := String(f)
+			if _feature_usable(fs):
+				cap_recog_features.append(fs)
 		cap_recog_label = "识别结果（可改选，确认后按花色匹配已有形象）："
 		_cap_show_confirm()
 		return
@@ -617,6 +618,18 @@ func _has_cjk(t: String) -> bool:
 		if c >= 0x4E00 and c <= 0x9FFF:
 			return true
 	return false
+
+func _has_latin(t: String) -> bool:
+	for i in t.length():
+		var c := t.unicode_at(i)
+		if (c >= 0x41 and c <= 0x5A) or (c >= 0x61 and c <= 0x7A):
+			return true
+	return false
+
+# 含拉丁字母的条目整条丢弃；须有汉字。过滤后全空则由调用方回退花色预设。
+func _feature_usable(t: String) -> bool:
+	var s := t.strip_edges()
+	return not s.is_empty() and _has_cjk(s) and not _has_latin(s)
 
 var cap_sp_opt: OptionButton
 var cap_coat_opt: OptionButton
@@ -716,7 +729,7 @@ func _cap_update_features() -> void:
 	if cap_from_upload and cap_recog_features.size() > 0:
 		for f in cap_recog_features:
 			var fs := String(f)
-			if _has_cjk(fs):
+			if _feature_usable(fs):
 				feats.append("· " + fs)
 	if feats.is_empty():
 		for f in coat.get("features", []):
