@@ -27,7 +27,7 @@ const SPECIES := {
 # 花色 → 素材包（一段）。猫狗走 Gate 0 对照包，其余走 PS 包
 const COATS := {
 	"cat": [
-		{"slug": "tabby", "name": "狸花虎斑", "pack": "BC-01", "pattern": true, "features": ["额头 M 形纹", "背部虎斑条纹", "尾尖深色环纹"]},
+		{"slug": "tabby", "name": "狸花虎斑", "pack": "BC-01", "pattern": true, "features": ["额头斑纹", "背部虎斑条纹", "尾尖深色环纹"]},
 		{"slug": "black", "name": "纯黑", "pack": "BC-02", "pattern": false, "features": ["通体纯黑毛", "琥珀色眼睛"]},
 		{"slug": "white", "name": "纯白", "pack": "BC-03", "pattern": false, "features": ["通体纯白毛", "粉色鼻头"]},
 		{"slug": "orange", "name": "橘色", "pack": "BC-04", "pattern": true, "features": ["橘色虎斑纹", "白色下巴", "体型圆润"]},
