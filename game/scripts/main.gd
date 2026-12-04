@@ -94,11 +94,13 @@ func _build_chrome() -> void:
 	toast_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	toast_panel.offset_left = 16
 	toast_panel.offset_right = -16
-	toast_panel.offset_top = 52
+	# 顶栏约到 y=50，各屏返回钮在全局约 y=64～104；下移到顶栏与返回钮之下，避免挡住
+	toast_panel.offset_top = 112
 	toast_panel.grow_vertical = Control.GROW_DIRECTION_END
 	toast_panel.custom_minimum_size = Vector2(0, 44)
 	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toast_panel.z_index = 40
+	toast_panel.clip_contents = true
 	var toast_sb := StyleBoxFlat.new()
 	toast_sb.bg_color = Color(0.08, 0.1, 0.16, 0.94)
 	toast_sb.border_color = Color(1.0, 0.85, 0.4, 0.85)
@@ -115,13 +117,19 @@ func _build_chrome() -> void:
 	toast_label.add_theme_font_size_override("font_size", 19)
 	toast_label.add_theme_color_override("font_color", Color(1, 0.95, 0.6))
 	toast_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	toast_label.max_lines_visible = 3
 	toast_panel.add_child(toast_label)
 	toast_panel.modulate.a = 0.0
 	add_child(toast_panel)
 
 func toast(msg: String, dur: float = 3.2) -> void:
 	toast_label.text = msg
-	toast_panel.reset_size()
+	# 按面板实际宽度锁定最小宽度；左右已锚定，不再设 size，避免锚点冲突
+	# 也不对未给定宽度的 AUTOWRAP 标签调用 reset_size()
+	var w := maxf(size.x - 32.0, 200.0)
+	toast_panel.custom_minimum_size = Vector2(w, 44)
+	# 边距 16+16、描边与内容边距后，标签可用宽度略收
+	toast_label.custom_minimum_size = Vector2(maxf(w - 40.0, 160.0), 0)
 	var tw := create_tween()
 	toast_panel.modulate.a = 1.0
 	tw.tween_interval(dur)
