@@ -2,12 +2,12 @@
 
 线上试玩与识别接口已经随已合并的 PR #1 及其后续提交发布。本文记录**当前发布方式**，以及后续改动要怎样才能上到现网。不要再按「合并前」或从 Google Drive 拉包的旧说明操作。
 
-## 现状（截至 main `3422056bb9faa1cf987d5dc93a4e406aa0d93aea`）
+## 现状（截至 main `b91e325db0c1dfe331e4b550e2a64a169ec2b45f`）
 
 - 试玩页：https://yanmeng0113-ctrl.github.io/pixel-partner-proto/
 - 识别 Worker：https://pixel-partner-recognize.yanmeng0113.workers.dev
 - Pages 流水线从本仓库 GitHub Release 标签 `pages-web-build` 拉取 `build.zip`，按 `.github/workflows/deploy-pages.yml` 里的 sha256 校验后发布。**不是**从 Google Drive 拉包。
-- 当前线上 Web 构建按本仓库流程于 2026-12-03（Asia/Shanghai）用 Godot 4.4.1 重新导出，对应 PR #3 合并提交 `3422056`（样本致谢、确认页署名，以及鸽子样本替换）。识别 Worker 仍未随本轮重新部署，现网限流与入口拆分要另行发布后才生效。
+- 当前线上 Web 构建按本仓库流程于 2026-12-04（Asia/Shanghai）用 Godot 4.4.1 重新导出，对应 PR #6 合并提交 `b91e325`（游戏客户端 UI 优化、致谢链接与收服兜底）。识别 Worker 未随本轮重新部署。
 - 之后若改了 `game/`，**需重新用 Godot 4.4.1 导出 Web、更新 Release 与 sha256、再部署 Pages 后，现网试玩才会生效**。
 - 之后若改了 `backend/`，**需另行部署识别 Worker 后才会在现网生效**。本轮不部署 Worker。
 
