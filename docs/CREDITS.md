@@ -2,7 +2,7 @@
 
 # 《像素拍档》样本照片致谢
 
-演示用样本照片全部来自 Wikimedia Commons，许可为 CC BY、CC BY-SA、GFDL 或公有领域。下列作者与许可取自来源页面的 imageinfo extmetadata（Artist / LicenseShortName）；完整链接见致谢清单。本游戏仅为演示使用，未对原图做除缩放以外的实质性修改。
+演示用样本照片全部来自 Wikimedia Commons，许可为 CC BY、CC BY-SA 或公有领域。下列作者与许可取自来源页面的 imageinfo extmetadata（Artist / LicenseShortName）；完整链接见致谢清单。本游戏仅为演示使用，未对原图做除缩放以外的实质性修改。
 
 仓库：[https://github.com/yanmeng0113-ctrl/pixel-partner-proto](https://github.com/yanmeng0113-ctrl/pixel-partner-proto)
 
@@ -19,7 +19,7 @@
 | sample_cat_calico_01.jpg | 猫 / 三花 | Terragio67 | CC BY-SA 4.0 | [https://creativecommons.org/licenses/by-sa/4.0/](https://creativecommons.org/licenses/by-sa/4.0/) | [https://commons.wikimedia.org/wiki/File:Calico_cat,_-_Assisi,_Italy.jpg](https://commons.wikimedia.org/wiki/File:Calico_cat,_-_Assisi,_Italy.jpg) |
 | sample_cat_siamese_01.jpg | 猫 / 暹罗（重点色） | Felinlove | CC BY-SA 4.0 | [https://creativecommons.org/licenses/by-sa/4.0/](https://creativecommons.org/licenses/by-sa/4.0/) | [https://commons.wikimedia.org/wiki/File:Siamese_cat,_chocolate_point.jpg](https://commons.wikimedia.org/wiki/File:Siamese_cat,_chocolate_point.jpg) |
 | sample_dog_goldenretriever_01.jpg | 狗 / 金毛 | Edward from boston, usa | CC BY 2.0 | [https://creativecommons.org/licenses/by/2.0/](https://creativecommons.org/licenses/by/2.0/) | [https://commons.wikimedia.org/wiki/File:Golden_Retriever_standing_Tucker.jpg](https://commons.wikimedia.org/wiki/File:Golden_Retriever_standing_Tucker.jpg) |
-| sample_dog_labrador_01.jpg | 狗 / 黄色拉布拉多 | derivative work: Djmirko | CC BY-SA 3.0 | [https://creativecommons.org/licenses/by-sa/3.0/](https://creativecommons.org/licenses/by-sa/3.0/) | [https://commons.wikimedia.org/wiki/File:YellowLabradorLooking_new.jpg](https://commons.wikimedia.org/wiki/File:YellowLabradorLooking_new.jpg) |
+| sample_dog_labrador_01.jpg | 狗 / 黄色拉布拉多 | Elf（原作）；derivative work: Djmirko；后续修图：FT2 | CC BY-SA 3.0 | [https://creativecommons.org/licenses/by-sa/3.0/](https://creativecommons.org/licenses/by-sa/3.0/) | [https://commons.wikimedia.org/wiki/File:YellowLabradorLooking_new.jpg](https://commons.wikimedia.org/wiki/File:YellowLabradorLooking_new.jpg) |
 | sample_dog_bordercollie_01.jpg | 狗 / 边境牧羊犬 | Pilleybianchi | CC BY-SA 4.0 | [https://creativecommons.org/licenses/by-sa/4.0/](https://creativecommons.org/licenses/by-sa/4.0/) | [https://commons.wikimedia.org/wiki/File:Chaser_the_BC,_snow_full_body.jpg](https://commons.wikimedia.org/wiki/File:Chaser_the_BC,_snow_full_body.jpg) |
 | sample_dog_husky_01.jpg | 狗 / 哈士奇 | localpups | CC BY 2.0 | [https://creativecommons.org/licenses/by/2.0/](https://creativecommons.org/licenses/by/2.0/) | [https://commons.wikimedia.org/wiki/File:3218-siberian-husky-dog_(19881570453).jpg](https://commons.wikimedia.org/wiki/File:3218-siberian-husky-dog_(19881570453).jpg) |
 | sample_dog_shiba_01.jpg | 狗 / 柴犬 | Canarian | CC BY-SA 4.0 | [https://creativecommons.org/licenses/by-sa/4.0/](https://creativecommons.org/licenses/by-sa/4.0/) | [https://commons.wikimedia.org/wiki/File:Shiba_Inu_red.jpg](https://commons.wikimedia.org/wiki/File:Shiba_Inu_red.jpg) |

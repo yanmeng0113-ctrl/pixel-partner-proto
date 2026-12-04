@@ -1713,7 +1713,7 @@ func _build_credits() -> void:
 	v.add_theme_constant_override("separation", 10)
 	credits_layer.add_child(v)
 	v.add_child(lbl("样本照片致谢", 26, Color(1.0, 0.85, 0.4)))
-	var intro := "演示用样本照片全部来自 Wikimedia Commons，许可为 CC BY、CC BY-SA、GFDL 或公有领域。作者与许可按来源页面登记；完整链接见致谢清单。"
+	var intro := "演示用样本照片全部来自 Wikimedia Commons，许可为 CC BY、CC BY-SA 或公有领域。作者与许可按来源页面登记；完整链接见致谢清单。"
 	var credits = _load_sample_credits()
 	if typeof(credits) == TYPE_DICTIONARY and String(credits.get("intro", "")) != "":
 		intro = String(credits["intro"])
@@ -1788,6 +1788,7 @@ func _credit_link_button(text: String, url: String, min_w: int = 80) -> Button:
 
 func _open_safe_credit_url(url: String) -> void:
 	if not _is_safe_credit_url(url):
+		toast("该链接不在允许范围内，已拦截。", 3.0)
 		return
 	OS.shell_open(url)
 

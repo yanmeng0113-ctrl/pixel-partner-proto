@@ -1,5 +1,5 @@
 {
-  "intro": "演示用样本照片全部来自 Wikimedia Commons，许可为 CC BY、CC BY-SA、GFDL 或公有领域。下列作者与许可取自来源页面的 imageinfo extmetadata（Artist / LicenseShortName）；完整链接见致谢清单。本游戏仅为演示使用，未对原图做除缩放以外的实质性修改。",
+  "intro": "演示用样本照片全部来自 Wikimedia Commons，许可为 CC BY、CC BY-SA 或公有领域。下列作者与许可取自来源页面的 imageinfo extmetadata（Artist / LicenseShortName）；完整链接见致谢清单。本游戏仅为演示使用，未对原图做除缩放以外的实质性修改。",
   "repo_url": "https://github.com/yanmeng0113-ctrl/pixel-partner-proto",
   "credits_doc_url": "https://github.com/yanmeng0113-ctrl/pixel-partner-proto/blob/main/docs/CREDITS.md",
   "items": [
@@ -69,7 +69,7 @@
     {
       "file": "sample_dog_labrador_01.jpg",
       "label": "狗 / 黄色拉布拉多",
-      "author": "derivative work: Djmirko",
+      "author": "Elf（原作）；derivative work: Djmirko；后续修图：FT2",
       "license": "CC BY-SA 3.0",
       "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
       "source": "https://commons.wikimedia.org/wiki/File:YellowLabradorLooking_new.jpg",
