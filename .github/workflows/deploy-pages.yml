@@ -29,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release download pages-web-build --repo "${{ github.repository }}" --pattern build.zip
-          echo "3976d8365ea3c1e99787076b425b3a3ba1f19ac506180230a53d0cee87cf4f4c  build.zip" | sha256sum -c -
+          echo "3f1350e7c38434b3e7c681eebb642f009555a9918912a0654bcc30ea42148991  build.zip" | sha256sum -c -
           mkdir -p site unpack
           unzip -q build.zip -d unpack
           cp -r unpack/web/. site/
