@@ -17,9 +17,16 @@ function authorCell(author) {
   return "作者未从来源页取到";
 }
 
+function mdLink(url) {
+  if (!url) return "";
+  return `[${url}](${url})`;
+}
+
 function generateMarkdown(credits) {
   const items = Array.isArray(credits.items) ? credits.items : [];
   const intro = typeof credits.intro === "string" ? credits.intro.trim() : "";
+  const repoUrl = typeof credits.repo_url === "string" ? credits.repo_url.trim() : "";
+  const creditsDocUrl = typeof credits.credits_doc_url === "string" ? credits.credits_doc_url.trim() : "";
   const lines = [];
   lines.push("<!-- 本文件由 qa/generate-credits-md.js 从 game/samples/credits.json 生成，请勿手改。 -->");
   lines.push("");
@@ -29,18 +36,26 @@ function generateMarkdown(credits) {
     lines.push(intro);
     lines.push("");
   }
+  if (repoUrl) {
+    lines.push(`仓库：${mdLink(repoUrl)}`);
+    lines.push("");
+  }
+  if (creditsDocUrl) {
+    lines.push(`完整致谢清单：${mdLink(creditsDocUrl)}`);
+    lines.push("");
+  }
   lines.push(`共 ${items.length} 张，与试玩样本库 \`game/samples/index.json\` 一致。`);
   lines.push("");
-  lines.push("| 文件名 | 说明 | 作者 | 许可 | 来源页面 |");
-  lines.push("|---|---|---|---|---|");
+  lines.push("| 文件名 | 说明 | 作者 | 许可 | 许可证链接 | 来源页面 |");
+  lines.push("|---|---|---|---|---|---|");
   for (const it of items) {
     const file = String(it.file || "");
     const label = String(it.label || "");
     const author = authorCell(it.author);
     const license = String(it.license || "");
+    const licenseUrl = String(it.license_url || "");
     const source = String(it.source || "");
-    const link = source ? `[${source}](${source})` : "";
-    lines.push(`| ${file} | ${label} | ${author} | ${license} | ${link} |`);
+    lines.push(`| ${file} | ${label} | ${author} | ${license} | ${mdLink(licenseUrl)} | ${mdLink(source)} |`);
   }
   lines.push("");
   return lines.join("\n");
