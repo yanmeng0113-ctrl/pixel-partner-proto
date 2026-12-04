@@ -26,6 +26,7 @@ var cap_from_upload: bool = false
 var cap_upload_bytes: PackedByteArray = PackedByteArray()
 var cap_recog_features: Array = []
 var cap_recog_label: String = ""
+var cap_recog_confidence: float = -1.0
 var cap_http: HTTPRequest = null
 var cap_unverified: bool = false
 var credits_layer: Control = null
@@ -466,6 +467,7 @@ func _cap_show_samples() -> void:
 func _cap_pick_sample(entry: Dictionary) -> void:
 	cap_from_upload = false
 	cap_unverified = false
+	cap_recog_confidence = -1.0
 	cap_photo_ref = "res://samples/" + String(entry["file"])
 	cap_photo_tex = load(cap_photo_ref)
 	cap_species = String(entry["species"])
@@ -525,6 +527,7 @@ func _on_web_file(args: Array) -> void:
 	cap_photo_tex = ImageTexture.create_from_image(img)
 	cap_recog_features = []
 	cap_recog_label = ""
+	cap_recog_confidence = -1.0
 	_cap_recognize(img)
 
 func _cap_recognize(img: Image) -> void:
@@ -561,6 +564,9 @@ func _on_recog_done(result: int, code: int, _headers: PackedStringArray, body: P
 			var fs := String(f)
 			if _feature_usable(fs):
 				cap_recog_features.append(fs)
+		cap_recog_confidence = -1.0
+		if parsed.has("confidence") and (typeof(parsed["confidence"]) == TYPE_FLOAT or typeof(parsed["confidence"]) == TYPE_INT):
+			cap_recog_confidence = clampf(float(parsed["confidence"]), 0.0, 1.0)
 		cap_recog_label = "识别结果（可改选，确认后按花色匹配已有形象）："
 		_cap_show_confirm()
 		return
@@ -597,6 +603,7 @@ func _recog_abort(why: String) -> void:
 	cap_unverified = false
 	cap_recog_features = []
 	cap_recog_label = ""
+	cap_recog_confidence = -1.0
 	toast(why, 4.5)
 	_cap_show_source_choice()
 
@@ -609,6 +616,7 @@ func _recog_unverified(why: String) -> void:
 	cap_species = "cat"
 	cap_coat = "tabby"
 	cap_recog_features = []
+	cap_recog_confidence = -1.0
 	cap_recog_label = "识别未验证（%s）。仅在服务不可用时开放手选；本次收服将标记为「未验证」。" % why
 	_cap_show_confirm()
 
@@ -675,6 +683,8 @@ func _cap_show_confirm() -> void:
 	v.add_child(cap_feat_label)
 	_cap_rebuild_coats()
 	_cap_update_features()
+	if cap_from_upload and not cap_unverified and cap_recog_confidence >= 0.0:
+		v.add_child(lbl("识别把握：%d%%" % int(round(cap_recog_confidence * 100.0)), 15, Color(0.75, 0.8, 0.9)))
 	if not cap_from_upload:
 		var cred := _credit_for_sample_file(cap_photo_ref.get_file())
 		var credit_line := "署名：" + _credit_author_text(cred)
