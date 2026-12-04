@@ -552,50 +552,37 @@ func _on_recog_done(result: int, code: int, _headers: PackedStringArray, body: P
 	if result != HTTPRequest.RESULT_SUCCESS:
 		_recog_unverified("识别服务暂时不可用或已超时")
 		return
-	if code == 429:
-		# 可能是单 IP 限流或全站日预算用尽，正文 reason 再细分
-		var limited: Variant = JSON.parse_string(body.get_string_from_utf8())
-		if typeof(limited) == TYPE_DICTIONARY and String(limited.get("reason", "")) == "budget":
-			_recog_abort("今日全站识别次数已用完，请明天再试")
-		else:
-			_recog_abort("识别次数过多，请稍后再试")
-		return
-	if code == 403:
-		_recog_abort("当前页面不在识别服务的允许来源内")
-		return
-	if code != 200:
-		_recog_unverified("识别服务暂时不可用")
-		return
 	var parsed = JSON.parse_string(body.get_string_from_utf8())
-	if typeof(parsed) != TYPE_DICTIONARY or not bool(parsed.get("ok", false)):
-		var reason := ""
-		if typeof(parsed) == TYPE_DICTIONARY:
-			reason = String(parsed.get("reason", ""))
-		if reason == "no_animal":
-			_recog_abort("没有在这张照片里认出小动物，请换一张照片")
-		elif reason == "uncertain":
-			_recog_abort("识别把握不大，或这不是清单内的物种，请换一张照片")
-		elif reason == "face":
-			_recog_abort("图中有可辨人脸，请换一张没有人物的照片")
-		elif reason == "rate_limited":
-			_recog_abort("识别次数过多，请稍后再试")
-		elif reason == "budget":
-			_recog_abort("今日全站识别次数已用完，请明天再试")
-		elif reason == "forbidden":
-			_recog_abort("当前页面不在识别服务的允许来源内")
-		elif reason == "bad_image" or reason == "bad_json":
-			_recog_abort("这张照片无法用于识别，请换一张")
-		else:
-			_recog_unverified("识别服务暂时不可用")
+	if code == 200 and typeof(parsed) == TYPE_DICTIONARY and bool(parsed.get("ok", false)):
+		cap_species = String(parsed["species"])
+		cap_coat = String(parsed["coat"])
+		cap_recog_features = []
+		for f in parsed.get("features", []):
+			if _has_cjk(String(f)):
+				cap_recog_features.append(String(f))
+		cap_recog_label = "识别结果（可改选，确认后按花色匹配已有形象）："
+		_cap_show_confirm()
 		return
-	cap_species = String(parsed["species"])
-	cap_coat = String(parsed["coat"])
-	cap_recog_features = []
-	for f in parsed.get("features", []):
-		if _has_cjk(String(f)):
-			cap_recog_features.append(String(f))
-	cap_recog_label = "识别结果（可改选，确认后按花色匹配已有形象）："
-	_cap_show_confirm()
+	# 非 200 也先解析正文 reason，避免 400 的 bad_image / bad_json 被当成服务故障而开放手选
+	var reason := ""
+	if typeof(parsed) == TYPE_DICTIONARY:
+		reason = String(parsed.get("reason", ""))
+	if reason == "no_animal":
+		_recog_abort("没有在这张照片里认出小动物，请换一张照片")
+	elif reason == "uncertain":
+		_recog_abort("识别把握不大，或这不是清单内的物种，请换一张照片")
+	elif reason == "face":
+		_recog_abort("图中有可辨人脸，请换一张没有人物的照片")
+	elif reason == "budget":
+		_recog_abort("今日全站识别次数已用完，请明天再试")
+	elif reason == "rate_limited" or code == 429:
+		_recog_abort("识别次数过多，请稍后再试")
+	elif reason == "forbidden" or code == 403:
+		_recog_abort("当前页面不在识别服务的允许来源内")
+	elif reason == "bad_image" or reason == "bad_json":
+		_recog_abort("这张照片无法用于识别，请换一张")
+	else:
+		_recog_unverified("识别服务暂时不可用")
 
 func _recog_abort(why: String) -> void:
 	# 明确拒绝（人脸、未认出动物、限流等）：丢弃该照片，不进确认页、不能手选收服
