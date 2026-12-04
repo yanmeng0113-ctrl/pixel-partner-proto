@@ -983,9 +983,11 @@ func _refresh_petcare() -> void:
 		var lv_ok: bool = int(pet["level"]) >= need_lv
 		var mat_ok: bool = State.inv("evo_mat") >= 20
 		var vou_ok: bool = bool(pet.get("voucher", false))
-		lines.append("等级 Lv%d / 需 Lv%d %s" % [int(pet["level"]), need_lv, "✓" if lv_ok else "✗"])
-		lines.append("进化材料 %d / 20 %s（探索掉落 20%/场，连续 4 场未掉第 5 场必得）" % [State.inv("evo_mat"), "✓" if mat_ok else "✗"])
-		lines.append("现实凭证（带它赢过一场探索）%s" % ("✓" if vou_ok else "✗"))
+		var mark_ok := "已达成"
+		var mark_no := "未达成"
+		lines.append("等级 Lv%d / 需 Lv%d %s" % [int(pet["level"]), need_lv, mark_ok if lv_ok else mark_no])
+		lines.append("进化材料 %d / 20 %s（探索掉落 20%%/场，连续 4 场未掉第 5 场必得）" % [State.inv("evo_mat"), mark_ok if mat_ok else mark_no])
+		lines.append("现实凭证（带它赢过一场探索）%s" % (mark_ok if vou_ok else mark_no))
 		can = lv_ok and mat_ok and vou_ok
 	var evo_status := lbl("\n".join(lines), 16, Color(0.85, 0.9, 1.0))
 	evo_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
