@@ -428,6 +428,7 @@ func _cap_show_samples() -> void:
 	cap_stage.add_child(lbl("这些照片来自 Wikimedia Commons，作者与许可见「样本致谢」。", 15, Color(0.75, 0.8, 0.9)))
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	cap_stage.add_child(scroll)
 	var grid := GridContainer.new()
@@ -445,9 +446,16 @@ func _cap_show_samples() -> void:
 		var entry: Dictionary = e
 		tb.pressed.connect(func() -> void: _cap_pick_sample(entry))
 		grid.add_child(tb)
+	# 为底栏预留固定高度，让滚动区停在按钮上方，避免挡住最后一行缩略图
+	var footer := Control.new()
+	footer.custom_minimum_size = Vector2(0, 56)
+	footer.size_flags_vertical = Control.SIZE_SHRINK_END
+	footer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cap_stage.add_child(footer)
 	var back_row := HBoxContainer.new()
 	back_row.add_theme_constant_override("separation", 12)
-	cap_stage.add_child(back_row)
+	back_row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	footer.add_child(back_row)
 	var back := btn("← 返回", 140)
 	back.pressed.connect(_cap_show_source_choice)
 	back_row.add_child(back)
