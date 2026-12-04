@@ -1,11 +1,14 @@
 {
-  "intro": "演示用样本照片全部来自 Wikimedia Commons，许可为 CC BY、CC BY-SA、GFDL 或公有领域。下列作者与许可取自来源页面的 imageinfo extmetadata（Artist / LicenseShortName）；完整 URL 见仓库 docs/SAMPLE-SOURCES.md 与 docs/CREDITS.md。本游戏仅为演示使用，未对原图做除缩放以外的实质性修改。",
+  "intro": "演示用样本照片全部来自 Wikimedia Commons，许可为 CC BY、CC BY-SA、GFDL 或公有领域。下列作者与许可取自来源页面的 imageinfo extmetadata（Artist / LicenseShortName）；完整链接见致谢清单。本游戏仅为演示使用，未对原图做除缩放以外的实质性修改。",
+  "repo_url": "https://github.com/yanmeng0113-ctrl/pixel-partner-proto",
+  "credits_doc_url": "https://github.com/yanmeng0113-ctrl/pixel-partner-proto/blob/main/docs/CREDITS.md",
   "items": [
     {
       "file": "sample_cat_tabby_01.jpg",
       "label": "猫 / 狸花虎斑",
       "author": "KanaaniStudies",
       "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
       "source": "https://commons.wikimedia.org/wiki/File:Kanaani_cat_Haifa_full_body_profile_Brooklyn_2025.jpg",
       "in_sample_library": true
     },
@@ -14,6 +17,7 @@
       "label": "猫 / 橘猫",
       "author": "Brian Adler",
       "license": "Public domain",
+      "license_url": "https://commons.wikimedia.org/wiki/File:Orange_Tabby_Full_Body.JPG",
       "source": "https://commons.wikimedia.org/wiki/File:Orange_Tabby_Full_Body.JPG",
       "in_sample_library": true
     },
@@ -22,6 +26,7 @@
       "label": "猫 / 纯黑",
       "author": "Candeadly",
       "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
       "source": "https://commons.wikimedia.org/wiki/File:Black_cat_lying_on_a_blue_bed_quilt.jpg",
       "in_sample_library": true
     },
@@ -30,6 +35,7 @@
       "label": "猫 / 纯白",
       "author": "Fuad Al-Qrize",
       "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
       "source": "https://commons.wikimedia.org/wiki/File:White_cat_on_concrete_stairs_-_01.jpg",
       "in_sample_library": true
     },
@@ -38,6 +44,7 @@
       "label": "猫 / 三花",
       "author": "Terragio67",
       "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
       "source": "https://commons.wikimedia.org/wiki/File:Calico_cat,_-_Assisi,_Italy.jpg",
       "in_sample_library": true
     },
@@ -46,6 +53,7 @@
       "label": "猫 / 暹罗（重点色）",
       "author": "Felinlove",
       "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
       "source": "https://commons.wikimedia.org/wiki/File:Siamese_cat,_chocolate_point.jpg",
       "in_sample_library": true
     },
@@ -54,6 +62,7 @@
       "label": "狗 / 金毛",
       "author": "Edward from boston, usa",
       "license": "CC BY 2.0",
+      "license_url": "https://creativecommons.org/licenses/by/2.0/",
       "source": "https://commons.wikimedia.org/wiki/File:Golden_Retriever_standing_Tucker.jpg",
       "in_sample_library": true
     },
@@ -62,6 +71,7 @@
       "label": "狗 / 黄色拉布拉多",
       "author": "derivative work: Djmirko",
       "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
       "source": "https://commons.wikimedia.org/wiki/File:YellowLabradorLooking_new.jpg",
       "in_sample_library": true
     },
@@ -70,6 +80,7 @@
       "label": "狗 / 边境牧羊犬",
       "author": "Pilleybianchi",
       "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
       "source": "https://commons.wikimedia.org/wiki/File:Chaser_the_BC,_snow_full_body.jpg",
       "in_sample_library": true
     },
@@ -78,6 +89,7 @@
       "label": "狗 / 哈士奇",
       "author": "localpups",
       "license": "CC BY 2.0",
+      "license_url": "https://creativecommons.org/licenses/by/2.0/",
       "source": "https://commons.wikimedia.org/wiki/File:3218-siberian-husky-dog_(19881570453).jpg",
       "in_sample_library": true
     },
@@ -86,6 +98,7 @@
       "label": "狗 / 柴犬",
       "author": "Canarian",
       "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
       "source": "https://commons.wikimedia.org/wiki/File:Shiba_Inu_red.jpg",
       "in_sample_library": true
     },
@@ -94,6 +107,7 @@
       "label": "狗 / 大麦町（斑点）",
       "author": "Acabashi",
       "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
       "source": "https://commons.wikimedia.org/wiki/File:Dalmatian_at_Easton_Lodge_Gardens_open_day,_Little_Easton,_Essex,_England_02.jpg",
       "in_sample_library": true
     },
@@ -102,6 +116,7 @@
       "label": "其他 / 麻雀",
       "author": "Aaron Lucas",
       "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
       "source": "https://commons.wikimedia.org/wiki/File:Female_house_sparrow_at_bird_bath_3.jpg",
       "in_sample_library": true
     },
@@ -110,6 +125,7 @@
       "label": "其他 / 鸽子",
       "author": "Luc Viatour",
       "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
       "source": "https://commons.wikimedia.org/wiki/File:Columba_livia_Luc_Viatour.jpg",
       "in_sample_library": true
     },
@@ -118,6 +134,7 @@
       "label": "其他 / 乌龟",
       "author": "Parth.2211",
       "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
       "source": "https://commons.wikimedia.org/wiki/File:Basking_turtle.jpg",
       "in_sample_library": true
     },
@@ -126,6 +143,7 @@
       "label": "其他 / 兔子",
       "author": "Friedrich Haag",
       "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
       "source": "https://commons.wikimedia.org/wiki/File:Heimtier_004_2023_08_26.jpg",
       "in_sample_library": true
     },
@@ -134,6 +152,7 @@
       "label": "其他 / 金鱼",
       "author": "Kolforn (Kolforn)",
       "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
       "source": "https://commons.wikimedia.org/wiki/File:2018-05-13_Goldfish,_Cromer,_Norfolk_(2).JPG",
       "in_sample_library": true
     },
@@ -142,6 +161,7 @@
       "label": "其他 / 鲤鱼（锦鲤）",
       "author": "JanRehschuh",
       "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
       "source": "https://commons.wikimedia.org/wiki/File:Koi_2010-08-29_Pond_Teich_IMG_9122.JPG",
       "in_sample_library": true
     },
@@ -150,6 +170,7 @@
       "label": "其他 / 青蛙",
       "author": "Ryan Hodnett",
       "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
       "source": "https://commons.wikimedia.org/wiki/File:Green_Frog_(Lithobates_clamitans)_-_Guelph,_Ontario_03.jpg",
       "in_sample_library": true
     }
