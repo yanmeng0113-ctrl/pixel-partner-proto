@@ -1,7 +1,7 @@
 extends Control
 
 ## 《像素拍档》主界面与全部流程（单场景，代码构建 UI）
-## deploy-stamp: 2026-12-05-import-page-enable
+## deploy-stamp: 2026-12-05-import-eval-picker
 ## 核心循环：遇见→拍照收服→匹配已有形象→喂养培养升级→学技能→打怪探索→二段进化＋生境委托
 
 const PET_DIR := "res://assets/pets/"
@@ -2745,11 +2745,11 @@ func _show_settings() -> void:
 		move_child(toast_panel, get_child_count() - 1)
 
 func _hide_settings() -> void:
-	# 关闭按钮：无论导入层是否真的打开，都强制清 busy，再关设置窗（避免卡死）
-	if OS.has_feature("web") and _import_ui_busy:
-		_force_close_import_ui()
+	# 必须先清 busy 并关设置窗；再用 eval 关导入层。eval 失败也不能挡住关闭
+	_import_ui_busy = false
 	if settings_layer:
 		settings_layer.visible = false
+	_force_close_import_ui()
 
 func _confirm_reset(clear_uploads: bool) -> void:
 	# 二次确认层
@@ -2819,12 +2819,6 @@ func _js_flag_on(v: Variant) -> bool:
 	var s := str(v).strip_edges().to_lower()
 	return s == "1" or s == "ok"
 
-func _web_window():
-	# 仅在用户点击路径（设置导入等）调用；启动阶段禁止
-	if not OS.has_feature("web"):
-		return null
-	return JavaScriptBridge.get_interface("window")
-
 func _arm_import_mailbox_poll() -> void:
 	if _import_mailbox_armed:
 		return
@@ -2846,7 +2840,7 @@ func _start_import_mailbox_poll() -> void:
 	_import_poll_timer.timeout.connect(_poll_import_mailbox)
 
 func _poll_import_mailbox() -> void:
-	# 用 eval 读/清信箱字符串（对齐 PR #20 启动期 eval 安全路径）；禁止为此调 get_interface
+	# 用 eval 读/清信箱；导入路径禁止 get_interface
 	if not OS.has_feature("web"):
 		return
 	var raw = JavaScriptBridge.eval("""
@@ -2866,7 +2860,7 @@ func _poll_import_mailbox() -> void:
 			return JSON.stringify({busy: '', e: '', p: ''});
 		}
 	})();
-	""")
+	""", true)
 	var parsed = JSON.parse_string(str(raw))
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return
@@ -2892,40 +2886,73 @@ func _clear_import_mailbox_eval() -> void:
 			window.__pp_import_busy_flag = '';
 		} catch (e) {}
 	})();
-	""")
+	""", true)
 
 func _web_import_overlay_open() -> bool:
-	var win = _web_window()
-	if win == null or win.__PP_importOverlayOpen == null:
+	if not OS.has_feature("web"):
 		return false
-	var v = win.__PP_importOverlayOpen()
+	var v = JavaScriptBridge.eval("""
+	(function(){
+		try {
+			if (typeof window.__PP_importOverlayOpen === 'function') {
+				return String(window.__PP_importOverlayOpen() || '0');
+			}
+			var o = document.getElementById('pp-import-overlay');
+			return (o && o.classList.contains('open')) ? '1' : '0';
+		} catch (e) { return '0'; }
+	})();
+	""", true)
 	return str(v).strip_edges() == "1"
 
 func _web_import_is_active() -> bool:
-	var win = _web_window()
-	if win == null or win.__PP_importSaveActive == null:
+	if not OS.has_feature("web"):
 		return false
-	var v = win.__PP_importSaveActive()
+	var v = JavaScriptBridge.eval("""
+	(function(){
+		try {
+			if (typeof window.__PP_importSaveActive === 'function') {
+				return String(window.__PP_importSaveActive() || '0');
+			}
+			return '0';
+		} catch (e) { return '0'; }
+	})();
+	""", true)
 	return str(v).strip_edges() == "1"
 
 func _force_close_import_ui() -> void:
+	# 先清本地忙锁；再用 eval 关层。禁止 get_interface
 	_import_ui_busy = false
-	var win = _web_window()
-	if win != null and win.__PP_cancelImportSave != null:
-		# 用户手势路径：GDScript 方法调用，禁止 .call()
-		win.__PP_cancelImportSave()
-	_clear_import_mailbox_eval()
+	if not OS.has_feature("web"):
+		return
+	JavaScriptBridge.eval("""
+	(function(){
+		try {
+			if (typeof window.__PP_cancelImportSave === 'function') {
+				window.__PP_cancelImportSave();
+			}
+		} catch (e) {}
+		try {
+			window.__pp_import_event = '';
+			window.__pp_import_payload = '';
+			window.__pp_import_busy_flag = '';
+		} catch (e2) {}
+	})();
+	""", true)
 
 func _begin_web_import_overlay() -> bool:
-	# 设置按钮点击时才 get_interface；页面已负责 __PP_importReady
-	var win = _web_window()
-	if win == null:
+	# 设置「导入存档包」：只用 eval 调页面方法，禁止 get_interface / .call()
+	if not OS.has_feature("web"):
 		return false
-	if win.__PP_beginImportSave == null:
-		return false
-	var ret = win.__PP_beginImportSave()
+	var ret = JavaScriptBridge.eval("""
+	(function(){
+		try {
+			if (typeof window.__PP_beginImportSave !== 'function') return 'missing';
+			return String(window.__PP_beginImportSave() || '');
+		} catch (e) { return 'error'; }
+	})();
+	""", true)
 	if _js_flag_on(ret):
-		return _web_import_overlay_open()
+		return true
 	return _web_import_overlay_open()
 
 func _import_save_bundle() -> void:
@@ -2996,6 +3023,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if OS.has_feature("web") and _import_ui_busy:
 		var overlay_was_open := _web_import_overlay_open() or _web_import_is_active()
+		_import_ui_busy = false
 		_force_close_import_ui()
 		if overlay_was_open:
 			# 先关掉导入层；设置窗保留，再按一次 Escape / 点关闭即可退出

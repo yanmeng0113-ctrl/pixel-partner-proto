@@ -19,6 +19,7 @@ if (html.includes('$GODOT_BODY')) { console.error('非法 $GODOT_BODY'); fail = 
 
 if (!html.includes('id="pp-import-input"')) { console.error('缺少预置 #pp-import-input'); fail = true; }
 if (html.includes("i.id = 'pp_import_input'")) { console.error('shell 不应再动态拼 pp_import_input'); fail = true; }
-if (!/label\s+for=["']pp-import-input["']/.test(html)) { console.error('缺少 label[for=pp-import-input]（用户手势打开选择器）'); fail = true; }
+if (!/<label[^>]*id=["']pp-import-pick["'][^>]*>[\s\S]*id=["']pp-import-input["']/.test(html)) { console.error('缺少内含 #pp-import-input 的 #pp-import-pick label'); fail = true; }
+if (!html.includes('showPicker')) { console.error('缺少 input.showPicker 加固'); fail = true; }
 if (fail) process.exit(2);
 console.log('qa/check-shell-source.js 通过');
