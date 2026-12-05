@@ -223,7 +223,7 @@ func lbl(text: String, size: int = 18, color: Color = Color(0.92, 0.94, 0.98)) -
 
 func _placeholder_tex(path_hint: String, col: Color = Color(0.35, 0.4, 0.55)) -> Texture2D:
 	push_warning("纹理加载失败: %s" % path_hint)
-	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	var img := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
 	img.fill(col)
 	# 画一条对角提示线
 	for i in 64:

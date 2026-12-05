@@ -37,6 +37,8 @@ if (!/new\s+Engine\s*\(/.test(html)) fail('缺少 new Engine(...)');
 if (!/\.startGame\s*\(/.test(html)) fail('缺少 engine.startGame(...)');
 if (!/GODOT_CONFIG/.test(html)) fail('缺少 GODOT_CONFIG');
 
+if (/id=["']pp-rotate["']/.test(html) || /请横屏/.test(html)) fail('残留竖屏拦截 #pp-rotate / 「请横屏」');
+
 if (failures.length) {
   console.error('qa/check-export-html.js 失败：' + path);
   for (const f of failures) console.error(' -', f);

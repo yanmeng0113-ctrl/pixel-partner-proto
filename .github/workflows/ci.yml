@@ -21,6 +21,8 @@ jobs:
         run: node qa/check-credits.js
       - name: check web shell source placeholders
         run: node qa/check-shell-source.js
+      - name: reject deprecated APIs removed under megalean deprecated=no
+        run: node qa/check-no-deprecated-apis.js
       - name: reject known-bad live HTML fixture
         run: |
           set +e
