@@ -1,17 +1,27 @@
 #!/usr/bin/env node
-// Gate: import overlay GDScript must not use bool(evalResult); must verify overlay open via string sentinel.
+// Gate: import must use get_interface method calls; never GDScript Object.call / eval DOM checks.
 const fs = require('fs');
 const gd = fs.readFileSync('game/scripts/main.gd', 'utf8');
 const fails = [];
 function need(cond, msg) { if (!cond) fails.push(msg); }
-need(!/\bbool\s*\(\s*opened\s*\)/.test(gd), 'must not use bool(opened) on JavaScriptBridge.eval result');
-need(gd.includes('_begin_web_import_overlay'), 'missing _begin_web_import_overlay');
+need(!/\bbool\s*\(\s*opened\s*\)/.test(gd), 'must not use bool(opened)');
+need(!/__PP_beginImportSave\.call\s*\(/.test(gd), 'must NOT use __PP_beginImportSave.call() (GDScript Object.call)');
+need(gd.includes('win.__PP_beginImportSave()'), 'must call win.__PP_beginImportSave() as method');
+need(gd.includes('_register_web_import_callbacks'), 'missing _register_web_import_callbacks');
 need(gd.includes('_force_close_import_ui'), 'missing _force_close_import_ui');
 need(gd.includes('_web_import_overlay_open'), 'missing _web_import_overlay_open');
-need(gd.includes("__PP_beginImportSave.call") || gd.includes('__PP_beginImportSave.call()'), 'should call begin via JavaScriptObject.call');
-need(gd.includes("str(v).strip_edges() == \"1\"") || gd.includes("str(v).strip_edges() == '1'"), 'overlay open check must compare string sentinel');
-// Close must clear busy even when overlay never opened
-need(/func _hide_settings[\s\S]*_force_close_import_ui[\s\S]*settings_layer\.visible = false/.test(gd), 'Close must force-close import ui then hide settings');
+need(gd.includes('win.__PP_importOverlayOpen()'), 'overlay open must use win.__PP_importOverlayOpen()');
+need(gd.includes('win.__PP_cancelImportSave()'), 'cancel must use win.__PP_cancelImportSave()');
+// import helper block should not use JavaScriptBridge.eval
+const start = gd.indexOf('func _js_flag_on');
+const end = gd.indexOf('func _notify_save_result');
+need(start >= 0 && end > start, 'import helper block bounds');
+if (start >= 0 && end > start) {
+  const block = gd.slice(start, end);
+  need(!block.includes('JavaScriptBridge.eval'), 'import helpers must not use JavaScriptBridge.eval');
+}
+need(/func _hide_settings[\s\S]*_force_close_import_ui[\s\S]*settings_layer\.visible = false/.test(gd), 'Close must force-close then hide');
+need(gd.includes('_register_web_import_callbacks()'), 'callbacks must be registered (ready/path)');
 if (fails.length) {
   console.error('qa/check-import-overlay-gdscript.js 失败');
   for (const f of fails) console.error(' -', f);

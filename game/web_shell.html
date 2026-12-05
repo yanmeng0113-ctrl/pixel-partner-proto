@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<!-- deploy-stamp:2026-12-05-import-overlay-unlock -->
+<!-- deploy-stamp:2026-12-05-import-html-entry -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
 <title>$GODOT_PROJECT_NAME</title>
@@ -156,6 +156,27 @@ body {
 	background: #2a354d;
 	color: #e8ecf5;
 }
+
+#pp-import-entry {
+	position: fixed;
+	left: 12px;
+	bottom: 12px;
+	z-index: 40;
+	appearance: none;
+	border: 1px solid #3a4b6a;
+	border-radius: 999px;
+	padding: 8px 14px;
+	font: inherit;
+	font-size: 13px;
+	font-weight: 600;
+	cursor: pointer;
+	background: #182236;
+	color: #ffd27a;
+	box-shadow: 0 6px 18px rgba(0,0,0,.35);
+	opacity: .92;
+}
+#pp-import-entry:hover { opacity: 1; border-color: #6aa8ff; }
+#pp-import-entry:focus { outline: 2px solid #6aa8ff; outline-offset: 2px; }
 </style>
 $GODOT_HEAD_INCLUDE
 </head>
@@ -191,6 +212,8 @@ $GODOT_HEAD_INCLUDE
 		</div>
 	</div>
 </div>
+
+<button type="button" id="pp-import-entry" title="导入存档包（网页入口）">导入存档</button>
 
 <script src="$GODOT_URL"></script>
 <script>
@@ -348,15 +371,11 @@ const engine = new Engine(GODOT_CONFIG);
 	const overlay = document.getElementById('pp-import-overlay');
 	const input = document.getElementById('pp-import-input');
 	const cancelBtn = document.getElementById('pp-import-cancel');
+	const entryBtn = document.getElementById('pp-import-entry');
 	if (!overlay || !input || !cancelBtn) return;
 
 	let active = false;
 	let settled = false;
-
-	function clearCbs() {
-		try { delete window.__pp_import_cb; } catch (e) { window.__pp_import_cb = null; }
-		try { delete window.__pp_import_cancel_cb; } catch (e) { window.__pp_import_cancel_cb = null; }
-	}
 
 	function finish(kind, payload) {
 		if (settled) return;
@@ -367,7 +386,7 @@ const engine = new Engine(GODOT_CONFIG);
 		try { input.value = ''; } catch (e) {}
 		const okCb = window.__pp_import_cb;
 		const cancelCb = window.__pp_import_cancel_cb;
-		clearCbs();
+		// 不在这里 delete 回调：Godot _ready 会常驻注册，finish 后由 Godot 再挂一次
 		if (kind === 'ok') {
 			if (okCb) {
 				try { okCb(payload); } catch (e) { console.error(e); }
@@ -385,6 +404,9 @@ const engine = new Engine(GODOT_CONFIG);
 		overlay.classList.add('open');
 		overlay.setAttribute('aria-hidden', 'false');
 		try { cancelBtn.focus(); } catch (e) {}
+		try {
+			if (window.__pp_import_busy_cb) window.__pp_import_busy_cb('1');
+		} catch (e) {}
 		return overlay.classList.contains('open') ? 'ok' : 'failed';
 	};
 
@@ -393,13 +415,11 @@ const engine = new Engine(GODOT_CONFIG);
 			finish('cancel');
 			return 'cancelled';
 		}
-		// 弹出层未激活时也清 DOM，供 GDScript 强制解锁
 		settled = true;
 		active = false;
 		overlay.classList.remove('open');
 		overlay.setAttribute('aria-hidden', 'true');
 		try { input.value = ''; } catch (e) {}
-		clearCbs();
 		return 'idle';
 	};
 
@@ -414,6 +434,13 @@ const engine = new Engine(GODOT_CONFIG);
 	cancelBtn.addEventListener('click', function () {
 		finish('cancel');
 	});
+
+	if (entryBtn) {
+		entryBtn.addEventListener('click', function () {
+			// 真实用户手势：直接打开同一导入层
+			window.__PP_beginImportSave();
+		});
+	}
 
 	document.addEventListener('keydown', function (e) {
 		if (!active) return;
@@ -435,7 +462,6 @@ const engine = new Engine(GODOT_CONFIG);
 		r.readAsText(f);
 	});
 
-	// Chromium: user dismissed the picker without choosing a file
 	input.addEventListener('cancel', function () {
 		finish('cancel');
 	});

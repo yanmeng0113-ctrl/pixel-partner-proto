@@ -10,6 +10,8 @@ need(/label\s+for=["']pp-import-input["']/.test(html), 'missing label for file i
 need(html.includes('__PP_beginImportSave'), 'missing __PP_beginImportSave');
 need(html.includes('__PP_cancelImportSave'), 'missing __PP_cancelImportSave');
 need(html.includes('__PP_importOverlayOpen'), 'missing __PP_importOverlayOpen');
+need(html.includes('id="pp-import-entry"'), 'missing HTML #pp-import-entry button');
+need(/getElementById\(['"]pp-import-entry['"]\)|#pp-import-entry/.test(html) && html.includes("__PP_beginImportSave"), 'entry should open beginImportSave');
 need(html.includes("return 'ok'") || html.includes('return "ok"') || /return overlay\.classList\.contains\('open'\) \? 'ok'/.test(html), 'beginImportSave should return ok/failed string');
 need(html.includes("input.addEventListener('cancel'"), 'missing input cancel unlock');
 need(!/#pp-import-input\s*\{[^}]*display\s*:\s*none/.test(html), 'pp-import-input CSS must not use display:none');
