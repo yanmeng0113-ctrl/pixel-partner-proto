@@ -219,6 +219,46 @@ func _flows() -> bool:
 	if not _reload_and_check(1, String(sample["id"]), SAMPLE_NAME, "res://samples/" + SAMPLE_FILE):
 		return false
 	print("PASS sample_confirm_match_rename_keep_reload")
+	var expected_hash := "sample|" + SAMPLE_FILE
+	# 同一样本再走完整收服：结果页应直接拦截，或收下也不增员
+	if not await _open_sample():
+		return false
+	if not _check(main._photo_content_hash() == expected_hash, "sample photo hash must be sample|<file> even without raw JPG bytes"):
+		return false
+	if not await _press(main.cap_stage, CONFIRM_TEXT):
+		return false
+	await create_timer(1.85).timeout
+	await _settle()
+	if main.current_screen == "petcare":
+		pass  # blocked inside _cap_show_result
+	elif _button(main.cap_stage, "收下它") != null:
+		var name_inputs := _nodes(main.cap_stage, "LineEdit")
+		if name_inputs.size() == 1:
+			name_inputs[0].text = "SHOULD-NOT-ADD"
+		_button(main.cap_stage, "收下它").pressed.emit()
+		await _settle()
+	else:
+		return _check(false, "repeat sample must redirect to petcare or show keep for finalize guard")
+	if not _check(S().pets().size() == 1 and String(S().pets()[0].get("name", "")) == SAMPLE_NAME, "same sample full flow must stay at one pet"):
+		return false
+	print("PASS sample_repeat_capture_blocked")
+	# 忙锁/去重：对同样本路径连续 finalize 两次
+	var clone: Dictionary = S().pets()[0].duplicate(true)
+	clone["id"] = S().alloc_pet_id()
+	clone["name"] = "DOUBLE-CLICK"
+	clone["photo_hash"] = expected_hash
+	clone["photo"] = "res://samples/" + SAMPLE_FILE
+	main.cap_from_upload = false
+	main.cap_photo_ref = "res://samples/" + SAMPLE_FILE
+	main.cap_finalize_busy = false
+	main._cap_finalize(clone)
+	main._cap_finalize(clone)
+	if not _check(S().pets().size() == 1, "double finalize on same sample must not add a second pet"):
+		return false
+	print("PASS sample_double_finalize_blocked")
+	if main.current_screen != "home" and main.current_screen != "capture":
+		main.show_screen("home")
+		await _settle()
 	if not await _simulate_upload_success() or not await _check_upload_lock_and_change_coat():
 		return false
 	if not await _press(main.cap_stage, "换一张"):

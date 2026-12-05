@@ -43,6 +43,8 @@ var cap_session: int = 0
 var cap_match_session: int = 0
 var cap_upload_token: int = 0
 var cap_match_tween: Tween = null
+var cap_finalize_busy: bool = false
+var cap_keep_btn: Button = null
 var credits_layer: Control = null
 var settings_layer: Control = null
 var bt_swap_layer: Control = null
@@ -579,6 +581,8 @@ func _cap_abort_session(reset_ui: bool = true) -> void:
 	cap_match_session += 1
 	cap_upload_token += 1
 	cap_recog_active_seq = -1
+	cap_finalize_busy = false
+	cap_keep_btn = null
 	if cap_match_tween and is_instance_valid(cap_match_tween):
 		cap_match_tween.kill()
 	cap_match_tween = null
@@ -701,8 +705,8 @@ func _cap_pick_sample(entry: Dictionary) -> void:
 	cap_from_upload = false
 	cap_unverified = false
 	cap_recog_confidence = -1.0
-	cap_photo_hash = ""
 	cap_photo_ref = "res://samples/" + String(entry["file"])
+	cap_photo_hash = "sample|" + String(entry["file"])
 	cap_photo_tex = load(cap_photo_ref)
 	cap_species = String(entry["species"])
 	cap_coat = String(entry["coat"])
@@ -1186,21 +1190,20 @@ func _cap_start_ritual() -> void:
 		_cap_show_result())
 
 func _photo_content_hash() -> String:
+	# 样本库身份=样本文件名。Web 导出 PCK 通常只有导入纹理、不含原 JPG，
+	# FileAccess 读 res://samples/*.jpg 会得到空字节，导致 photo_hash 为空并跳过去重。
+	if (not cap_from_upload) and cap_photo_ref.begins_with("res://samples/"):
+		var fname := cap_photo_ref.get_file()
+		if fname != "":
+			return "sample|" + fname
 	var buf := PackedByteArray()
 	if cap_from_upload and cap_upload_bytes.size() > 0:
 		buf = cap_upload_bytes
 	elif (not cap_from_upload) and cap_photo_ref != "" and (cap_photo_ref.begins_with("res://") or FileAccess.file_exists(cap_photo_ref)):
-		if cap_photo_ref.begins_with("res://"):
-			# 样本：用 ResourceLoader 读不到原始字节时退回 FileAccess（导出后仍可用）
-			var f := FileAccess.open(cap_photo_ref, FileAccess.READ)
-			if f:
-				buf = f.get_buffer(f.get_length())
-				f.close()
-		else:
-			var f2 := FileAccess.open(cap_photo_ref, FileAccess.READ)
-			if f2:
-				buf = f2.get_buffer(f2.get_length())
-				f2.close()
+		var f := FileAccess.open(cap_photo_ref, FileAccess.READ)
+		if f:
+			buf = f.get_buffer(f.get_length())
+			f.close()
 	elif cap_upload_bytes.size() > 0:
 		# 兜底：仅当未标明样本时
 		buf = cap_upload_bytes
@@ -1214,6 +1217,22 @@ func _photo_content_hash() -> String:
 		acc = ((acc << 5) - acc + int(buf[i])) & 0x7fffffff
 		i += step
 	return "%d_%d" % [buf.size(), acc]
+
+func _find_existing_capture_pet(photo_hash: String, photo_ref: String = "") -> Dictionary:
+	if photo_hash != "":
+		var by_hash: Dictionary = State.find_pet_by_photo_hash(photo_hash)
+		if not by_hash.is_empty():
+			return by_hash
+	# 兼容旧档空 hash：同样本路径仍只允许一只
+	var ref := photo_ref if photo_ref != "" else cap_photo_ref
+	if ref.begins_with("res://samples/"):
+		return State.find_pet_by_photo_ref(ref)
+	return {}
+
+func _redirect_existing_capture(existing: Dictionary) -> void:
+	State.set_active(String(existing["id"]))
+	toast("这张照片已收服为伙伴「%s」。同一张照片只能收服一次。" % String(existing.get("name", "")), 4.5)
+	show_screen("petcare")
 
 func _sanitize_pet_name(raw: String, fallback: String) -> String:
 	var s := raw.strip_edges()
@@ -1242,16 +1261,14 @@ func _cap_show_result() -> void:
 	if current_screen != "capture":
 		return
 	_cap_clear()
-	# 样本路径只用样本文件摘要；上传路径才用上传字节
+	# 样本用稳定路径摘要；上传用字节摘要。空 hash 仍用样本路径兜底查重。
+	cap_finalize_busy = false
+	cap_keep_btn = null
 	cap_photo_hash = _photo_content_hash()
-	# 同一文件：已有伙伴则引向已有；否则用摘要稳定同一组资质/变异
-	if cap_photo_hash != "":
-		var existing: Dictionary = State.find_pet_by_photo_hash(cap_photo_hash)
-		if not existing.is_empty():
-			State.set_active(String(existing["id"]))
-			toast("这张照片已收服为伙伴「%s」。同一张照片只能收服一次。" % String(existing.get("name", "")), 4.5)
-			show_screen("petcare")
-			return
+	var existing: Dictionary = _find_existing_capture_pet(cap_photo_hash, cap_photo_ref)
+	if not existing.is_empty():
+		_redirect_existing_capture(existing)
+		return
 	var seeded := RandomNumberGenerator.new()
 	if cap_photo_hash != "":
 		seeded.seed = State.seed_from_photo_hash(cap_photo_hash)
@@ -1320,7 +1337,10 @@ func _cap_show_result() -> void:
 	name_edit.custom_minimum_size.x = 260
 	name_row.add_child(name_edit)
 	var keep := btn("收下它", 160)
+	cap_keep_btn = keep
 	keep.pressed.connect(func() -> void:
+		if cap_finalize_busy or keep.disabled:
+			return
 		pet["name"] = _sanitize_pet_name(name_edit.text, String(sp["name"]))
 		_cap_finalize(pet))
 	name_row.add_child(keep)
@@ -1329,6 +1349,20 @@ func _cap_show_result() -> void:
 	name_row.add_child(drop)
 
 func _cap_finalize(pet: Dictionary) -> void:
+	if cap_finalize_busy:
+		return
+	# 结果页与收下瞬间都再查一次，防止同样本走完两遍或双击入第二只
+	var ph := String(pet.get("photo_hash", ""))
+	if ph == "":
+		ph = _photo_content_hash()
+		pet["photo_hash"] = ph
+	var dup: Dictionary = _find_existing_capture_pet(ph, String(pet.get("photo", cap_photo_ref)))
+	if not dup.is_empty():
+		_redirect_existing_capture(dup)
+		return
+	cap_finalize_busy = true
+	if cap_keep_btn != null and is_instance_valid(cap_keep_btn):
+		cap_keep_btn.disabled = true
 	# 上传照片落盘持久化（缩小后存 user://uploads）；写盘失败不指向不存在的文件
 	var photo_save_failed := false
 	if cap_from_upload and cap_upload_bytes.size() > 0:
@@ -2752,21 +2786,8 @@ func _export_save_bundle() -> void:
 	var bundle := State.export_bundle()
 	var text := JSON.stringify(bundle)
 	if OS.has_feature("web"):
-		_export_cb = JavaScriptBridge.create_callback(func(_args: Array) -> void: pass)
-		var win = JavaScriptBridge.get_interface("window")
-		win.__pp_export_json = text
-		JavaScriptBridge.eval("""
-		(function(){
-			var data = window.__pp_export_json || '';
-			var blob = new Blob([data], {type:'application/json'});
-			var a = document.createElement('a');
-			a.href = URL.createObjectURL(blob);
-			a.download = 'pixel-partner-save.json';
-			document.body.appendChild(a);
-			a.click();
-			setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 500);
-		})();
-		""")
+		# download_buffer 走引擎原生下载，避免 eval+属性赋值在部分浏览器静默失败
+		JavaScriptBridge.download_buffer(text.to_utf8_buffer(), "pixel-partner-save.json", "application/json")
 		toast("已开始下载存档包（含照片）。", 3.0)
 	else:
 		var path := "user://pixel-partner-export.json"

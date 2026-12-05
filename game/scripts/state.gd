@@ -397,6 +397,14 @@ func find_pet_by_photo_hash(photo_hash: String) -> Dictionary:
 			return p
 	return {}
 
+func find_pet_by_photo_ref(photo_ref: String) -> Dictionary:
+	if photo_ref == "":
+		return {}
+	for p in data.get("pets", []):
+		if typeof(p) == TYPE_DICTIONARY and String(p.get("photo", "")) == photo_ref:
+			return p
+	return {}
+
 func reset_game(clear_uploads: bool = false) -> void:
 	# 清空前备份原存档（重置确认后可见）；不清除 device_salt
 	if FileAccess.file_exists(SAVE_PATH):
