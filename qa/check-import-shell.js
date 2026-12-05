@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Static gate: web_shell must expose a user-gesture import picker, not display:none+click-only.
+// Static gate: web_shell mailbox import — no Godot callback objects.
 const fs = require('fs');
 const html = fs.readFileSync('game/web_shell.html', 'utf8');
 const fails = [];
@@ -13,6 +13,13 @@ need(html.includes('__PP_importOverlayOpen'), 'missing __PP_importOverlayOpen');
 need(html.includes('id="pp-import-entry"'), 'missing HTML #pp-import-entry button');
 need(html.includes('__PP_setImportEntryEnabled'), 'missing __PP_setImportEntryEnabled');
 need(html.includes('__PP_importReady'), 'missing __PP_importReady');
+need(html.includes('__pp_import_event'), 'missing mailbox __pp_import_event');
+need(html.includes('__pp_import_payload'), 'missing mailbox __pp_import_payload');
+need(html.includes("__pp_import_event = 'ok'") || html.includes('__pp_import_event = "ok"'), 'finish ok must set mailbox event');
+need(html.includes("__pp_import_event = 'cancel'") || html.includes('__pp_import_event = "cancel"'), 'finish cancel must set mailbox event');
+need(!html.includes('__pp_import_cb'), 'must not keep __pp_import_cb callback hook');
+need(!html.includes('__pp_import_cancel_cb'), 'must not keep __pp_import_cancel_cb');
+need(!html.includes('__pp_import_busy_cb'), 'must not keep __pp_import_busy_cb');
 need(/id="pp-import-entry"[^>]*\bdisabled\b/.test(html) || html.includes("__PP_setImportEntryEnabled(false)"), 'entry should start disabled until Godot ready');
 need(/getElementById\(['"]pp-import-entry['"]\)|#pp-import-entry/.test(html) && html.includes("__PP_beginImportSave"), 'entry should open beginImportSave');
 need(html.includes("return 'ok'") || html.includes('return "ok"') || /return overlay\.classList\.contains\('open'\) \? 'ok'/.test(html), 'beginImportSave should return ok/failed string');

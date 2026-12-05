@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<!-- deploy-stamp:2026-12-05-import-defer-register -->
+<!-- deploy-stamp:2026-12-05-import-mailbox -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
 <title>$GODOT_PROJECT_NAME</title>
@@ -389,17 +389,22 @@ const engine = new Engine(GODOT_CONFIG);
 		overlay.classList.remove('open');
 		overlay.setAttribute('aria-hidden', 'true');
 		try { input.value = ''; } catch (e) {}
-		const okCb = window.__pp_import_cb;
-		const cancelCb = window.__pp_import_cancel_cb;
-		// 不在这里 delete 回调：Godot 进小屋后挂回调，finish 后再挂一次
-		if (kind === 'ok') {
-			if (okCb) {
-				try { okCb(payload); } catch (e) { console.error(e); }
+		// 信箱：Godot Timer 轮询读取；禁止调用 create_callback 对象
+		try {
+			if (kind === 'ok') {
+				window.__pp_import_event = 'ok';
+				window.__pp_import_payload = (payload == null) ? '' : String(payload);
+			} else {
+				window.__pp_import_event = 'cancel';
+				window.__pp_import_payload = '';
 			}
-		} else if (cancelCb) {
-			try { cancelCb(); } catch (e) { console.error(e); }
-		}
+			window.__pp_import_busy_flag = '';
+		} catch (e) { console.error(e); }
 	}
+
+	window.__pp_import_event = '';
+	window.__pp_import_payload = '';
+	window.__pp_import_busy_flag = '';
 
 	window.__PP_beginImportSave = function () {
 		if (!overlay || !input || !cancelBtn) return 'missing';
@@ -407,12 +412,12 @@ const engine = new Engine(GODOT_CONFIG);
 		settled = false;
 		active = true;
 		try { input.value = ''; } catch (e) {}
+		window.__pp_import_event = '';
+		window.__pp_import_payload = '';
+		window.__pp_import_busy_flag = '1';
 		overlay.classList.add('open');
 		overlay.setAttribute('aria-hidden', 'false');
 		try { cancelBtn.focus(); } catch (e) {}
-		try {
-			if (window.__pp_import_busy_cb) window.__pp_import_busy_cb('1');
-		} catch (e) {}
 		return overlay.classList.contains('open') ? 'ok' : 'failed';
 	};
 
@@ -448,7 +453,7 @@ const engine = new Engine(GODOT_CONFIG);
 		entryBtn.title = on ? '导入存档包（网页入口）' : '游戏启动完成后可用';
 	};
 
-	// 引擎未挂回调前保持禁用/隐藏，避免加载失败屏上误点
+	// 引擎未启用前保持禁用/隐藏，避免加载失败屏上误点
 	window.__PP_setImportEntryEnabled(false);
 
 	cancelBtn.addEventListener('click', function () {
