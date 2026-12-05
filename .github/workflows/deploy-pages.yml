@@ -29,6 +29,16 @@ jobs:
         run: npm test
       - name: check sample credits
         run: node qa/check-credits.js
+      - name: check web shell source placeholders
+        run: node qa/check-shell-source.js
+      - name: reject known-bad live HTML fixture
+        run: |
+          set +e
+          node qa/check-export-html.js qa/fixtures/bad-shell-live-r3.html
+          code=$?
+          set -e
+          if [ "$code" -eq 2 ]; then echo "负例已正确拦截"; exit 0; fi
+          echo "负例应失败(exit 2)，实际 $code"; exit 1
 
   deploy:
     needs: gate
@@ -37,6 +47,10 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
       - name: Download web build package (GitHub Release)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -48,6 +62,8 @@ jobs:
           unzip -q build.zip -d unpack
           cp -r unpack/web/. site/
           ls -la site/
+      - name: verify exported HTML boot structure
+        run: node qa/check-export-html.js site/index.html
       - name: Setup Pages
         uses: actions/configure-pages@v5
         with:

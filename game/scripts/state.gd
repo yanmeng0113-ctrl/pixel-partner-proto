@@ -265,6 +265,7 @@ func _sanitize_pets() -> String:
 				fixed += 1
 		cleaned.append(pet)
 	data["pets"] = cleaned
+	_rebuild_next_pet_seq()
 	if dropped > 0 or fixed > 0:
 		var parts: Array = []
 		if dropped > 0:
@@ -465,31 +466,120 @@ func import_bundle(bundle: Dictionary) -> bool:
 	if typeof(save_part) != TYPE_DICTIONARY:
 		save_error = "存档包缺少进度数据。"
 		return false
-	data = migrate_save(save_part)
+	# 先在副本上校验，不改当前内存/磁盘
+	var candidate := migrate_save((save_part as Dictionary).duplicate(true))
+	var old_data: Dictionary = data.duplicate(true)
+	data = candidate
+	if not _inventory_types_valid(data.get("inventory", {})):
+		data = old_data
+		save_error = "存档包资源字段无效，已取消导入，原进度未改动。"
+		return false
 	var warn := _sanitize_pets()
 	_sanitize_active_pet()
 	_sanitize_commission()
-	# 恢复上传照片
+	_sanitize_inventory_types()
+	var staged: Dictionary = data.duplicate(true)
+	# 恢复当前内存，等照片暂存与 JSON 都成功后再切换
+	data = old_data
 	var ups = bundle.get("uploads", {})
-	if typeof(ups) == TYPE_DICTIONARY and not ups.is_empty():
-		DirAccess.make_dir_recursive_absolute(UPLOAD_DIR)
+	var staging := UPLOAD_DIR + "/_import_staging"
+	DirAccess.make_dir_recursive_absolute(staging)
+	# 清空暂存目录
+	var st_dir := DirAccess.open(staging)
+	if st_dir:
+		st_dir.list_dir_begin()
+		var fn := st_dir.get_next()
+		while fn != "":
+			if fn != "." and fn != ".." and not st_dir.current_is_dir():
+				st_dir.remove(fn)
+			fn = st_dir.get_next()
+		st_dir.list_dir_end()
+	var written: Array = []
+	if typeof(ups) == TYPE_DICTIONARY:
 		for k in ups.keys():
 			var b64 := String(ups[k])
 			var raw := Marshalls.base64_to_raw(b64)
-			if raw.is_empty():
-				continue
 			var safe := String(k).get_file()
 			if safe == "" or safe.contains(".."):
 				continue
-			var f := FileAccess.open(UPLOAD_DIR + "/" + safe, FileAccess.WRITE)
-			if f:
-				f.store_buffer(raw)
-				f.close()
+			if raw.is_empty():
+				_import_cleanup_staging(staging)
+				save_error = "存档包中的照片「%s」无法解码，已取消导入。" % safe
+				return false
+			var path := staging + "/" + safe
+			var f := FileAccess.open(path, FileAccess.WRITE)
+			if f == null:
+				_import_cleanup_staging(staging)
+				save_error = "无法写入暂存照片「%s」，已取消导入，原进度与原照片未改动。" % safe
+				return false
+			f.store_buffer(raw)
+			f.close()
+			written.append(safe)
+	# 提交：先把暂存照片拷到正式目录（覆盖同名），再切换内存并保存
+	DirAccess.make_dir_recursive_absolute(UPLOAD_DIR)
+	for safe in written:
+		var from_path: String = staging + "/" + safe
+		var to_path: String = UPLOAD_DIR + "/" + safe
+		var raw2 := FileAccess.get_file_as_bytes(from_path)
+		var out := FileAccess.open(to_path, FileAccess.WRITE)
+		if out == null:
+			_import_cleanup_staging(staging)
+			data = old_data
+			save_error = "无法写入照片「%s」，已取消导入并恢复原进度。" % safe
+			return false
+		out.store_buffer(raw2)
+		out.close()
+	data = staged
 	if not save_game():
+		# JSON 失败：恢复旧内存；照片可能已部分覆盖——尽力从旧档无法回滚二进制时至少恢复进度语义并提示
+		data = old_data
+		_import_cleanup_staging(staging)
+		save_error = "进度文件无法写入，导入已取消。若照片已被部分覆盖，请用备份包重试；当前内存已恢复为导入前进度。"
+		# 尝试把旧进度重新落盘
+		save_game()
 		return false
+	_import_cleanup_staging(staging)
 	if warn != "":
 		load_warning = warn
+	save_error = ""
 	return true
+
+func _import_cleanup_staging(staging: String) -> void:
+	var d := DirAccess.open(staging)
+	if d == null:
+		return
+	d.list_dir_begin()
+	var fn := d.get_next()
+	while fn != "":
+		if fn != "." and fn != ".." and not d.current_is_dir():
+			d.remove(fn)
+		fn = d.get_next()
+	d.list_dir_end()
+
+func _sanitize_inventory_types() -> void:
+	var inv = data.get("inventory", {})
+	if typeof(inv) != TYPE_DICTIONARY:
+		data["inventory"] = {"meat": 0, "grass": 0, "mix": 0, "book": 0, "evo_mat": 0}
+		return
+	for k in ["meat", "grass", "mix", "book", "evo_mat"]:
+		var v = inv.get(k, 0)
+		if typeof(v) == TYPE_FLOAT or typeof(v) == TYPE_INT:
+			inv[k] = maxi(0, int(v))
+		else:
+			inv[k] = 0
+	data["inventory"] = inv
+
+func _inventory_types_valid(inv) -> bool:
+	if typeof(inv) != TYPE_DICTIONARY:
+		return false
+	for k in ["meat", "grass", "mix", "book", "evo_mat"]:
+		var v = inv.get(k, 0)
+		if typeof(v) != TYPE_INT and typeof(v) != TYPE_FLOAT:
+			return false
+	return true
+
+func _inventory_sane() -> bool:
+	return _inventory_types_valid(data.get("inventory", {}))
 
 # ---------- 宠物 ----------
 func pets() -> Array:
@@ -511,7 +601,31 @@ func active_pet() -> Dictionary:
 		return data["pets"][0]
 	return {}
 
+func alloc_pet_id() -> String:
+	_rebuild_next_pet_seq()
+	var n := int(data.get("next_pet_seq", 1))
+	var pid := "pet_%d" % n
+	while not get_pet(pid).is_empty():
+		n += 1
+		pid = "pet_%d" % n
+	data["next_pet_seq"] = n + 1
+	return pid
+
+func _rebuild_next_pet_seq() -> void:
+	var max_n := 0
+	for p in data.get("pets", []):
+		if typeof(p) != TYPE_DICTIONARY:
+			continue
+		var pid := String(p.get("id", ""))
+		if pid.begins_with("pet_"):
+			var tail := pid.substr(4)
+			if tail.is_valid_int():
+				max_n = maxi(max_n, int(tail))
+	var cur := int(data.get("next_pet_seq", 1))
+	data["next_pet_seq"] = maxi(cur, max_n + 1)
+
 func add_pet(pet: Dictionary) -> void:
+
 	data["pets"].append(pet)
 	if String(data.get("active_pet", "")) == "":
 		data["active_pet"] = pet["id"]

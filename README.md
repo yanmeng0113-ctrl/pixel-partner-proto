@@ -26,11 +26,14 @@
 4. 用 Godot 打开 `game/`，按 Web 预设导出到例如 `../build/web/index.html`（先清空过期的 `build/web`）。thread support 保持关闭；自定义 HTML 壳为 `web_shell.html`。
 5. 将导出目录打成根目录为 `web/` 的 `build.zip`，上传到 Release `pages-web-build`，更新 `.github/workflows/deploy-pages.yml` 中的 sha256，再部署。细节：`docs/DEMO-FIXES-AND-DEPLOY.md`。
 
-本地门槛（与 CI 相同）：
+本地门槛（与 CI / 发布 gate 相同）：
 
 ```bash
 cd backend && npm test
 node qa/check-credits.js
+node qa/check-shell-source.js
+# 导出后：
+node qa/check-export-html.js build/web/index.html
 ```
 
 ## 素材纪律
