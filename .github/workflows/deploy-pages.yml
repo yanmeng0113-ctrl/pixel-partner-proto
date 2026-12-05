@@ -38,6 +38,8 @@ jobs:
         run: node qa/check-shell-source.js
       - name: check web import picker shell hooks
         run: node qa/check-import-shell.js
+      - name: check import overlay GDScript unlock guards
+        run: node qa/check-import-overlay-gdscript.js
       - name: reject deprecated APIs removed under megalean deprecated=no
         run: node qa/check-no-deprecated-apis.js
       - name: reject known-bad live HTML fixture
@@ -74,7 +76,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release download pages-web-build --repo "${{ github.repository }}" --pattern build.zip
-          echo "5869b624772ace5c72885c3e06af12feb639af8e998aae778905618b341c4fe0  build.zip" | sha256sum -c -
+          echo "88980a8fff817c99a1b7276e63a3c7804751cbce3e137f797157cce6c71c2c58  build.zip" | sha256sum -c -
           mkdir -p site unpack
           unzip -q build.zip -d unpack
           cp -r unpack/web/. site/

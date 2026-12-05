@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<!-- deploy-stamp:2026-12-05-import-picker -->
+<!-- deploy-stamp:2026-12-05-import-overlay-unlock -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
 <title>$GODOT_PROJECT_NAME</title>
@@ -378,20 +378,37 @@ const engine = new Engine(GODOT_CONFIG);
 	}
 
 	window.__PP_beginImportSave = function () {
+		if (!overlay || !input || !cancelBtn) return 'missing';
 		settled = false;
 		active = true;
 		try { input.value = ''; } catch (e) {}
 		overlay.classList.add('open');
 		overlay.setAttribute('aria-hidden', 'false');
 		try { cancelBtn.focus(); } catch (e) {}
+		return overlay.classList.contains('open') ? 'ok' : 'failed';
 	};
 
 	window.__PP_cancelImportSave = function () {
-		if (active) finish('cancel');
+		if (active) {
+			finish('cancel');
+			return 'cancelled';
+		}
+		// 弹出层未激活时也清 DOM，供 GDScript 强制解锁
+		settled = true;
+		active = false;
+		overlay.classList.remove('open');
+		overlay.setAttribute('aria-hidden', 'true');
+		try { input.value = ''; } catch (e) {}
+		clearCbs();
+		return 'idle';
 	};
 
 	window.__PP_importSaveActive = function () {
-		return !!active;
+		return active ? '1' : '0';
+	};
+
+	window.__PP_importOverlayOpen = function () {
+		return (overlay && overlay.classList.contains('open')) ? '1' : '0';
 	};
 
 	cancelBtn.addEventListener('click', function () {

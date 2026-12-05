@@ -1,7 +1,7 @@
 extends Control
 
 ## 《像素拍档》主界面与全部流程（单场景，代码构建 UI）
-## deploy-stamp: 2026-12-05-import-picker
+## deploy-stamp: 2026-12-05-import-overlay-unlock
 ## 核心循环：遇见→拍照收服→匹配已有形象→喂养培养升级→学技能→打怪探索→二段进化＋生境委托
 
 const PET_DIR := "res://assets/pets/"
@@ -2736,10 +2736,9 @@ func _show_settings() -> void:
 		move_child(toast_panel, get_child_count() - 1)
 
 func _hide_settings() -> void:
-	if _import_ui_busy and OS.has_feature("web"):
-		# 导入层盖在画布上时，先取消导入并解锁，避免设置窗卡死
-		JavaScriptBridge.eval("window.__PP_cancelImportSave && window.__PP_cancelImportSave();")
-		return
+	# 关闭按钮：无论导入层是否真的打开，都强制清 busy，再关设置窗（避免卡死）
+	if OS.has_feature("web") and _import_ui_busy:
+		_force_close_import_ui()
 	if settings_layer:
 		settings_layer.visible = false
 
@@ -2806,27 +2805,75 @@ func _export_save_bundle() -> void:
 		f.close()
 		toast("已导出到 %s" % path, 3.5)
 
+func _js_flag_on(v: Variant) -> bool:
+	# Godot eval 常把 JS 值收成字符串；绝不用 bool(v)（bool("false")==true）
+	return str(v).strip_edges() == "1" or str(v).strip_edges().to_lower() == "ok"
+
+func _web_import_overlay_open() -> bool:
+	if not OS.has_feature("web"):
+		return false
+	var v = JavaScriptBridge.eval(
+		"(function(){ try { if (window.__PP_importOverlayOpen) return window.__PP_importOverlayOpen(); var el=document.getElementById('pp-import-overlay'); return (el && el.classList.contains('open')) ? '1' : '0'; } catch(e) { return '0'; } })()",
+		true
+	)
+	return str(v).strip_edges() == "1"
+
+func _web_import_is_active() -> bool:
+	if not OS.has_feature("web"):
+		return false
+	var v = JavaScriptBridge.eval(
+		"(function(){ try { if (!window.__PP_importSaveActive) return '0'; var r=window.__PP_importSaveActive(); return (r===true || r===1 || r==='1') ? '1' : '0'; } catch(e) { return '0'; } })()",
+		true
+	)
+	return str(v).strip_edges() == "1"
+
+func _force_close_import_ui() -> void:
+	# 本地 busy 与 DOM 一并清掉；不依赖 cancel 回调是否触发
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval(
+			"(function(){ try { if (window.__PP_cancelImportSave) window.__PP_cancelImportSave(); } catch(e) {} })();",
+			true
+		)
+	_clear_import_web_hooks()
+
+func _begin_web_import_overlay() -> bool:
+	# 优先 window 接口直接调，避免 eval 布尔误判；成功必须以 DOM open 为准
+	var win = JavaScriptBridge.get_interface("window")
+	if win == null:
+		return false
+	win.__pp_import_cb = _import_cb
+	win.__pp_import_cancel_cb = _import_cancel_cb
+	var began := false
+	# JavaScriptObject 上的函数用 .call() 调用更稳
+	if win.__PP_beginImportSave != null:
+		var ret = win.__PP_beginImportSave.call()
+		began = _js_flag_on(ret) or _web_import_overlay_open()
+	if not began:
+		var ret2 = JavaScriptBridge.eval(
+			"(function(){ try { if (typeof window.__PP_beginImportSave !== 'function') return 'missing'; return String(window.__PP_beginImportSave()); } catch(e) { return 'err'; } })()",
+			true
+		)
+		began = _js_flag_on(ret2)
+	if not began:
+		return false
+	# 最终以 overlay 是否真有 open class 为准
+	return _web_import_overlay_open()
+
 func _import_save_bundle() -> void:
 	if OS.has_feature("web"):
 		if _import_ui_busy:
 			return
 		# 不在 GDScript→eval 里对 display:none 的 input 做程序点击（Chrome 会丢掉用户手势）。
-		# 改为打开 web_shell 预置的导入层，由用户点「选择文件」label 在真实手势内打开选择器。
+		# 打开 web_shell 预置导入层，由用户点「选择文件」label 在真实手势内打开选择器。
 		_import_ui_busy = true
 		_import_cb = JavaScriptBridge.create_callback(_on_import_web_file)
 		_import_cancel_cb = JavaScriptBridge.create_callback(_on_import_web_cancel)
-		var win = JavaScriptBridge.get_interface("window")
-		win.__pp_import_cb = _import_cb
-		win.__pp_import_cancel_cb = _import_cancel_cb
-		var opened = JavaScriptBridge.eval(
-			"(function(){ if (typeof window.__PP_beginImportSave !== 'function') return false; window.__PP_beginImportSave(); return true; })()",
-			true
-		)
-		if not bool(opened):
-			_import_ui_busy = false
-			_import_cb = null
-			_import_cancel_cb = null
-			toast("导入组件未就绪，请硬刷新后再试。", 4.0)
+		var opened := false
+		# GDScript 无 try/finally：失败路径必须显式解锁，成功路径保留 busy 至回调
+		opened = _begin_web_import_overlay()
+		if not opened:
+			_force_close_import_ui()
+			toast("导入层未能打开，请硬刷新后再试。", 4.0)
 			return
 		toast("请在弹出层选择存档包；取消后可继续关闭设置。", 3.5)
 	else:
@@ -2846,7 +2893,7 @@ func _clear_import_web_hooks() -> void:
 
 func _on_import_web_cancel(_args: Array = []) -> void:
 	_clear_import_web_hooks()
-	# 取消后设置窗必须仍可关：保持可见并置顶，避免卡在“等待选择器”
+	# 取消后设置窗必须仍可关：保持可见并置顶
 	if settings_layer:
 		settings_layer.visible = true
 		move_child(settings_layer, get_child_count() - 1)
@@ -2889,8 +2936,19 @@ func _notify_save_result(ok: bool) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not event.is_action_pressed("ui_cancel"):
 		return
-	if _import_ui_busy and OS.has_feature("web"):
-		JavaScriptBridge.eval("window.__PP_cancelImportSave && window.__PP_cancelImportSave();")
+	if OS.has_feature("web") and _import_ui_busy:
+		var overlay_was_open := _web_import_overlay_open() or _web_import_is_active()
+		_force_close_import_ui()
+		if overlay_was_open:
+			# 先关掉导入层；设置窗保留，再按一次 Escape / 点关闭即可退出
+			if settings_layer:
+				settings_layer.visible = true
+				move_child(settings_layer, get_child_count() - 1)
+			toast("已取消导入。", 2.0)
+		else:
+			# 弹出层根本没打开却占着 busy：立刻清锁并关设置
+			if settings_layer:
+				settings_layer.visible = false
 		get_viewport().set_input_as_handled()
 		return
 	if settings_layer and settings_layer.visible:
