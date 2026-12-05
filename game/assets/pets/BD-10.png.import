@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/BD-10.png-b73480245d35da7e4118bb784e0e76b8.ct
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.75
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
