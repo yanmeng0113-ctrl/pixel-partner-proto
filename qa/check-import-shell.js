@@ -29,7 +29,10 @@ need(!/getElementById\(['"]pp_import_input['"]\)[\s\S]{0,200}display\s*=\s*['"]n
 need(!html.includes("i.id = 'pp_import_input'"), 'legacy dynamic pp_import_input create still present');
 
 need(/<label[^>]*id=["']pp-import-pick["'][^>]*>[\s\S]*<input[^>]*id=["']pp-import-input["']/.test(html), 'file input must be inside #pp-import-pick label');
-need(html.includes('showPicker'), 'pick label must call showPicker');
+need(!html.includes('openFilePicker'), 'must not keep openFilePicker click blocker');
+need(!/pp-import-pick[\s\S]{0,400}preventDefault/.test(html.replace(/\/\*[\s\S]*?\*\//g,'').replace(/\/\/.*$/gm,'')), 'pp-import-pick must not preventDefault native file click');
+need(html.includes('或把存档文件拖到这里') || html.includes('drag') || html.includes('onDrop') || html.includes('drop'), 'must support drag-drop import');
+need(html.includes('blurImportFocus') || html.includes('activeElement') && html.includes('aria-hidden'), 'must blur before aria-hidden');
 need(/#pp-import-card[^{]*\{[^}]*pointer-events\s*:\s*auto/.test(html) || html.includes('pointer-events: auto'), 'import card/overlay should allow pointer-events');
 need(/startGame[\s\S]{0,500}__PP_setImportEntryEnabled\(true\)/.test(html) || /hideBoot\(\)[\s\S]{0,300}__PP_setImportEntryEnabled\(true\)/.test(html), 'page must enable import entry after startGame/hideBoot');
 need(html.includes("window.__PP_importReady = true") || html.includes('__PP_importReady = true'), 'page must set __PP_importReady true when enabling');

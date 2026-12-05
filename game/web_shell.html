@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<!-- deploy-stamp:2026-12-05-import-eval-picker -->
+<!-- deploy-stamp:2026-12-05-import-native-picker -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
 <title>$GODOT_PROJECT_NAME</title>
@@ -137,7 +137,7 @@ body {
 	pointer-events: auto;
 }
 #pp-import-input {
-	/* 铺满 label，同一次点击可 showPicker/click */
+	/* 铺满 label；靠原生 file input 打开系统选择器，不要脚本 preventDefault */
 	position: absolute;
 	inset: 0;
 	width: 100%;
@@ -167,6 +167,11 @@ body {
 #pp-import-cancel {
 	background: #2a354d;
 	color: #e8ecf5;
+}
+#pp-import-card.pp-dragover {
+	outline: 2px dashed #6aa8ff;
+	outline-offset: 4px;
+	background: #1e2a44;
 }
 
 #pp-import-entry {
@@ -221,7 +226,7 @@ $GODOT_HEAD_INCLUDE
 <div id="pp-import-overlay" aria-hidden="true">
 	<div id="pp-import-card" role="dialog" aria-modal="true" aria-labelledby="pp-import-title">
 		<h2 id="pp-import-title">导入存档包</h2>
-		<p>请选择之前导出的 <code>pixel-partner-save.json</code>。取消或关闭选择器后可继续操作设置。</p>
+		<p>请选择之前导出的 <code>pixel-partner-save.json</code>，或把存档文件拖到这里。取消或关闭选择器后可继续操作设置。</p>
 		<div id="pp-import-actions">
 			<label id="pp-import-pick" class="pp-import-btn">
 				<input type="file" id="pp-import-input" accept="application/json,.json,text/json">
@@ -395,6 +400,7 @@ const engine = new Engine(GODOT_CONFIG);
 
 (function () {
 	const overlay = document.getElementById('pp-import-overlay');
+	const card = document.getElementById('pp-import-card');
 	const input = document.getElementById('pp-import-input');
 	const cancelBtn = document.getElementById('pp-import-cancel');
 	const entryBtn = document.getElementById('pp-import-entry');
@@ -403,13 +409,28 @@ const engine = new Engine(GODOT_CONFIG);
 	let active = false;
 	let settled = false;
 
+	function blurImportFocus() {
+		try {
+			const ae = document.activeElement;
+			if (ae && overlay.contains(ae) && typeof ae.blur === 'function') ae.blur();
+		} catch (e) {}
+		try { cancelBtn.blur(); } catch (e2) {}
+		try { input.blur(); } catch (e3) {}
+	}
+
+	function hideOverlayChrome() {
+		blurImportFocus();
+		overlay.classList.remove('open');
+		if (card) card.classList.remove('pp-dragover');
+		overlay.setAttribute('aria-hidden', 'true');
+		try { input.value = ''; } catch (e) {}
+	}
+
 	function finish(kind, payload) {
 		if (settled) return;
 		settled = true;
 		active = false;
-		overlay.classList.remove('open');
-		overlay.setAttribute('aria-hidden', 'true');
-		try { input.value = ''; } catch (e) {}
+		hideOverlayChrome();
 		// 信箱：Godot Timer 轮询读取；禁止调用 create_callback 对象
 		try {
 			if (kind === 'ok') {
@@ -421,6 +442,24 @@ const engine = new Engine(GODOT_CONFIG);
 			}
 			window.__pp_import_busy_flag = '';
 		} catch (e) { console.error(e); }
+	}
+
+	function acceptJsonFile(f) {
+		if (!f) {
+			finish('cancel');
+			return;
+		}
+		const name = String(f.name || '').toLowerCase();
+		const type = String(f.type || '').toLowerCase();
+		const okType = !type || type.indexOf('json') >= 0 || type === 'text/plain' || type === 'application/octet-stream';
+		if (!okType && !name.endsWith('.json')) {
+			finish('cancel');
+			return;
+		}
+		const r = new FileReader();
+		r.onload = function () { finish('ok', r.result); };
+		r.onerror = function () { finish('cancel'); };
+		r.readAsText(f);
 	}
 
 	window.__pp_import_event = '';
@@ -449,9 +488,7 @@ const engine = new Engine(GODOT_CONFIG);
 		}
 		settled = true;
 		active = false;
-		overlay.classList.remove('open');
-		overlay.setAttribute('aria-hidden', 'true');
-		try { input.value = ''; } catch (e) {}
+		hideOverlayChrome();
 		return 'idle';
 	};
 
@@ -477,35 +514,15 @@ const engine = new Engine(GODOT_CONFIG);
 	// 引擎未启用前保持禁用/隐藏，避免加载失败屏上误点
 	window.__PP_setImportEntryEnabled(false);
 
-	const pickLabel = document.getElementById('pp-import-pick');
-
-	function openFilePicker(ev) {
-		if (ev) {
-			try { ev.preventDefault(); } catch (e) {}
-			try { ev.stopPropagation(); } catch (e2) {}
-		}
-		if (!input) return;
-		try {
-			if (typeof input.showPicker === 'function') {
-				input.showPicker();
-				return;
-			}
-		} catch (e3) {}
-		try { input.click(); } catch (e4) {}
-	}
+	// 不要给 #pp-import-pick 绑会阻断原生选文件的 click 处理：铺满 label 的 file input 自己打开系统选择器
 
 	cancelBtn.addEventListener('click', function () {
 		finish('cancel');
 	});
 
-	if (pickLabel) {
-		pickLabel.addEventListener('click', openFilePicker);
-	}
-
 	if (entryBtn) {
 		entryBtn.addEventListener('click', function () {
 			if (!window.__PP_importReady) return;
-			// 真实用户手势：直接打开同一导入层
 			window.__PP_beginImportSave();
 		});
 	}
@@ -524,14 +541,42 @@ const engine = new Engine(GODOT_CONFIG);
 			finish('cancel');
 			return;
 		}
-		const r = new FileReader();
-		r.onload = function () { finish('ok', r.result); };
-		r.onerror = function () { finish('cancel'); };
-		r.readAsText(f);
+		acceptJsonFile(f);
 	});
 
 	input.addEventListener('cancel', function () {
 		finish('cancel');
+	});
+
+	function onDragOver(e) {
+		if (!active) return;
+		e.preventDefault();
+		e.stopPropagation();
+		try { e.dataTransfer.dropEffect = 'copy'; } catch (err) {}
+		if (card) card.classList.add('pp-dragover');
+	}
+	function onDragLeave(e) {
+		if (!active) return;
+		if (card && e.target === card) card.classList.remove('pp-dragover');
+	}
+	function onDrop(e) {
+		if (!active) return;
+		e.preventDefault();
+		e.stopPropagation();
+		if (card) card.classList.remove('pp-dragover');
+		const files = e.dataTransfer && e.dataTransfer.files;
+		if (!files || !files.length) {
+			finish('cancel');
+			return;
+		}
+		acceptJsonFile(files[0]);
+	}
+	const dropTargets = [overlay, card].filter(Boolean);
+	dropTargets.forEach(function (el) {
+		el.addEventListener('dragenter', onDragOver);
+		el.addEventListener('dragover', onDragOver);
+		el.addEventListener('dragleave', onDragLeave);
+		el.addEventListener('drop', onDrop);
 	});
 })();
 </script>
