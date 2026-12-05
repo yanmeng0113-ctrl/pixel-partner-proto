@@ -36,6 +36,8 @@ jobs:
         run: python3 -B qa/run_godot_tests.py --log-dir "$RUNNER_TEMP/godot-qa-logs"
       - name: check web shell source placeholders
         run: node qa/check-shell-source.js
+      - name: check web import picker shell hooks
+        run: node qa/check-import-shell.js
       - name: reject deprecated APIs removed under megalean deprecated=no
         run: node qa/check-no-deprecated-apis.js
       - name: reject known-bad live HTML fixture
@@ -72,7 +74,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release download pages-web-build --repo "${{ github.repository }}" --pattern build.zip
-          echo "daf6760eec735c83f75e2b863dfbcd23128f8b0942730af8e233df4c8afdaec0  build.zip" | sha256sum -c -
+          echo "5869b624772ace5c72885c3e06af12feb639af8e998aae778905618b341c4fe0  build.zip" | sha256sum -c -
           mkdir -p site unpack
           unzip -q build.zip -d unpack
           cp -r unpack/web/. site/

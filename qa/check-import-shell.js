@@ -1,0 +1,21 @@
+#!/usr/bin/env node
+// Static gate: web_shell must expose a user-gesture import picker, not display:none+click-only.
+const fs = require('fs');
+const html = fs.readFileSync('game/web_shell.html', 'utf8');
+const fails = [];
+function need(cond, msg) { if (!cond) fails.push(msg); }
+need(html.includes('id="pp-import-overlay"'), 'missing #pp-import-overlay');
+need(html.includes('id="pp-import-input"'), 'missing #pp-import-input');
+need(/label\s+for=["']pp-import-input["']/.test(html), 'missing label for file input');
+need(html.includes('__PP_beginImportSave'), 'missing __PP_beginImportSave');
+need(html.includes('__PP_cancelImportSave'), 'missing __PP_cancelImportSave');
+need(html.includes("input.addEventListener('cancel'"), 'missing input cancel unlock');
+need(!/#pp-import-input\s*\{[^}]*display\s*:\s*none/.test(html), 'pp-import-input CSS must not use display:none');
+need(!/getElementById\(['"]pp_import_input['"]\)[\s\S]{0,200}display\s*=\s*['"]none['"]/.test(html), 'must not recreate hidden pp_import_input');
+need(!html.includes("i.id = 'pp_import_input'"), 'legacy dynamic pp_import_input create still present');
+if (fails.length) {
+  console.error('qa/check-import-shell.js 失败');
+  for (const f of fails) console.error(' -', f);
+  process.exit(2);
+}
+console.log('qa/check-import-shell.js 通过（文件选择器本体仍待浏览器复测）');

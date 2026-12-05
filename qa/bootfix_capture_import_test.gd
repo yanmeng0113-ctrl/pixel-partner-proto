@@ -59,6 +59,60 @@ func _run() -> void:
 	else:
 		print("PASS import_rejects_bad_inventory")
 
+	# 成功导入：与浏览器导出的纯黑猫档同结构；失败路径已确认不改原档
+	st.reset_game(false)
+	st.data["inventory"]["meat"] = 9
+	st.data["inventory"]["evo_mat"] = 1
+	st.save_game()
+	var meat_guard: int = int(st.data["inventory"]["meat"])
+	var good_pet := {
+		"id": "pet_1", "species": "cat", "coat": "black", "name": "猫·纯黑",
+		"level": 1, "xp": 0, "float": 0.992086309591929, "variant": false, "stage": 1,
+		"bond": 0, "skills": [], "photo": "res://samples/sample_cat_black_01.jpg",
+		"photo_kind": "sample", "photo_hash": "sample|sample_cat_black_01.jpg",
+		"ai_species": "cat", "ai_coat": "black", "manual_corrected": false, "voucher": false,
+		"guide_evo": true, "battles": 0, "tendency": {"wild": 0, "spirit": 0, "bond": 0},
+		"met_date": st.today_str(), "unverified": false, "odd_skill_locked": false,
+	}
+	var good_save: Dictionary = st.default_data()
+	good_save["pets"] = [good_pet]
+	good_save["active_pet"] = "pet_1"
+	good_save["next_pet_seq"] = 2
+	good_save["captures"] = 1
+	good_save["guide_done"] = true
+	good_save["inventory"] = {"meat": 3, "grass": 3, "mix": 3, "book": 1, "evo_mat": 20}
+	good_save["dex"] = {"cat:black": true}
+	var good_bundle := {
+		"format": st.EXPORT_FORMAT,
+		"version": st.SAVE_VERSION,
+		"save": good_save,
+		"uploads": {},
+	}
+	ok = st.import_bundle(good_bundle)
+	if not ok:
+		_fail("import good black-cat bundle err=%s" % st.save_error)
+	elif st.pets().size() != 1:
+		_fail("import good pets size")
+	elif String(st.active_pet().get("name", "")) != "猫·纯黑":
+		_fail("import good name")
+	elif String(st.active_pet().get("photo_hash", "")) != "sample|sample_cat_black_01.jpg":
+		_fail("import good photo_hash")
+	elif int(st.inv("evo_mat")) != 20:
+		_fail("import good evo_mat")
+	elif int(st.inv("meat")) == meat_guard:
+		_fail("import good should replace meat guard")
+	else:
+		print("PASS import_good_black_cat_bundle")
+
+	# 再验：坏包仍不能覆盖刚导入的进度
+	var evo_after: int = int(st.inv("evo_mat"))
+	var pets_after: int = st.pets().size()
+	ok = st.import_bundle({"format": "nope", "version": 1, "save": {}, "uploads": {}})
+	if ok or int(st.inv("evo_mat")) != evo_after or st.pets().size() != pets_after:
+		_fail("bad format import mutated state")
+	else:
+		print("PASS import_bad_format_keeps_progress")
+
 	var f := FileAccess.open("res://samples/sample_cat_tabby_01.jpg", FileAccess.READ)
 	if f == null:
 		_fail("sample missing")

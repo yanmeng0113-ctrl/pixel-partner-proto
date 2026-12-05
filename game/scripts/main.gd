@@ -1,7 +1,7 @@
 extends Control
 
 ## 《像素拍档》主界面与全部流程（单场景，代码构建 UI）
-## deploy-stamp: 2026-12-05-cf-b64fix
+## deploy-stamp: 2026-12-05-import-picker
 ## 核心循环：遇见→拍照收服→匹配已有形象→喂养培养升级→学技能→打怪探索→二段进化＋生境委托
 
 const PET_DIR := "res://assets/pets/"
@@ -51,6 +51,8 @@ var settings_layer: Control = null
 var bt_swap_layer: Control = null
 var _export_cb: JavaScriptObject = null
 var _import_cb: JavaScriptObject = null
+var _import_cancel_cb: JavaScriptObject = null
+var _import_ui_busy: bool = false
 
 const RECOG_URL_DEFAULT := "https://pixel-partner-recognize.yanmeng0113.workers.dev/recognize"
 
@@ -2734,6 +2736,10 @@ func _show_settings() -> void:
 		move_child(toast_panel, get_child_count() - 1)
 
 func _hide_settings() -> void:
+	if _import_ui_busy and OS.has_feature("web"):
+		# 导入层盖在画布上时，先取消导入并解锁，避免设置窗卡死
+		JavaScriptBridge.eval("window.__PP_cancelImportSave && window.__PP_cancelImportSave();")
+		return
 	if settings_layer:
 		settings_layer.visible = false
 
@@ -2802,32 +2808,56 @@ func _export_save_bundle() -> void:
 
 func _import_save_bundle() -> void:
 	if OS.has_feature("web"):
+		if _import_ui_busy:
+			return
+		# 不在 GDScript→eval 里对 display:none 的 input 做程序点击（Chrome 会丢掉用户手势）。
+		# 改为打开 web_shell 预置的导入层，由用户点「选择文件」label 在真实手势内打开选择器。
+		_import_ui_busy = true
 		_import_cb = JavaScriptBridge.create_callback(_on_import_web_file)
+		_import_cancel_cb = JavaScriptBridge.create_callback(_on_import_web_cancel)
 		var win = JavaScriptBridge.get_interface("window")
 		win.__pp_import_cb = _import_cb
-		JavaScriptBridge.eval("""
-		(function(){
-			var old = document.getElementById('pp_import_input');
-			if (old) old.remove();
-			var i = document.createElement('input');
-			i.type = 'file'; i.id = 'pp_import_input'; i.accept = 'application/json,.json';
-			i.style.display = 'none';
-			i.onchange = function(){
-				var f = i.files[0]; if(!f) return;
-				var r = new FileReader();
-				r.onload = function(){ window.__pp_import_cb(r.result); };
-				r.readAsText(f);
-			};
-			document.body.appendChild(i);
-			i.click();
-		})();
-		""")
-		toast("请选择之前导出的存档包。", 3.0)
+		win.__pp_import_cancel_cb = _import_cancel_cb
+		var opened = JavaScriptBridge.eval(
+			"(function(){ if (typeof window.__PP_beginImportSave !== 'function') return false; window.__PP_beginImportSave(); return true; })()",
+			true
+		)
+		if not bool(opened):
+			_import_ui_busy = false
+			_import_cb = null
+			_import_cancel_cb = null
+			toast("导入组件未就绪，请硬刷新后再试。", 4.0)
+			return
+		toast("请在弹出层选择存档包；取消后可继续关闭设置。", 3.5)
 	else:
 		toast("请在 Web 试玩页使用导入；桌面调试可把包放到 user:// 后手动处理。", 4.0)
 
+func _clear_import_web_hooks() -> void:
+	_import_ui_busy = false
+	_import_cb = null
+	_import_cancel_cb = null
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("""
+		(function(){
+			try { delete window.__pp_import_cb; } catch(e) { window.__pp_import_cb = null; }
+			try { delete window.__pp_import_cancel_cb; } catch(e) { window.__pp_import_cancel_cb = null; }
+		})();
+		""")
+
+func _on_import_web_cancel(_args: Array = []) -> void:
+	_clear_import_web_hooks()
+	# 取消后设置窗必须仍可关：保持可见并置顶，避免卡在“等待选择器”
+	if settings_layer:
+		settings_layer.visible = true
+		move_child(settings_layer, get_child_count() - 1)
+		if toast_panel:
+			move_child(toast_panel, get_child_count() - 1)
+	toast("已取消导入。", 2.0)
+
 func _on_import_web_file(args: Array) -> void:
+	_clear_import_web_hooks()
 	if args.is_empty():
+		toast("未读到存档文件。", 3.0)
 		return
 	var text := String(args[0])
 	var parsed = JSON.parse_string(text)
@@ -2836,8 +2866,13 @@ func _on_import_web_file(args: Array) -> void:
 		return
 	if not State.import_bundle(parsed):
 		toast(State.save_error if State.save_error != "" else "导入失败。", 4.0)
+		# 失败不改原进度；设置窗保持可关
+		if settings_layer:
+			settings_layer.visible = true
+			move_child(settings_layer, get_child_count() - 1)
 		return
-	_hide_settings()
+	if settings_layer:
+		settings_layer.visible = false
 	_refresh_top()
 	_refresh_home()
 	if State.load_warning != "":
@@ -2850,3 +2885,18 @@ func _notify_save_result(ok: bool) -> void:
 	if ok:
 		return
 	toast(State.save_error if State.save_error != "" else "保存失败，旧档仍保留。可在设置里重试或导出。", 4.5)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not event.is_action_pressed("ui_cancel"):
+		return
+	if _import_ui_busy and OS.has_feature("web"):
+		JavaScriptBridge.eval("window.__PP_cancelImportSave && window.__PP_cancelImportSave();")
+		get_viewport().set_input_as_handled()
+		return
+	if settings_layer and settings_layer.visible:
+		_hide_settings()
+		get_viewport().set_input_as_handled()
+		return
+	if credits_layer and credits_layer.visible:
+		_hide_credits()
+		get_viewport().set_input_as_handled()

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<!-- deploy-stamp:2026-12-05-cf-b64fix -->
+<!-- deploy-stamp:2026-12-05-import-picker -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
 <title>$GODOT_PROJECT_NAME</title>
@@ -99,6 +99,63 @@ body {
 /* portrait layout is implemented in-game; no input-blocking rotate overlay */
 .pp-warn { color: #ffb4a0; }
 .pp-err { color: #ff8a80; font-weight: 600; }
+
+#pp-import-overlay {
+	display: none;
+	position: fixed;
+	inset: 0;
+	z-index: 10050;
+	align-items: center;
+	justify-content: center;
+	background: rgba(8, 12, 22, 0.72);
+	padding: 20px;
+	box-sizing: border-box;
+}
+#pp-import-overlay.open { display: flex; }
+#pp-import-card {
+	width: min(420px, 94vw);
+	background: #182236;
+	border: 1px solid #3a4b6a;
+	border-radius: 14px;
+	padding: 18px 18px 16px;
+	box-shadow: 0 12px 40px rgba(0,0,0,.45);
+	text-align: center;
+}
+#pp-import-card h2 { margin: 0 0 8px; font-size: 18px; color: #ffd27a; }
+#pp-import-card p { margin: 0 0 14px; font-size: 14px; line-height: 1.45; opacity: .92; }
+#pp-import-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+#pp-import-input {
+	/* Visually clipped; keep in tree so label click retains user gesture. */
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
+	opacity: 0;
+}
+.pp-import-btn, #pp-import-cancel {
+	appearance: none;
+	border: 0;
+	border-radius: 10px;
+	padding: 10px 16px;
+	font: inherit;
+	font-size: 15px;
+	cursor: pointer;
+}
+.pp-import-btn {
+	display: inline-block;
+	background: linear-gradient(90deg, #6aa8ff, #9b7bff);
+	color: #0f1420;
+	font-weight: 600;
+}
+#pp-import-cancel {
+	background: #2a354d;
+	color: #e8ecf5;
+}
 </style>
 $GODOT_HEAD_INCLUDE
 </head>
@@ -122,6 +179,19 @@ $GODOT_HEAD_INCLUDE
 	<p id="pp-gl" class="pp-warn" hidden>当前环境缺少 WebGL2，无法运行本游戏（这是浏览器/环境限制，不是资源下载失败）。请换用较新的 Chrome / Safari / Edge，或在支持 WebGL2 的设备上打开。</p>
 	<p id="pp-fail" class="pp-err" hidden></p>
 </div>
+
+<div id="pp-import-overlay" aria-hidden="true">
+	<div id="pp-import-card" role="dialog" aria-modal="true" aria-labelledby="pp-import-title">
+		<h2 id="pp-import-title">导入存档包</h2>
+		<p>请选择之前导出的 <code>pixel-partner-save.json</code>。取消或关闭选择器后可继续操作设置。</p>
+		<input type="file" id="pp-import-input" accept="application/json,.json,text/json">
+		<div id="pp-import-actions">
+			<label for="pp-import-input" id="pp-import-pick" class="pp-import-btn">选择文件</label>
+			<button type="button" id="pp-import-cancel">取消</button>
+		</div>
+	</div>
+</div>
+
 <script src="$GODOT_URL"></script>
 <script>
 const GODOT_CONFIG = $GODOT_CONFIG;
@@ -273,6 +343,86 @@ const engine = new Engine(GODOT_CONFIG);
 		}, displayFailureNotice);
 	}
 }());
+
+(function () {
+	const overlay = document.getElementById('pp-import-overlay');
+	const input = document.getElementById('pp-import-input');
+	const cancelBtn = document.getElementById('pp-import-cancel');
+	if (!overlay || !input || !cancelBtn) return;
+
+	let active = false;
+	let settled = false;
+
+	function clearCbs() {
+		try { delete window.__pp_import_cb; } catch (e) { window.__pp_import_cb = null; }
+		try { delete window.__pp_import_cancel_cb; } catch (e) { window.__pp_import_cancel_cb = null; }
+	}
+
+	function finish(kind, payload) {
+		if (settled) return;
+		settled = true;
+		active = false;
+		overlay.classList.remove('open');
+		overlay.setAttribute('aria-hidden', 'true');
+		try { input.value = ''; } catch (e) {}
+		const okCb = window.__pp_import_cb;
+		const cancelCb = window.__pp_import_cancel_cb;
+		clearCbs();
+		if (kind === 'ok') {
+			if (okCb) {
+				try { okCb(payload); } catch (e) { console.error(e); }
+			}
+		} else if (cancelCb) {
+			try { cancelCb(); } catch (e) { console.error(e); }
+		}
+	}
+
+	window.__PP_beginImportSave = function () {
+		settled = false;
+		active = true;
+		try { input.value = ''; } catch (e) {}
+		overlay.classList.add('open');
+		overlay.setAttribute('aria-hidden', 'false');
+		try { cancelBtn.focus(); } catch (e) {}
+	};
+
+	window.__PP_cancelImportSave = function () {
+		if (active) finish('cancel');
+	};
+
+	window.__PP_importSaveActive = function () {
+		return !!active;
+	};
+
+	cancelBtn.addEventListener('click', function () {
+		finish('cancel');
+	});
+
+	document.addEventListener('keydown', function (e) {
+		if (!active) return;
+		if (e.key === 'Escape' || e.key === 'Esc') {
+			e.preventDefault();
+			finish('cancel');
+		}
+	});
+
+	input.addEventListener('change', function () {
+		const f = input.files && input.files[0];
+		if (!f) {
+			finish('cancel');
+			return;
+		}
+		const r = new FileReader();
+		r.onload = function () { finish('ok', r.result); };
+		r.onerror = function () { finish('cancel'); };
+		r.readAsText(f);
+	});
+
+	// Chromium: user dismissed the picker without choosing a file
+	input.addEventListener('cancel', function () {
+		finish('cancel');
+	});
+})();
 </script>
 </body>
 </html>
