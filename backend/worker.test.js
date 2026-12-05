@@ -19,6 +19,8 @@ import {
   ipv6Prefix64,
   getLimiter,
   clientIp,
+  imageStructurallyDecodable,
+  readBodyLimited
 } from "./logic.js";
 import worker, { RecogLimiterDO } from "./logic.js";
 
@@ -553,6 +555,75 @@ test("POST /recognize rejects oversized Content-Length before parsing", async ()
     },
     // Body may be ignored once Content-Length check fails; keep tiny
     body: "{}",
+  }), env);
+  assert.equal(res.status, 400);
+  assert.deepEqual(await res.json(), { ok: false, reason: "bad_json" });
+  assert.equal(called, false);
+});
+
+test("imageStructurallyDecodable rejects truncated JPEG without EOI", () => {
+  const full = makeJpeg(320, 240, 20000);
+  assert.equal(imageStructurallyDecodable(full), true);
+  const truncated = full.slice(0, full.length - 2); // drop EOI
+  assert.equal(imageStructurallyDecodable(truncated), false);
+});
+
+test("POST /recognize with truncated JPEG does not call model or spend budget", async () => {
+  let called = false;
+  const lim = createMemoryLimiter();
+  const env = {
+    __limiter: lim,
+    AI: { run: async () => { called = true; return { response: "{}" }; } },
+  };
+  const full = makeJpeg(320, 240, 20000);
+  const truncated = full.slice(0, full.length - 2);
+  const b64 = Buffer.from(truncated).toString("base64");
+  const before = await lim.consumeGlobalAi(Date.UTC(2026, 11, 5, 0, 0, 0));
+  // reset by using fresh limiter instead
+  const lim2 = createMemoryLimiter();
+  env.__limiter = lim2;
+  const res = await worker.fetch(new Request("https://pixel-partner-recognize.example/recognize", {
+    method: "POST",
+    headers: {
+      Origin: "https://yanmeng0113-ctrl.github.io",
+      "Content-Type": "application/json",
+      "CF-Connecting-IP": "198.51.100.90",
+    },
+    body: JSON.stringify({ image: b64 }),
+  }), env);
+  assert.equal(res.status, 400);
+  assert.deepEqual(await res.json(), { ok: false, reason: "bad_image" });
+  assert.equal(called, false);
+  // budget unused: first consume should still succeed for full GLOBAL
+  for (let i = 0; i < GLOBAL_AI_PER_DAY; i++) {
+    assert.equal((await lim2.consumeGlobalAi(Date.UTC(2026, 11, 5, 1, 0, 0))).ok, true, `budget ${i}`);
+  }
+});
+
+test("POST /recognize without Content-Length still enforces body size via stream", async () => {
+  let called = false;
+  const env = {
+    __limiter: createMemoryLimiter(),
+    AI: { run: async () => { called = true; return { response: "{}" }; } },
+  };
+  // Build an oversized body without Content-Length by using a stream
+  const big = "x".repeat(MAX_BODY_BYTES + 1000);
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(big));
+      controller.close();
+    },
+  });
+  const res = await worker.fetch(new Request("https://pixel-partner-recognize.example/recognize", {
+    method: "POST",
+    headers: {
+      Origin: "https://yanmeng0113-ctrl.github.io",
+      "Content-Type": "application/json",
+      "CF-Connecting-IP": "198.51.100.91",
+      // intentionally omit Content-Length
+    },
+    body: stream,
+    duplex: "half",
   }), env);
   assert.equal(res.status, 400);
   assert.deepEqual(await res.json(), { ok: false, reason: "bad_json" });

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"/>
+$GODOT_HEAD
+<style>
+html,body{margin:0;padding:0;background:#0f1420;color:#e8ecf5;font-family:system-ui,-apple-system,"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;height:100%;overflow:hidden}
+#pp-boot{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:20;background:#0f1420;padding:24px;text-align:center}
+#pp-boot h1{font-size:22px;margin:0;color:#ffd27a}
+#pp-boot p{margin:0;font-size:15px;line-height:1.5;max-width:28em;opacity:.9}
+#pp-bar{width:min(420px,86vw);height:14px;background:#243049;border-radius:8px;overflow:hidden}
+#pp-bar>i{display:block;height:100%;width:0;background:linear-gradient(90deg,#6aa8ff,#9b7bff);transition:width .2s}
+#pp-status{font-size:14px;opacity:.85}
+#pp-rotate{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px;background:rgba(8,10,18,.94);z-index:50;text-align:center;padding:24px}
+#pp-rotate.show{display:flex}
+#canvas,canvas{touch-action:none}
+.pp-warn{color:#ffb4a0}
+</style>
+</head>
+<body>
+<div id="pp-boot">
+  <h1>《像素拍档》加载中</h1>
+  <p>建议在 Wi‑Fi 下打开。首次约需下载数十 MB 游戏包，请耐心等待。</p>
+  <div id="pp-bar"><i id="pp-bar-fill"></i></div>
+  <div id="pp-status">准备中…</div>
+  <p id="pp-gl" class="pp-warn" hidden>当前浏览器不支持 WebGL2，无法运行本游戏。请换用较新的 Chrome / Safari / Edge。</p>
+</div>
+<div id="pp-rotate" aria-live="polite">
+  <div style="font-size:42px">📱↩️</div>
+  <h2 style="margin:0;color:#ffd27a">请横屏游玩</h2>
+  <p style="max-width:20em;opacity:.9">竖屏布局尚未实装。请将手机横过来，以获得完整界面。</p>
+</div>
+$GODOT_BODY
+<script>
+(function(){
+  function gl2ok(){
+    try{ var c=document.createElement('canvas'); return !!(c.getContext('webgl2')||c.getContext('experimental-webgl2')); }
+    catch(e){ return false; }
+  }
+  if(!gl2ok()){
+    var g=document.getElementById('pp-gl'); if(g) g.hidden=false;
+    var s=document.getElementById('pp-status'); if(s) s.textContent='缺少 WebGL2';
+  }
+  function fmt(n){ if(!n||n<=0) return ''; var mb=n/(1024*1024); return (mb>=10?mb.toFixed(0):mb.toFixed(1))+' MB'; }
+  var fill=document.getElementById('pp-bar-fill');
+  var status=document.getElementById('pp-status');
+  var boot=document.getElementById('pp-boot');
+  var last=0;
+  function hideBoot(){ if(boot){ boot.style.opacity='0'; setTimeout(function(){ if(boot) boot.remove(); }, 400);} }
+  var obs=setInterval(function(){
+    var canvas=document.querySelector('canvas');
+    if(canvas && canvas.width>0){ hideBoot(); clearInterval(obs); }
+  }, 500);
+  // 预计体积提示（与当前包大致相符，加载时用实际 transferSize 覆盖）
+  var EXPECT = 45*1024*1024;
+  setInterval(function(){
+    try{
+      var entries=performance.getEntriesByType('resource');
+      var loaded=0;
+      for(var i=0;i<entries.length;i++){
+        var e=entries[i];
+        if(!/\.(pck|wasm|js)(\?|$)/.test(e.name)) continue;
+        loaded += (e.transferSize||e.encodedBodySize||0);
+      }
+      var denom=Math.max(EXPECT, loaded);
+      var pct=Math.min(99, Math.round(loaded/denom*100));
+      if(fill) fill.style.width=pct+'%';
+      if(status){
+        if(loaded>0) status.textContent='已下载约 '+fmt(loaded)+' / 预计 '+fmt(EXPECT)+'（'+pct+'%）';
+        else status.textContent='正在拉取游戏资源（预计约 '+fmt(EXPECT)+'）…';
+      }
+      last=pct;
+    }catch(err){}
+  }, 400);
+  function checkOrient(){
+    var el=document.getElementById('pp-rotate');
+    if(!el) return;
+    var portrait = window.matchMedia && window.matchMedia('(orientation: portrait)').matches;
+    var narrow = Math.min(window.innerWidth, window.innerHeight) < 700 && window.innerHeight > window.innerWidth;
+    if(portrait || narrow) el.classList.add('show'); else el.classList.remove('show');
+  }
+  checkOrient();
+  window.addEventListener('orientationchange', checkOrient);
+  window.addEventListener('resize', checkOrient);
+})();
+</script>
+</body>
+</html>

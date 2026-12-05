@@ -1,9 +1,5 @@
-# Local export/import artifacts (not part of the source PR)
+# Local Godot cache / full CJK source font (subset + OFL are tracked)
 /game/.godot/
 /game/NotoSansCJK-Regular.ttc
-/game/assets/
-/game/samples/*.jpg
-/game/samples/*.png
-/game/samples/*.webp
+/game/NotoSansCJK-Regular.ttc.import
 /build/
-/game/**/*.import

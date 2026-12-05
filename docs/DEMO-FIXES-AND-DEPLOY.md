@@ -7,7 +7,8 @@
 - 试玩页：https://yanmeng0113-ctrl.github.io/pixel-partner-proto/
 - 识别 Worker：https://pixel-partner-recognize.yanmeng0113.workers.dev
 - Pages 流水线从本仓库 GitHub Release 标签 `pages-web-build` 拉取 `build.zip`，按 `.github/workflows/deploy-pages.yml` 里的 sha256 校验后发布。**不是**从 Google Drive 拉包。
-- 当前线上 Web 构建按本仓库流程于 2026-12-04（Asia/Shanghai）用 Godot 4.4.1 重新导出，对应 PR #7 合并提交 `0a765c4`（狸花虎斑特征文案与战斗日志自动滚动）。识别 Worker 未随本轮重新部署。
+- 当前线上 Web 构建对应 Round1 合并后的提交 `b9f2fc37432e37fea45d90e91e53910f84f82019`（状态可信；PR #9 / 发布 sha256 更新）。识别 Worker 已随 Round1 安全修复重新部署；Round2（缩包/手机/伙伴身份）发布后会再次更新本段与 sha256。
+- 试玩目标：`index.pck` ≤ 15 MiB；wasm 若仍超 Cloudflare Pages 单文件约 25 MiB 上限须在发布说明中写明。手机竖屏仅遮罩提示横屏（完整竖屏布局见 `docs/MOBILE-PORTRAIT-PLAN.md`，本轮不实施）。
 - 之后若改了 `game/`，**需重新用 Godot 4.4.1 导出 Web、更新 Release 与 sha256、再部署 Pages 后，现网试玩才会生效**。
 - 之后若改了 `backend/`，**需另行部署识别 Worker 后才会在现网生效**。本轮不部署 Worker。
 

@@ -25,7 +25,7 @@ window/handheld/orientation="landscape"
 
 [gui]
 
-theme/default_font="res://NotoSansCJK-Regular.ttc"
+theme/default_font="res://NotoSansSC-Subset.otf"
 theme/default_font_size=20
 
 [rendering]

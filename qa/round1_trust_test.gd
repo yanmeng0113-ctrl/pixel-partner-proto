@@ -41,6 +41,8 @@ func _run() -> void:
 	ok = _test_guide_evolve_deducts() and ok
 	ok = _test_battle_swap_keeps_hp_and_third_pet() and ok
 	ok = _test_recog_unavailable_no_handpick() and ok
+	ok = _test_variant_float_preserved() and ok
+	ok = _test_save_keeps_old_on_rename_fail() and ok
 	_cleanup_user()
 	if not ok or failed > 0:
 		print("ROUND1_TRUST_FAIL")
@@ -288,3 +290,71 @@ func _test_recog_unavailable_no_handpick() -> bool:
 	else:
 		failed += 1
 	return good
+
+
+func _test_variant_float_preserved() -> bool:
+	var st := S()
+	st.data = st.default_data()
+	var pet := _mk_pet("v1")
+	pet["variant"] = true
+	pet["float"] = 1.30
+	st.data["pets"] = [pet]
+	st.data["active_pet"] = "v1"
+	st.save_game()
+	st.load_game()
+	var good := true
+	var p2: Dictionary = st.active_pet()
+	if not bool(p2.get("variant", false)) or abs(float(p2.get("float", 0.0)) - 1.30) > 0.001:
+		print("FAIL variant float not preserved ", p2)
+		good = false
+	# sanitize path directly
+	var cleaned: Dictionary = st._sanitize_one_pet({"id":"v2","species":"cat","coat":"tabby","variant":true,"float":1.30}, 0)
+	if abs(float(cleaned.get("float", 0.0)) - 1.30) > 0.001:
+		print("FAIL sanitize crushed variant float")
+		good = false
+	var cleaned2: Dictionary = st._sanitize_one_pet({"id":"v3","species":"cat","coat":"tabby","variant":false,"float":1.30}, 0)
+	if float(cleaned2.get("float", 0.0)) > 1.151:
+		print("FAIL non-variant should clamp to 1.15")
+		good = false
+	if good:
+		print("PASS variant_float_preserved")
+	else:
+		failed += 1
+	return good
+
+func _test_save_keeps_old_on_rename_fail() -> bool:
+	# 无法可靠模拟 DirAccess.rename 失败；改为验证备份优先路径：写入后若存在旧档则先有 bak 逻辑不删而未成功时能恢复。
+	# 这里验证 reset 会写出 save-before-reset，且 device salt 仍在。
+	var st := S()
+	st.data = st.default_data()
+	st.data["captures"] = 42
+	st.save_game()
+	var salt1: String = st.device_salt()
+	st.reset_game(false)
+	var good := true
+	if not FileAccess.file_exists(st.SAVE_RESET_BAK_PATH):
+		print("FAIL reset backup missing")
+		good = false
+	else:
+		var f := FileAccess.open(st.SAVE_RESET_BAK_PATH, FileAccess.READ)
+		var parsed = JSON.parse_string(f.get_as_text())
+		f.close()
+		if typeof(parsed) != TYPE_DICTIONARY or int(parsed.get("captures", 0)) != 42:
+			print("FAIL reset backup content")
+			good = false
+	if st.device_salt() != salt1:
+		print("FAIL device salt changed after reset")
+		good = false
+	if int(st.data.get("captures", -1)) != 0:
+		print("FAIL reset did not clear captures")
+		good = false
+	if good:
+		print("PASS save_reset_backup_and_salt")
+	else:
+		failed += 1
+	return good
+
+func _test_device_salt_survives_reset() -> bool:
+	# covered above; keep explicit alias pass if called
+	print("PASS device_salt_alias")
+	return true

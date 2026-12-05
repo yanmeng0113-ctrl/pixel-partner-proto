@@ -13,6 +13,13 @@ var current_screen: String = ""
 var top_info: Label
 var toast_label: Label
 var toast_panel: PanelContainer
+var toast_tween: Tween
+var _last_save_error: String = ""
+var guide_tip: Label
+var cap_ai_species: String = ""
+var cap_ai_coat: String = ""
+var cap_manual_corrected: bool = false
+var cap_photo_hash: String = ""
 var rng := RandomNumberGenerator.new()
 
 const UPLOAD_NOTICE := "上传前请注意：照片会发到公开演示识别接口（Cloudflare Workers），再由 Workers AI（Llama 3.2 视觉）识别物种与花色。本 Worker 自身不落盘保存照片，但会把图像交给 Workers AI；模型服务商如何保留与处理以 Cloudflare 官方条款为准。Origin 白名单只拦浏览器跨站，不是访问凭证，请勿上传敏感照片。确认后按花色匹配已有像素形象，原图只留在你当前浏览器的本地游戏档案里。请不要上传含可辨人脸或他人肖像的照片。"
@@ -46,11 +53,11 @@ var battle: Dictionary = {}
 func _ready() -> void:
 	rng.randomize()
 	# 显式挂载中文字体主题（不依赖项目设置默认字体是否生效）
-	var font_res: Font = load("res://NotoSansCJK-Regular.ttc")
+	var font_res: Font = load("res://NotoSansSC-Subset.otf")
 	if font_res != null:
 		var th := Theme.new()
 		th.default_font = font_res
-		th.default_font_size = 19
+		th.default_font_size = 20
 		theme = th
 	_build_chrome()
 	_build_home()
@@ -138,18 +145,16 @@ func _build_chrome() -> void:
 
 func toast(msg: String, dur: float = 3.2) -> void:
 	toast_label.text = msg
-	# 按面板实际宽度锁定最小宽度；左右已锚定，不再设 size，避免锚点冲突
-	# 也不对未给定宽度的 AUTOWRAP 标签调用 reset_size()
 	var w := maxf(size.x - 32.0, 200.0)
 	toast_panel.custom_minimum_size = Vector2(w, 44)
-	# 边距 16+16、描边与内容边距后，标签可用宽度略收
 	toast_label.custom_minimum_size = Vector2(maxf(w - 40.0, 160.0), 0)
-	var tw := create_tween()
+	if toast_tween and is_instance_valid(toast_tween):
+		toast_tween.kill()
+	toast_tween = create_tween()
 	toast_panel.modulate.a = 1.0
-	tw.tween_interval(dur)
-	tw.tween_property(toast_panel, "modulate:a", 0.0, 0.6)
+	toast_tween.tween_interval(dur)
+	toast_tween.tween_property(toast_panel, "modulate:a", 0.0, 0.6)
 
-var _last_save_error: String = ""
 
 func _on_state_changed_save_check() -> void:
 	if State.save_error != "" and State.save_error != _last_save_error:
@@ -195,9 +200,12 @@ func make_screen() -> Control:
 func btn(text: String, min_w: int = 0) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.add_theme_font_size_override("font_size", 19)
+	b.add_theme_font_size_override("font_size", 20)
+	b.custom_minimum_size.y = 48
 	if min_w > 0:
-		b.custom_minimum_size.x = min_w
+		b.custom_minimum_size.x = maxi(min_w, 120)
+	else:
+		b.custom_minimum_size.x = 96
 	return b
 
 func lbl(text: String, size: int = 18, color: Color = Color(0.92, 0.94, 0.98)) -> Label:
@@ -208,26 +216,64 @@ func lbl(text: String, size: int = 18, color: Color = Color(0.92, 0.94, 0.98)) -
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return l
 
+func _placeholder_tex(path_hint: String, col: Color = Color(0.35, 0.4, 0.55)) -> Texture2D:
+	push_warning("纹理加载失败: %s" % path_hint)
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	img.fill(col)
+	# 画一条对角提示线
+	for i in 64:
+		img.set_pixel(i, i, Color(0.9, 0.85, 0.4, 1))
+	return ImageTexture.create_from_image(img)
+
+func _load_user_image(path: String) -> Texture2D:
+	if not FileAccess.file_exists(path):
+		return _placeholder_tex(path)
+	var img := Image.new()
+	var err := img.load(path)
+	if err != OK:
+		var f := FileAccess.open(path, FileAccess.READ)
+		if f == null:
+			return _placeholder_tex(path)
+		var buf := f.get_buffer(f.get_length())
+		f.close()
+		if img.load_jpg_from_buffer(buf) != OK and img.load_png_from_buffer(buf) != OK and img.load_webp_from_buffer(buf) != OK:
+			return _placeholder_tex(path)
+	return ImageTexture.create_from_image(img)
+
+func load_tex(path: String) -> Texture2D:
+	if path == "" or not ResourceLoader.exists(path):
+		return _placeholder_tex(path)
+	var tex = load(path)
+	if tex == null or not (tex is Texture2D):
+		return _placeholder_tex(path)
+	return tex
+
 func bg_image(parent: Control, code: String) -> TextureRect:
 	var tr := TextureRect.new()
-	tr.texture = load(BG_DIR + code + ".png")
+	# 背景已压成 jpg
+	tr.texture = load_tex(BG_DIR + code + ".webp")
 	tr.set_anchors_preset(Control.PRESET_FULL_RECT)
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	tr.modulate = Color(0.55, 0.55, 0.6, 1)
 	parent.add_child(tr)
+	parent.set_anchors_preset(Control.PRESET_FULL_RECT)
 	return tr
+
+func pet_has_stage2_art(pet: Dictionary) -> bool:
+	return GameData.stage2_pack(String(pet.get("species","")), String(pet.get("coat",""))) != ""
 
 func pet_texture(pet: Dictionary) -> Texture2D:
 	var coat := GameData.coat_info(pet["species"], pet["coat"])
 	if int(pet["stage"]) >= 2:
 		var pe := GameData.stage2_pack(pet["species"], pet["coat"])
 		if pe != "":
-			return load(PE_DIR + pe + ".png")
-	return load(PET_DIR + String(coat["pack"]) + ".png")
+			return load_tex(PE_DIR + pe + ".png")
+		# 无独立二段原画：回退一段图（调用方应提示「成熟形原画制作中」）
+	return load_tex(PET_DIR + String(coat["pack"]) + ".png")
 
 func icon_tex(code: String) -> Texture2D:
-	return load(ICON_DIR + code.to_lower() + ".png")
+	return load_tex(ICON_DIR + code.to_lower() + ".png")
 
 func panel_box(parent: Control, pos: Vector2, size: Vector2) -> PanelContainer:
 	var p := PanelContainer.new()
@@ -325,9 +371,17 @@ func _build_home() -> void:
 	b5.pressed.connect(func() -> void: show_screen("commission"))
 	side.add_child(b5)
 	side.add_child(lbl("出战伙伴（点击切换）：", 16, Color(0.75, 0.8, 0.9)))
+	var pet_scroll := ScrollContainer.new()
+	pet_scroll.custom_minimum_size = Vector2(280, 56)
+	pet_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	pet_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	side.add_child(pet_scroll)
 	home_pet_row = HBoxContainer.new()
 	home_pet_row.add_theme_constant_override("separation", 6)
-	side.add_child(home_pet_row)
+	pet_scroll.add_child(home_pet_row)
+	guide_tip = lbl("", 16, Color(1.0, 0.85, 0.55))
+	guide_tip.visible = false
+	side.add_child(guide_tip)
 	var credits_b := btn("样本致谢", 160)
 	credits_b.pressed.connect(_show_credits)
 	side.add_child(credits_b)
@@ -347,7 +401,15 @@ func _refresh_home() -> void:
 	elif not bool(c.get("done", false)):
 		home_commission_tip.text = "今日生境委托：" + String(cdef["text"])
 	else:
-		home_commission_tip.text = "今日生境委托已领取。明日约定：" + String(GameData.COMMISSIONS[(int(c["idx"]) + 1) % GameData.COMMISSIONS.size()]["text"])
+		var next_idx: int = int(c.get("next_idx", State.commission_idx_for_date(State.tomorrow_str())))
+		home_commission_tip.text = "今日生境委托已领取。明日约定：" + String(GameData.COMMISSIONS[next_idx]["text"])
+	if guide_tip:
+		var gp := State.active_pet()
+		if not gp.is_empty() and bool(gp.get("guide_evo", false)) and int(gp.get("stage", 1)) < 2:
+			guide_tip.visible = true
+			guide_tip.text = "新手任务：去「养成」完成首宠引导进化（将扣除 20 进化材料）。"
+		else:
+			guide_tip.visible = false
 	# 伙伴切换行
 	for ch in home_pet_row.get_children():
 		ch.queue_free()
@@ -409,10 +471,15 @@ func _build_capture() -> void:
 func _load_sample_index() -> void:
 	sample_entries.clear()
 	var path := "res://samples/index.json"
-	if FileAccess.file_exists(path):
-		var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
-		if typeof(parsed) == TYPE_ARRAY:
-			sample_entries = parsed
+	if not FileAccess.file_exists(path):
+		push_warning("样本索引缺失: %s" % path)
+		return
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if typeof(parsed) != TYPE_ARRAY:
+		push_warning("样本索引解析失败: %s" % path)
+		toast("样本库清单读取失败，请稍后重试。", 3.5)
+		return
+	sample_entries = parsed
 
 func _refresh_capture() -> void:
 	_cap_show_source_choice()
@@ -424,7 +491,7 @@ func _cap_clear() -> void:
 func _cap_show_source_choice() -> void:
 	_cap_clear()
 	cap_stage.add_child(lbl("遇见 · 拍照收服", 26, Color(1.0, 0.85, 0.4)))
-	cap_stage.add_child(lbl("把现实里的小动物拍下来，确认物种与花色后，将按花色匹配已有像素形象；原图进入档案，作为归属凭证。", 16, Color(0.8, 0.85, 0.95)))
+	cap_stage.add_child(lbl("把现实里的小动物拍下来，确认物种与花色后，将按花色匹配已有像素形象；原图进入档案。同一张照片只能收服一次（裁剪/另存另算，本批不处理）。演示用完样本请重置存档。", 16, Color(0.8, 0.85, 0.95)))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	cap_stage.add_child(row)
@@ -507,6 +574,11 @@ func _cap_pick_sample(entry: Dictionary) -> void:
 	cap_photo_tex = load(cap_photo_ref)
 	cap_species = String(entry["species"])
 	cap_coat = String(entry["coat"])
+	cap_ai_species = cap_species
+	cap_ai_coat = cap_coat
+	cap_manual_corrected = false
+	cap_recog_features = []
+	cap_recog_confidence = -1.0
 	_cap_show_confirm()
 
 func _cap_upload() -> void:
@@ -517,7 +589,19 @@ func _cap_upload() -> void:
 
 var _upload_cb: JavaScriptObject = null
 
+func _web_clear_upload_cb() -> void:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("""
+		(function(){
+			try { delete window.__pp_upload_cb; } catch(e) { window.__pp_upload_cb = null; }
+			var old = document.getElementById('pp_file_input');
+			if (old) old.remove();
+		})();
+		""")
+	_upload_cb = null
+
 func _web_pick_file() -> void:
+	_web_clear_upload_cb()
 	_upload_cb = JavaScriptBridge.create_callback(_on_web_file)
 	var win = JavaScriptBridge.get_interface("window")
 	win.__pp_upload_cb = _upload_cb
@@ -526,13 +610,68 @@ func _web_pick_file() -> void:
 		var old = document.getElementById('pp_file_input');
 		if (old) old.remove();
 		var i = document.createElement('input');
-		i.type = 'file'; i.id = 'pp_file_input'; i.accept = 'image/*';
+		i.type = 'file'; i.id = 'pp_file_input';
+		i.accept = 'image/jpeg,image/png,image/webp,image/*';
+		i.setAttribute('capture', 'environment');
 		i.style.display = 'none';
-		i.onchange = function(){
-			var f = i.files[0]; if(!f) return;
-			var r = new FileReader();
-			r.onload = function(){ window.__pp_upload_cb(r.result.split(',')[1]); };
-			r.readAsDataURL(f);
+		i.onchange = async function(){
+			var f = i.files && i.files[0];
+			if(!f){
+				try { delete window.__pp_upload_cb; } catch(e) { window.__pp_upload_cb = null; }
+				return;
+			}
+			var name = (f.name||'').toLowerCase();
+			var type = (f.type||'').toLowerCase();
+			if (type.indexOf('heic')>=0 || type.indexOf('heif')>=0 || name.endsWith('.heic') || name.endsWith('.heif')) {
+				if (window.__pp_upload_cb) window.__pp_upload_cb('__ERR_HEIC__');
+				try { delete window.__pp_upload_cb; } catch(e) { window.__pp_upload_cb = null; }
+				return;
+			}
+			async function ppEncodeOriented(file) {
+				var maxSide = 1280;
+				try {
+					var bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+					var sc = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+					var w = Math.max(1, Math.round(bmp.width * sc));
+					var h = Math.max(1, Math.round(bmp.height * sc));
+					var canvas = document.createElement('canvas');
+					canvas.width = w; canvas.height = h;
+					var ctx = canvas.getContext('2d');
+					ctx.drawImage(bmp, 0, 0, w, h);
+					if (bmp.close) bmp.close();
+					return canvas.toDataURL('image/jpeg', 0.85).split(',')[1] || '';
+				} catch (e1) {
+					try {
+						var bmp2 = await createImageBitmap(file);
+						var sc2 = Math.min(1, maxSide / Math.max(bmp2.width, bmp2.height));
+						var w2 = Math.max(1, Math.round(bmp2.width * sc2));
+						var h2 = Math.max(1, Math.round(bmp2.height * sc2));
+						var c2 = document.createElement('canvas');
+						c2.width = w2; c2.height = h2;
+						c2.getContext('2d').drawImage(bmp2, 0, 0, w2, h2);
+						if (bmp2.close) bmp2.close();
+						return c2.toDataURL('image/jpeg', 0.85).split(',')[1] || '';
+					} catch (e2) {
+						return await new Promise(function(resolve, reject) {
+							var fr = new FileReader();
+							fr.onload = function() {
+								var s = String(fr.result || '');
+								var i = s.indexOf(',');
+								resolve(i >= 0 ? s.slice(i + 1) : '');
+							};
+							fr.onerror = function() { reject(fr.error || new Error('read')); };
+							fr.readAsDataURL(file);
+						});
+					}
+				}
+			}
+			try {
+				var b64 = await ppEncodeOriented(f);
+				if (window.__pp_upload_cb) window.__pp_upload_cb(b64);
+			} catch (err) {
+				if (window.__pp_upload_cb) window.__pp_upload_cb('__ERR_DECODE__');
+			}
+			try { delete window.__pp_upload_cb; } catch(e) { window.__pp_upload_cb = null; }
 		};
 		document.body.appendChild(i);
 		i.click();
@@ -541,9 +680,16 @@ func _web_pick_file() -> void:
 	toast("请先阅读上传说明，并选一张没有人物面孔的宠物照片。", 3.5)
 
 func _on_web_file(args: Array) -> void:
+	_web_clear_upload_cb()
 	if args.is_empty():
 		return
 	var b64 := String(args[0])
+	if b64 == "__ERR_HEIC__":
+		toast("暂不支持 HEIC/HEIF 格式，请用 JPEG 或 PNG 再试。", 4.0)
+		return
+	if b64 == "__ERR_DECODE__":
+		toast("这张图片无法解码，请换一张 JPEG/PNG。", 4.0)
+		return
 	cap_upload_bytes = Marshalls.base64_to_raw(b64)
 	var img := Image.new()
 	var err := ERR_INVALID_DATA
@@ -640,6 +786,9 @@ func _on_recog_done(seq: int, digest: String, result: int, code: int, _headers: 
 		if parsed.has("confidence") and (typeof(parsed["confidence"]) == TYPE_FLOAT or typeof(parsed["confidence"]) == TYPE_INT):
 			cap_recog_confidence = clampf(float(parsed["confidence"]), 0.0, 1.0)
 		cap_unverified = false
+		cap_ai_species = cap_species
+		cap_ai_coat = cap_coat
+		cap_manual_corrected = false
 		cap_recog_label = "识别结果（可改选，确认后按花色匹配已有形象）："
 		_cap_show_confirm()
 		return
@@ -750,11 +899,22 @@ func _cap_show_confirm() -> void:
 	cap_sp_opt.selected = GameData.SPECIES.keys().find(cap_species)
 	cap_sp_opt.item_selected.connect(func(_i: int) -> void:
 		cap_species = String(cap_sp_opt.get_selected_metadata())
+		if cap_ai_species != "" and cap_species != cap_ai_species:
+			cap_manual_corrected = true
+			cap_recog_features = []
+			cap_recog_confidence = -1.0
 		_cap_rebuild_coats()
 		_cap_update_features())
 	v.add_child(cap_sp_opt)
 	cap_coat_opt = OptionButton.new()
 	v.add_child(cap_coat_opt)
+	# 上传识别成功：锁定物种只改花色；样本库：物种花色都固定。识别不可用不开手选（走样本库）。
+	var lock_species := (cap_from_upload and not cap_unverified and cap_ai_species != "") or (not cap_from_upload)
+	var lock_coat := not cap_from_upload
+	cap_sp_opt.disabled = lock_species
+	cap_coat_opt.disabled = lock_coat
+	if lock_species:
+		v.add_child(lbl("物种已由识别/样本锁定；上传图仅可改花色。", 14, Color(0.75, 0.8, 0.9)))
 	cap_feat_label = lbl("", 16, Color(0.85, 0.9, 1.0))
 	v.add_child(cap_feat_label)
 	_cap_rebuild_coats()
@@ -805,6 +965,11 @@ func _cap_rebuild_coats() -> void:
 
 func _on_coat_selected(_i: int) -> void:
 	cap_coat = String(cap_coat_opt.get_selected_metadata())
+	if cap_ai_coat != "" and cap_coat != cap_ai_coat:
+		cap_manual_corrected = true
+		# 手改花色后不再展示旧识别特征，避免与玩家修正打架
+		cap_recog_features = []
+		cap_recog_confidence = -1.0
 	_cap_update_features()
 
 func _cap_update_features() -> void:
@@ -852,11 +1017,69 @@ func _cap_start_ritual() -> void:
 	tw2.tween_property(bar, "value", 100.0, 1.6)
 	tw2.tween_callback(_cap_show_result)
 
+func _photo_content_hash() -> String:
+	var buf := PackedByteArray()
+	if cap_upload_bytes.size() > 0:
+		buf = cap_upload_bytes
+	elif cap_photo_ref != "" and FileAccess.file_exists(cap_photo_ref):
+		var f := FileAccess.open(cap_photo_ref, FileAccess.READ)
+		if f:
+			buf = f.get_buffer(f.get_length())
+			f.close()
+	if buf.is_empty():
+		return ""
+	# 轻量摘要：长度 + 采样字节（足以识别同一文件，无需加密哈希）
+	var acc := buf.size()
+	var step := maxi(1, int(buf.size() / 64))
+	var i := 0
+	while i < buf.size():
+		acc = ((acc << 5) - acc + int(buf[i])) & 0x7fffffff
+		i += step
+	return "%d_%d" % [buf.size(), acc]
+
+func _sanitize_pet_name(raw: String, fallback: String) -> String:
+	var s := raw.strip_edges()
+	var out := ""
+	for i in s.length():
+		var c := s.unicode_at(i)
+		if c < 32 or c == 127:
+			continue
+		var ch := String.chr(c)
+		# 生僻字若不在子集字体中，用间隔号回退，避免方框
+		if c >= 0x4E00 and c <= 0x9FFF and not _font_has_char(c):
+			ch = "·"
+		out += ch
+		if out.length() >= 16:
+			break
+	if out.strip_edges() == "" or out.replace("·", "").strip_edges() == "":
+		return fallback
+	return out
+
+func _font_has_char(codepoint: int) -> bool:
+	if theme == null or theme.default_font == null:
+		return true
+	return theme.default_font.has_char(codepoint)
+
 func _cap_show_result() -> void:
 	_cap_clear()
-	# 个体浮动与变异判定（变异 8% 演示口径；正式口径走两图确认，见 GDD 第五章）
-	var variant := rng.randf() < 0.08
-	var floatval := 1.30 if variant else GameData.roll_float(rng)
+	cap_photo_hash = _photo_content_hash()
+	# 同一文件：已有伙伴则引向已有；否则用摘要稳定同一组资质/变异
+	if cap_photo_hash != "":
+		var existing: Dictionary = State.find_pet_by_photo_hash(cap_photo_hash)
+		if not existing.is_empty():
+			State.set_active(String(existing["id"]))
+			toast("这张照片已收服为伙伴「%s」。同一张照片只能收服一次。" % String(existing.get("name", "")), 4.5)
+			show_screen("petcare")
+			return
+	var seeded := RandomNumberGenerator.new()
+	if cap_photo_hash != "":
+		seeded.seed = State.seed_from_photo_hash(cap_photo_hash)
+	else:
+		seeded.randomize()
+	# 未验证旧口径宠物：不出变异
+	var allow_variant := not (cap_from_upload and cap_unverified)
+	var variant := allow_variant and seeded.randf() < 0.08
+	var floatval := 1.30 if variant else GameData.roll_float(seeded)
 	var coat := GameData.coat_info(cap_species, cap_coat)
 	var sp: Dictionary = GameData.SPECIES[cap_species]
 	var pet: Dictionary = {
@@ -865,10 +1088,15 @@ func _cap_show_result() -> void:
 		"level": 1, "xp": 0, "float": floatval, "variant": variant,
 		"stage": 1, "bond": 0, "skills": [], "photo": cap_photo_ref,
 		"photo_kind": "upload" if cap_from_upload else "sample",
+		"photo_hash": cap_photo_hash,
+		"ai_species": cap_ai_species,
+		"ai_coat": cap_ai_coat,
+		"manual_corrected": cap_manual_corrected or (cap_ai_species != "" and (cap_species != cap_ai_species or cap_coat != cap_ai_coat)),
 		"voucher": false, "guide_evo": false, "battles": 0,
 		"tendency": {"wild": 0, "spirit": 0, "bond": 0},
 		"met_date": State.today_str(),
 		"unverified": cap_from_upload and cap_unverified,
+		"odd_skill_locked": variant,  # 奇遇技展示但未开放，不占技能槽
 	}
 	var st := GameData.stats_of(pet)
 	cap_stage.add_child(lbl("已匹配已有形象！", 26, Color(1.0, 0.85, 0.4)))
@@ -882,14 +1110,14 @@ func _cap_show_result() -> void:
 	photo_tr.custom_minimum_size = Vector2(340, 235)
 	row.add_child(photo_tr)
 	var spr := TextureRect.new()
-	spr.texture = load(PET_DIR + String(coat["pack"]) + ".png")
+	spr.texture = load_tex(PET_DIR + String(coat["pack"]) + ".png")
 	spr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	spr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	spr.custom_minimum_size = Vector2(340, 235)
 	row.add_child(spr)
 	var stars_txt := ""
 	if variant:
-		stars_txt = "变异个体 · 专属标识（S 级邂逅）· 浮动顶格 1.30 · 领悟奇遇技「%s」" % String(sp["odd_skill"])
+		stars_txt = "变异个体 · 专属标识（S 级邂逅）· 浮动顶格 1.30 · 领悟奇遇技「%s」（效果后续开放·不占技能位）" % String(sp["odd_skill"])
 	else:
 		var n := GameData.stars_of(floatval, false)
 		stars_txt = "资质 %s（个体浮动 %.2f）" % ["★".repeat(n) + "☆".repeat(5 - n), floatval]
@@ -912,7 +1140,7 @@ func _cap_show_result() -> void:
 	name_row.add_child(name_edit)
 	var keep := btn("收下它", 160)
 	keep.pressed.connect(func() -> void:
-		pet["name"] = name_edit.text.strip_edges() if name_edit.text.strip_edges() != "" else name_edit.text
+		pet["name"] = _sanitize_pet_name(name_edit.text, String(sp["name"]))
 		_cap_finalize(pet))
 	name_row.add_child(keep)
 	var drop := btn("放弃", 120)
@@ -956,17 +1184,19 @@ func _cap_finalize(pet: Dictionary) -> void:
 		State.update_pet(p2)
 		State.data["guide_done"] = true
 		State.save_game()
-		toast("新手引导：首宠进化材料 ×20 已发放，去「养成」完成引导进化（将扣除 20 材料）。", 5.5)
+	var join_msgs: PackedStringArray = []
+	join_msgs.append("新伙伴加入：%s" % String(pet["name"]))
+	if is_first:
+		join_msgs.append("新手引导：进化材料 ×20 已发放，去养成完成引导进化（将扣 20）。")
 	if State.commission_matches(pet):
 		var c := State.ensure_commission()
 		c["done"] = true
 		State.data["commission"] = c
 		State.save_game()
-		toast("生境委托达成！回小屋或委托页领取奖励。", 4.5)
-	else:
-		toast("新伙伴加入：%s" % String(pet["name"]), 3.5)
+		join_msgs.append("生境委托达成！可去委托页领奖。")
 	if photo_save_failed:
-		toast("照片档案未保存，进度与宠物仍已保存", 4.5)
+		join_msgs.append("照片档案未保存，进度与宠物仍已保存")
+	toast(" ".join(join_msgs), 5.5)
 	_refresh_top()
 	show_screen("home")
 
@@ -1037,13 +1267,39 @@ func _refresh_petcare() -> void:
 	var bs := GameData.bond_stage_of(int(pet["bond"]))
 	# 精灵固定在页眉下方，不随养成内容滚动，避免被页眉裁切
 	care_hero_tex.texture = pet_texture(pet)
-	care_hero_info.text = "%s · %s（%s）· Lv%d（经验 %d/%d）\n%s ｜ 个体浮动 %.2f ｜ 形态：%s\n战力 %.0f ｜ 力 %.0f 灵 %.0f 体 %.0f 精 %.0f ｜ HP %d\n亲密度：%s %d 点 ｜ 倾向 野性%d 灵性%d 羁绊%d\n天赋技：%s——%s" % [
+	var stage_line := "二段·成熟形" if int(pet["stage"]) >= 2 else "一段·本真形"
+	if int(pet["stage"]) >= 2 and not pet_has_stage2_art(pet):
+		stage_line = "二段·成熟形（成熟形原画制作中，暂以一段形象+光晕表示）"
+	var src_tag := "上传照片" if String(pet.get("photo_kind","")) == "upload" else ("样本库" if String(pet.get("photo_kind","")) == "sample" else "其他")
+	if bool(pet.get("manual_corrected", false)):
+		src_tag += " · 已手动修正识别"
+	care_hero_info.text = "%s · %s（%s）· Lv%d（经验 %d/%d）\n%s ｜ 个体浮动 %.2f ｜ 形态：%s\n战力 %.0f ｜ 力 %.0f 灵 %.0f 体 %.0f 精 %.0f ｜ HP %d\n亲密度：%s %d 点 ｜ 相遇 %s · 来源 %s\n天赋技：%s——%s" % [
 		pet_display_name(pet), String(sp["name"]), String(coat["name"]), int(pet["level"]), int(pet["xp"]), GameData.xp_need(int(pet["level"])),
-		tier_badge(pet), float(pet["float"]), "二段·成熟形" if int(pet["stage"]) >= 2 else "一段·本真形",
+		tier_badge(pet), float(pet["float"]), stage_line,
 		float(st["power"]), float(st["str"]), float(st["agi"]), float(st["con"]), float(st["spr"]), int(st["hp"]),
 		GameData.BOND_STAGES[bs], int(pet["bond"]),
-		int(pet["tendency"]["wild"]), int(pet["tendency"]["spirit"]), int(pet["tendency"]["bond"]),
+		String(pet.get("met_date", "")), src_tag,
 		String(GameData.TALENTS[sp["talent"]]["name"]), GameData.talent_desc(String(sp["talent"]), int(pet["stage"]))]
+	var photo_path := String(pet.get("photo", ""))
+	if photo_path != "" and (photo_path.begins_with("res://") or photo_path.begins_with("user://")):
+		var prow := HBoxContainer.new()
+		prow.add_theme_constant_override("separation", 12)
+		care_body.add_child(lbl("相遇档案（原图 ↔ 像素形象）", 16, Color(0.85, 0.9, 1.0)))
+		care_body.add_child(prow)
+		var meet := TextureRect.new()
+		meet.texture = load_tex(photo_path) if photo_path.begins_with("res://") else _load_user_image(photo_path)
+		meet.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		meet.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		meet.custom_minimum_size = Vector2(160, 120)
+		prow.add_child(meet)
+		var pix := TextureRect.new()
+		pix.texture = pet_texture(pet)
+		pix.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pix.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		pix.custom_minimum_size = Vector2(160, 120)
+		if int(pet["stage"]) >= 2 and not pet_has_stage2_art(pet):
+			pix.modulate = Color(1.08, 1.05, 0.85, 1.0)
+		prow.add_child(pix)
 
 	# ---- 喂养 ----
 	care_body.add_child(lbl("喂养（食材按食性分肉/草/杂：喂对食性加成高，喂错只果腹）", 20, Color(1.0, 0.85, 0.4)))
@@ -1062,11 +1318,11 @@ func _refresh_petcare() -> void:
 	care_body.add_child(lbl("技能（每宠 4 位：天赋＋奇遇＋技能书所学）", 20, Color(1.0, 0.85, 0.4)))
 	var skill_lines: Array = ["天赋技：%s" % String(GameData.TALENTS[sp["talent"]]["name"])]
 	if bool(pet.get("variant", false)):
-		skill_lines.append("奇遇技：%s（变异专属）" % String(sp["odd_skill"]))
+		skill_lines.append("奇遇技：%s（变异专属·效果后续开放·不占技能位）" % String(sp["odd_skill"]))
 	for sid in pet["skills"]:
 		skill_lines.append("通用技：%s——%s" % [String(GameData.LEARNABLE[sid]["name"]), String(GameData.LEARNABLE[sid]["desc"])])
 	care_body.add_child(lbl("\n".join(skill_lines), 16, Color(0.85, 0.9, 1.0)))
-	var slots_used: int = 1 + (1 if bool(pet.get("variant", false)) else 0) + pet["skills"].size()
+	var slots_used: int = 1 + pet["skills"].size()  # 奇遇技不占技能位
 	care_body.add_child(lbl("技能书库存：%d ｜ 已用技能位 %d/4" % [State.inv("book"), slots_used], 15, Color(0.75, 0.8, 0.9)))
 	var srow := HBoxContainer.new()
 	srow.add_theme_constant_override("separation", 10)
@@ -1134,7 +1390,19 @@ func _feed(fkey: String) -> void:
 
 func _learn(sid: String) -> void:
 	var pet := State.active_pet()
-	if pet.is_empty() or State.inv("book") <= 0:
+	if pet.is_empty():
+		return
+	if State.inv("book") <= 0:
+		toast("技能书不足。", 2.5)
+		return
+	if pet["skills"].has(sid):
+		toast("已经学会了。", 2.5)
+		return
+	var slots_used: int = 1 + pet["skills"].size()
+	if slots_used >= 4:
+		toast("技能位已满。", 2.5)
+		return
+	if not GameData.LEARNABLE.has(sid):
 		return
 	State.inv_add("book", -1)
 	pet["skills"].append(sid)
@@ -1199,7 +1467,7 @@ func _evolve() -> void:
 	care_body.add_child(row)
 	var coat := GameData.coat_info(pet["species"], pet["coat"])
 	var before := TextureRect.new()
-	before.texture = load(PET_DIR + String(coat["pack"]) + ".png")
+	before.texture = load_tex(PET_DIR + String(coat["pack"]) + ".png")
 	before.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	before.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	before.custom_minimum_size = Vector2(300, 240)
@@ -1427,9 +1695,9 @@ func _start_battle(chid: String) -> void:
 		battle["me"]["shield"] = int(round(float(battle["me"]["max_hp"]) * 0.2))
 	if String(GameData.SPECIES[esp]["talent"]) == "paodun":
 		battle["foe"]["shield"] = int(round(float(battle["foe"]["max_hp"]) * 0.2))
-	bt_bg.texture = load(BG_DIR + String(ch["bg"]) + ".png")
+	bt_bg.texture = load_tex(BG_DIR + String(ch["bg"]) + ".webp")
 	bt_pet_tex.texture = pet_texture(pet)
-	bt_enemy_tex.texture = load(PET_DIR + String(ecoat["pack"]) + ".png")
+	bt_enemy_tex.texture = load_tex(PET_DIR + String(ecoat["pack"]) + ".png")
 	bt_auto_paused = false
 	if bt_end_btn:
 		bt_end_btn.visible = false
@@ -2042,11 +2310,15 @@ func _build_credits() -> void:
 
 func _load_sample_credits() -> Dictionary:
 	var path := "res://samples/credits.json"
-	if FileAccess.file_exists(path):
-		var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
-		if typeof(parsed) == TYPE_DICTIONARY:
-			return parsed
-	return {}
+	if not FileAccess.file_exists(path):
+		push_warning("样本致谢缺失: %s" % path)
+		return {}
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		push_warning("样本致谢解析失败: %s" % path)
+		toast("样本致谢读取失败。", 3.0)
+		return {}
+	return parsed
 
 func _credit_for_sample_file(filename: String) -> Dictionary:
 	var credits := _load_sample_credits()
@@ -2264,6 +2536,9 @@ func _confirm_reset(clear_uploads: bool) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	box.add_child(row)
+	var no := btn("取消", 160)
+	no.pressed.connect(func() -> void: layer.queue_free())
+	row.add_child(no)
 	var yes := btn("确认重置", 160)
 	yes.pressed.connect(func() -> void:
 		layer.queue_free()
@@ -2271,12 +2546,14 @@ func _confirm_reset(clear_uploads: bool) -> void:
 		_hide_settings()
 		_refresh_top()
 		_refresh_home()
-		toast("存档已重置。" + ("上传照片已删除。" if clear_uploads else "上传照片已保留。"), 3.5)
+		var bak_msg := ""
+		if FileAccess.file_exists(State.SAVE_RESET_BAK_PATH):
+			bak_msg = "原存档已备份为 user://save-before-reset.json。"
+		toast("存档已重置。" + ("上传照片已删除。" if clear_uploads else "上传照片已保留。") + bak_msg, 4.5)
 		_publish_qa_hook())
 	row.add_child(yes)
-	var no := btn("取消", 120)
-	no.pressed.connect(func() -> void: layer.queue_free())
-	row.add_child(no)
+	# 默认焦点在取消，避免误触确认
+	no.grab_focus()
 
 func _export_save_bundle() -> void:
 	var bundle := State.export_bundle()

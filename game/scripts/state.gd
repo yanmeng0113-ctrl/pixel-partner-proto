@@ -8,6 +8,8 @@ const SAVE_TMP_PATH := "user://save.json.tmp"
 const UPLOAD_DIR := "user://uploads"
 const SAVE_VERSION := 1
 const EXPORT_FORMAT := "pixel-partner-save"
+const DEVICE_SALT_PATH := "user://device_salt.txt"
+const SAVE_RESET_BAK_PATH := "user://save-before-reset.json"
 
 var data: Dictionary = {}
 var rng := RandomNumberGenerator.new()
@@ -115,6 +117,18 @@ func _merge_save(base: Dictionary, incoming: Dictionary) -> Dictionary:
 			out[k] = iv
 	return out
 
+func _as_bool(v: Variant) -> bool:
+	match typeof(v):
+		TYPE_BOOL:
+			return v
+		TYPE_INT, TYPE_FLOAT:
+			return int(v) != 0
+		TYPE_STRING:
+			var s := String(v).strip_edges().to_lower()
+			return s in ["1", "true", "yes", "y", "on"]
+		_:
+			return false
+
 func _default_pet_template(pid: String = "") -> Dictionary:
 	return {
 		"id": pid if pid != "" else "pet_recovered",
@@ -130,6 +144,12 @@ func _default_pet_template(pid: String = "") -> Dictionary:
 		"skills": [],
 		"photo": "",
 		"photo_kind": "sample",
+		"photo_hash": "",
+		"ai_species": "",
+		"ai_coat": "",
+		"manual_corrected": false,
+		"unverified": false,
+		"odd_skill_locked": false,
 		"voucher": false,
 		"guide_evo": false,
 		"battles": 0,
@@ -172,8 +192,10 @@ func _sanitize_one_pet(raw: Variant, idx: int) -> Dictionary:
 	out["name"] = nm if nm != "" else GameData.SPECIES[sp]["name"]
 	out["level"] = clampi(int(p.get("level", 1)), 1, 30)
 	out["xp"] = maxi(0, int(p.get("xp", 0)))
-	out["float"] = clampf(float(p.get("float", 1.0)), 0.85, 1.15)
 	out["variant"] = bool(p.get("variant", false))
+	# 变异收服 float 可达 1.30；非变异仍限制在 0.85–1.15，避免 sanitize 削弱变异资质
+	var fmax := 1.30 if bool(out["variant"]) else 1.15
+	out["float"] = clampf(float(p.get("float", 1.0)), 0.85, fmax)
 	out["stage"] = 2 if int(p.get("stage", 1)) >= 2 else 1
 	out["bond"] = maxi(0, int(p.get("bond", 0)))
 	var skills: Array = []
@@ -189,8 +211,19 @@ func _sanitize_one_pet(raw: Variant, idx: int) -> Dictionary:
 	if pk != "upload" and pk != "sample" and pk != "wild":
 		pk = "sample"
 	out["photo_kind"] = pk
-	out["voucher"] = bool(p.get("voucher", false))
-	out["guide_evo"] = bool(p.get("guide_evo", false))
+	out["photo_hash"] = String(p.get("photo_hash", ""))
+	out["ai_species"] = String(p.get("ai_species", ""))
+	out["ai_coat"] = String(p.get("ai_coat", ""))
+	out["manual_corrected"] = _as_bool(p.get("manual_corrected", false))
+	out["unverified"] = _as_bool(p.get("unverified", false))
+	out["odd_skill_locked"] = _as_bool(p.get("odd_skill_locked", false))
+	# 未验证宠：强制无变异（旧档兼容）
+	if out["unverified"]:
+		out["variant"] = false
+		out["float"] = clampf(float(out["float"]), 0.85, 1.15)
+		out["odd_skill_locked"] = false
+	out["voucher"] = _as_bool(p.get("voucher", false))
+	out["guide_evo"] = _as_bool(p.get("guide_evo", false))
 	out["battles"] = maxi(0, int(p.get("battles", 0)))
 	var tend = p.get("tendency", {})
 	var t_out := {"wild": 0, "spirit": 0, "bond": 0}
@@ -251,17 +284,6 @@ func _sanitize_active_pet() -> void:
 		data["active_pet"] = ""
 
 
-func _as_bool(v: Variant) -> bool:
-	match typeof(v):
-		TYPE_BOOL:
-			return v
-		TYPE_INT, TYPE_FLOAT:
-			return int(v) != 0
-		TYPE_STRING:
-			var s := String(v).strip_edges().to_lower()
-			return s in ["1", "true", "yes", "y", "on"]
-		_:
-			return false
 
 func _sanitize_commission() -> void:
 	var c = data.get("commission", {})
@@ -279,7 +301,7 @@ func _sanitize_commission() -> void:
 	data["commission"] = c
 
 func save_game() -> bool:
-	# 先写临时文件再替换，尽量原子写入。失败时保留旧档，返回 false。
+	# 先写临时文件；覆盖前先备份旧档，确认新档就位后再清理备份。
 	save_error = ""
 	var f := FileAccess.open(SAVE_TMP_PATH, FileAccess.WRITE)
 	if f == null:
@@ -294,20 +316,97 @@ func save_game() -> bool:
 		save_error = "无法访问存档目录，请重试或导出备份。"
 		emit_signal("state_changed")
 		return false
+	var bak_name := "save.json.bak"
+	var had_old := FileAccess.file_exists(SAVE_PATH)
+	if had_old:
+		# 备份旧档（覆盖写）
+		var src := FileAccess.open(SAVE_PATH, FileAccess.READ)
+		if src == null:
+			save_error = "无法读取旧存档做备份，已中止替换以保护进度。"
+			emit_signal("state_changed")
+			return false
+		var raw := src.get_buffer(src.get_length())
+		src.close()
+		var bak := FileAccess.open("user://" + bak_name, FileAccess.WRITE)
+		if bak == null:
+			save_error = "无法备份旧存档，已中止替换以保护进度。"
+			emit_signal("state_changed")
+			return false
+		bak.store_buffer(raw)
+		bak.flush()
+		bak.close()
 	var renamed := da.rename("save.json.tmp", "save.json")
 	if renamed != OK:
-		# 部分平台 rename 不能覆盖，先删再改名
-		if FileAccess.file_exists(SAVE_PATH):
+		# 部分平台 rename 不能覆盖：仅在已有备份后才删除旧档再改名
+		if had_old:
 			da.remove("save.json")
 		renamed = da.rename("save.json.tmp", "save.json")
 	if renamed != OK:
-		save_error = "存档替换失败，旧档仍保留。请重试或导出备份。"
+		# 尝试从备份恢复旧档
+		if had_old and FileAccess.file_exists("user://" + bak_name):
+			var br := FileAccess.open("user://" + bak_name, FileAccess.READ)
+			if br:
+				var restored := br.get_buffer(br.get_length())
+				br.close()
+				var wf := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+				if wf:
+					wf.store_buffer(restored)
+					wf.close()
+		save_error = "存档替换失败，已尝试恢复旧档。请重试或导出备份。"
 		emit_signal("state_changed")
 		return false
+	# 新档就位后再删备份
+	if FileAccess.file_exists("user://" + bak_name):
+		da.remove(bak_name)
 	emit_signal("state_changed")
 	return true
 
+func device_salt() -> String:
+	# 本机固定盐：重置存档不清除，用于同一照片稳定资质
+	if FileAccess.file_exists(DEVICE_SALT_PATH):
+		var f := FileAccess.open(DEVICE_SALT_PATH, FileAccess.READ)
+		if f:
+			var s := f.get_as_text().strip_edges()
+			f.close()
+			if s != "":
+				return s
+	var rng2 := RandomNumberGenerator.new()
+	rng2.randomize()
+	var s2 := "%d_%d" % [rng2.randi(), Time.get_unix_time_from_system()]
+	var wf := FileAccess.open(DEVICE_SALT_PATH, FileAccess.WRITE)
+	if wf:
+		wf.store_string(s2)
+		wf.close()
+	return s2
+
+func seed_from_photo_hash(photo_hash: String) -> int:
+	var material := photo_hash + "|" + device_salt()
+	var h := 0
+	for i in material.length():
+		h = ((h << 5) - h + material.unicode_at(i)) & 0x7fffffff
+	if h == 0:
+		h = 1
+	return h
+
+func find_pet_by_photo_hash(photo_hash: String) -> Dictionary:
+	if photo_hash == "":
+		return {}
+	for p in data.get("pets", []):
+		if typeof(p) == TYPE_DICTIONARY and String(p.get("photo_hash", "")) == photo_hash:
+			return p
+	return {}
+
 func reset_game(clear_uploads: bool = false) -> void:
+	# 清空前备份原存档（重置确认后可见）；不清除 device_salt
+	if FileAccess.file_exists(SAVE_PATH):
+		var src := FileAccess.open(SAVE_PATH, FileAccess.READ)
+		if src:
+			var raw := src.get_buffer(src.get_length())
+			src.close()
+			var bak := FileAccess.open(SAVE_RESET_BAK_PATH, FileAccess.WRITE)
+			if bak:
+				bak.store_buffer(raw)
+				bak.close()
 	data = default_data()
 	if clear_uploads:
 		_clear_uploads()
@@ -458,16 +557,34 @@ func today_str() -> String:
 	var d := Time.get_date_dict_from_system()
 	return "%04d-%02d-%02d" % [d["year"], d["month"], d["day"]]
 
+func commission_idx_for_date(date_str: String) -> int:
+	# 由日期字符串稳定映射，保证「明日约定」与次日 ensure 一致
+	var h := 0
+	for i in date_str.length():
+		h = ((h << 5) - h + date_str.unicode_at(i)) & 0x7fffffff
+	return int(h % GameData.COMMISSIONS.size())
+
+func tomorrow_str() -> String:
+	var unix := Time.get_unix_time_from_system() + 86400
+	var d := Time.get_date_dict_from_unix_time(int(unix))
+	return "%04d-%02d-%02d" % [d["year"], d["month"], d["day"]]
+
 func ensure_commission() -> Dictionary:
 	var c: Dictionary = data.get("commission", {})
 	if c.get("date", "") != today_str():
-		var idx: int = rng.randi_range(0, GameData.COMMISSIONS.size() - 1)
-		c = {"date": today_str(), "idx": idx, "done": false, "claimed": false}
+		var idx: int = commission_idx_for_date(today_str())
+		var next_idx: int = commission_idx_for_date(tomorrow_str())
+		c = {"date": today_str(), "idx": idx, "next_idx": next_idx, "done": false, "claimed": false}
 		data["commission"] = c
 		save_game()
+	elif not c.has("next_idx"):
+		c["next_idx"] = commission_idx_for_date(tomorrow_str())
+		data["commission"] = c
 	return c
 
 func commission_matches(pet: Dictionary) -> bool:
+	if bool(pet.get("unverified", false)):
+		return false
 	var c := ensure_commission()
 	if c.get("done", false):
 		return false
