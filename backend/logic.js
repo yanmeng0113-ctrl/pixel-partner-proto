@@ -167,6 +167,70 @@ export function precheckImage(bytes) {
   return { ok: true, reason: null, dim };
 }
 
+/** 在扣预算前确认 JPEG/PNG 结构可完结（不仅文件头有尺寸）。 */
+export function imageStructurallyDecodable(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 32) return false;
+  // JPEG: SOI + 能解析尺寸 + EOI
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+    if (!parseJpegDimensions(bytes)) return false;
+    // 找 EOI；允许末尾填充
+    for (let i = bytes.length - 2; i >= 2; i--) {
+      if (bytes[i] === 0xff && bytes[i + 1] === 0xd9) return true;
+    }
+    return false;
+  }
+  // PNG: 签名 + IHDR + IEND
+  if (
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+    bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a
+  ) {
+    if (!parsePngDimensions(bytes)) return false;
+    // IEND chunk type at len-8..len-4 typically; scan last 24 bytes for IEND
+    const n = bytes.length;
+    for (let i = 8; i + 8 <= n; i++) {
+      if (bytes[i] === 0x49 && bytes[i + 1] === 0x45 && bytes[i + 2] === 0x4e && bytes[i + 3] === 0x44) {
+        return true;
+      }
+    }
+    return false;
+  }
+  return false;
+}
+
+/** 不信任 Content-Length：流式读取并强制硬上限。超限返回 null。 */
+export async function readBodyLimited(request, maxBytes = MAX_BODY_BYTES) {
+  const cl = request.headers.get("Content-Length");
+  if (cl != null && cl !== "") {
+    const n = Number(cl);
+    if (!Number.isFinite(n) || n < 0 || n > maxBytes) return null;
+  }
+  if (!request.body || typeof request.body.getReader !== "function") {
+    const ab = await request.arrayBuffer();
+    if (ab.byteLength > maxBytes) return null;
+    return new Uint8Array(ab);
+  }
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      try { await reader.cancel(); } catch (_) {}
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    out.set(c, off);
+    off += c.byteLength;
+  }
+  return out;
+}
+
 export function evaluateModelResult(obj) {
   if (!obj || typeof obj !== "object") return { ok: false, reason: "parse" };
   if (obj.has_face === true) return { ok: false, reason: "face" };
@@ -466,16 +530,13 @@ export default {
       if (!(await rateLimitOk(request, env))) {
         return json({ ok: false, reason: "rate_limited" }, 429, cors);
       }
-      const cl = request.headers.get("Content-Length");
-      if (cl != null && cl !== "") {
-        const n = Number(cl);
-        if (!Number.isFinite(n) || n < 0 || n > MAX_BODY_BYTES) {
-          return json({ ok: false, reason: "bad_json" }, 400, cors);
-        }
+      const raw = await readBodyLimited(request, MAX_BODY_BYTES);
+      if (!raw) {
+        return json({ ok: false, reason: "bad_json" }, 400, cors);
       }
       let body;
       try {
-        body = await request.json();
+        body = JSON.parse(new TextDecoder().decode(raw));
       } catch {
         return json({ ok: false, reason: "bad_json" }, 400, cors);
       }
@@ -491,6 +552,10 @@ export default {
         // bad_image 与请求体无法解码同一口径（HTTP 400）；no_animal 等预检仍为 200
         const status = pre.reason === "bad_image" ? 400 : 200;
         return json({ ok: false, reason: pre.reason }, status, cors);
+      }
+      // 扣全站预算前再确认图像结构可完结（伪造文件头/截断体不得耗额度）
+      if (!imageStructurallyDecodable(bytes)) {
+        return json({ ok: false, reason: "bad_image" }, 400, cors);
       }
       const budget = await consumeAiBudget(env);
       if (!budget.ok) {

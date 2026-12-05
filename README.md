@@ -3,7 +3,7 @@
 实拍收服像素宠物：遇见 → 拍照收服 → 按花色匹配已有像素形象 → 喂养培养升级 → 学技能 → 打怪探索 → 二段进化。
 
 - **在线试玩**：https://yanmeng0113-ctrl.github.io/pixel-partner-proto/（Actions 从 GitHub Release `pages-web-build` 部署 Web 构建）
-- **当前线上包对应的仓库提交**：`0a765c41399e578337c81589f8e5fac105ce33d7`（PR #7 合并提交：狸花虎斑特征文案与战斗日志自动滚动；识别 Worker 未随本轮重新部署）
+- **当前线上包对应的仓库提交**：`b9f2fc37432e37fea45d90e91e53910f84f82019`（Round1；本 Round2 发布后会更新为本合并提交）
 - **引擎**：Godot 4.4.1（Web 导出，thread support off）
 - **设计基线**：GDD v3.2 冻结稿（框架案/完整包存于制作目录，未随仓发布）
 
@@ -29,3 +29,10 @@
 - 本构建为 Web 验证版；正式容器（微信小程序）为后续阶段。
 - 识别接口的 Origin 白名单只拦浏览器跨站，不是鉴权；`curl` 伪造 Origin 仍可能通过。详情见 `docs/DEMO-FIXES-AND-DEPLOY.md`。
 - 样本照片来自 Wikimedia Commons（CC BY / BY-SA / GFDL / 公有领域），游戏内「样本致谢」与 `docs/SAMPLE-SOURCES.md` 列出作者与许可。重新导出并部署后，公开试玩页才能看到署名。
+
+## 第二轮备注（体积 / 手机）
+
+- 试玩页目标：`index.pck` ≤ 15 MiB；字体为简体子集（GB2312+ASCII+局内符号，取自 Noto Sans CJK SC，见 `game/NotoSansSC-Subset.otf` 与 `game/NotoSansSC-OFL.txt`）。完整 TTC 源字体过大，以独立 Release 附件提供，不进入 `pages-web-build`。
+- `game/assets/` 与 `game/samples/` 图片已纳入仓库（背景 WebP、样本长边≤800）。
+- 手机请横屏游玩；竖屏会显示遮罩。完整竖屏布局仅规划，本轮不实施。
+- 同一张照片（按内容摘要+本机盐）只能收服一次；裁剪/另存可绕过，本批不处理。
