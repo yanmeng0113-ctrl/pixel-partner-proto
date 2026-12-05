@@ -31,6 +31,8 @@ jobs:
         run: node qa/check-credits.js
       - name: check web shell source placeholders
         run: node qa/check-shell-source.js
+      - name: reject deprecated APIs removed under megalean deprecated=no
+        run: node qa/check-no-deprecated-apis.js
       - name: reject known-bad live HTML fixture
         run: |
           set +e
@@ -57,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release download pages-web-build --repo "${{ github.repository }}" --pattern build.zip
-          echo "f429e61e7894ddaf9a7a99a6f2680e77defd76917246a7075d69411eee8faf56  build.zip" | sha256sum -c -
+          echo "6d5ea309ae95f816a723f635e4db5323436041d059c0cfc25762b5191a7da2e2  build.zip" | sha256sum -c -
           mkdir -p site unpack
           unzip -q build.zip -d unpack
           cp -r unpack/web/. site/
