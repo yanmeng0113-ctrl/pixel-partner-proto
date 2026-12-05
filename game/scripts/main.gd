@@ -1,7 +1,7 @@
 extends Control
 
 ## 《像素拍档》主界面与全部流程（单场景，代码构建 UI）
-## deploy-stamp: 2026-12-05-import-mailbox
+## deploy-stamp: 2026-12-05-import-page-enable
 ## 核心循环：遇见→拍照收服→匹配已有形象→喂养培养升级→学技能→打怪探索→二段进化＋生境委托
 
 const PET_DIR := "res://assets/pets/"
@@ -52,6 +52,7 @@ var bt_swap_layer: Control = null
 var _export_cb: JavaScriptObject = null
 var _import_ui_busy: bool = false
 var _import_poll_timer: Timer = null
+var _import_mailbox_armed: bool = false
 
 const RECOG_URL_DEFAULT := "https://pixel-partner-recognize.yanmeng0113.workers.dev/recognize"
 
@@ -86,8 +87,15 @@ func _ready() -> void:
 	elif State.pets().is_empty():
 		toast("欢迎来到《像素拍档》！先去「收服新伙伴」，把现实里的小家伙变成像素拍档吧。", 6.0)
 	_build_settings()
-	# 导入走页面信箱轮询；进小屋后只启用 HTML 入口并启动 Timer
-	call_deferred("_deferred_boot_web_import")
+	# 启动阶段禁止 get_interface / 亮按钮 / 开信箱轮询（由页面 startGame.then 亮按钮）
+	# 信箱：欢迎淡出后约 8s 用 eval 轮询；首次画布输入也可提前武装
+	if OS.has_feature("web"):
+		var arm := Timer.new()
+		arm.wait_time = 8.0
+		arm.one_shot = true
+		arm.autostart = true
+		add_child(arm)
+		arm.timeout.connect(_arm_import_mailbox_poll)
 	_request_persistent_storage()
 	_publish_qa_hook()
 	if not get_viewport().size_changed.is_connected(_on_viewport_size_changed):
@@ -2812,18 +2820,18 @@ func _js_flag_on(v: Variant) -> bool:
 	return s == "1" or s == "ok"
 
 func _web_window():
+	# 仅在用户点击路径（设置导入等）调用；启动阶段禁止
 	if not OS.has_feature("web"):
 		return null
 	return JavaScriptBridge.get_interface("window")
 
-func _deferred_boot_web_import() -> void:
-	# 小屋已显示后再启用入口与信箱轮询；导入路径不再创建 JS 回调
-	await get_tree().process_frame
-	await get_tree().process_frame
-	if not is_inside_tree():
+func _arm_import_mailbox_poll() -> void:
+	if _import_mailbox_armed:
 		return
+	if not OS.has_feature("web"):
+		return
+	_import_mailbox_armed = true
 	_start_import_mailbox_poll()
-	_set_html_import_entry_enabled(true)
 
 func _start_import_mailbox_poll() -> void:
 	if not OS.has_feature("web"):
@@ -2838,31 +2846,53 @@ func _start_import_mailbox_poll() -> void:
 	_import_poll_timer.timeout.connect(_poll_import_mailbox)
 
 func _poll_import_mailbox() -> void:
-	var win = _web_window()
-	if win == null:
+	# 用 eval 读/清信箱字符串（对齐 PR #20 启动期 eval 安全路径）；禁止为此调 get_interface
+	if not OS.has_feature("web"):
 		return
-	var busy_flag := str(win.__pp_import_busy_flag) if win.__pp_import_busy_flag != null else ""
-	if busy_flag == "1":
+	var raw = JavaScriptBridge.eval("""
+	(function(){
+		try {
+			var busy = window.__pp_import_busy_flag || '';
+			var e = window.__pp_import_event || '';
+			if (!e) {
+				return JSON.stringify({busy: busy, e: '', p: ''});
+			}
+			var p = window.__pp_import_payload || '';
+			window.__pp_import_event = '';
+			window.__pp_import_payload = '';
+			window.__pp_import_busy_flag = '';
+			return JSON.stringify({busy: '', e: e, p: p});
+		} catch (err) {
+			return JSON.stringify({busy: '', e: '', p: ''});
+		}
+	})();
+	""")
+	var parsed = JSON.parse_string(str(raw))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return
+	if str(parsed.get("busy", "")) == "1":
 		_import_ui_busy = true
-	var ev := str(win.__pp_import_event) if win.__pp_import_event != null else ""
-	if ev.strip_edges() == "":
+	var ev := str(parsed.get("e", "")).strip_edges()
+	if ev == "":
 		return
-	var payload := str(win.__pp_import_payload) if win.__pp_import_payload != null else ""
-	win.__pp_import_event = ""
-	win.__pp_import_payload = ""
-	win.__pp_import_busy_flag = ""
+	var payload := str(parsed.get("p", ""))
 	if ev == "ok":
 		_on_import_web_file_text(payload)
 	elif ev == "cancel":
 		_on_import_web_cancel()
 
-func _set_html_import_entry_enabled(on: bool) -> void:
-	var win = _web_window()
-	if win == null:
+func _clear_import_mailbox_eval() -> void:
+	if not OS.has_feature("web"):
 		return
-	win.__PP_importReady = on
-	if win.__PP_setImportEntryEnabled != null:
-		win.__PP_setImportEntryEnabled(on)
+	JavaScriptBridge.eval("""
+	(function(){
+		try {
+			window.__pp_import_event = '';
+			window.__pp_import_payload = '';
+			window.__pp_import_busy_flag = '';
+		} catch (e) {}
+	})();
+	""")
 
 func _web_import_overlay_open() -> bool:
 	var win = _web_window()
@@ -2881,23 +2911,18 @@ func _web_import_is_active() -> bool:
 func _force_close_import_ui() -> void:
 	_import_ui_busy = false
 	var win = _web_window()
-	if win == null:
-		return
-	if win.__PP_cancelImportSave != null:
-		# GDScript 方法调用，禁止 .call()
+	if win != null and win.__PP_cancelImportSave != null:
+		# 用户手势路径：GDScript 方法调用，禁止 .call()
 		win.__PP_cancelImportSave()
-	win.__pp_import_event = ""
-	win.__pp_import_payload = ""
-	win.__pp_import_busy_flag = ""
+	_clear_import_mailbox_eval()
 
 func _begin_web_import_overlay() -> bool:
+	# 设置按钮点击时才 get_interface；页面已负责 __PP_importReady
 	var win = _web_window()
 	if win == null:
 		return false
-	_set_html_import_entry_enabled(true)
 	if win.__PP_beginImportSave == null:
 		return false
-	# 与官方示例 window.alert("…") 相同：直接当方法调用，禁止 .call()
 	var ret = win.__PP_beginImportSave()
 	if _js_flag_on(ret):
 		return _web_import_overlay_open()
@@ -2905,13 +2930,13 @@ func _begin_web_import_overlay() -> bool:
 
 func _import_save_bundle() -> void:
 	if OS.has_feature("web"):
+		_arm_import_mailbox_poll()
 		if _import_ui_busy and _web_import_overlay_open():
 			return
 		_import_ui_busy = true
 		var opened := _begin_web_import_overlay()
 		if not opened:
 			_import_ui_busy = false
-			_set_html_import_entry_enabled(true)
 			toast("导入层未能打开，请改用左下角「导入存档」，或硬刷新后再试。", 4.5)
 			return
 		toast("请在弹出层选择存档包；也可使用左下角「导入存档」。", 3.5)
@@ -2920,12 +2945,7 @@ func _import_save_bundle() -> void:
 
 func _clear_import_web_hooks() -> void:
 	_import_ui_busy = false
-	var win = _web_window()
-	if win == null:
-		return
-	win.__pp_import_event = ""
-	win.__pp_import_payload = ""
-	win.__pp_import_busy_flag = ""
+	_clear_import_mailbox_eval()
 
 func _on_import_web_cancel(_args: Array = []) -> void:
 	_clear_import_web_hooks()
@@ -2963,6 +2983,13 @@ func _notify_save_result(ok: bool) -> void:
 	if ok:
 		return
 	toast(State.save_error if State.save_error != "" else "保存失败，旧档仍保留。可在设置里重试或导出。", 4.5)
+
+func _input(event: InputEvent) -> void:
+	# 首次画布输入后即可武装信箱轮询（早于 8s 回退）
+	if OS.has_feature("web") and not _import_mailbox_armed:
+		if event is InputEventMouseButton or event is InputEventScreenTouch or event is InputEventKey:
+			if event.is_pressed():
+				_arm_import_mailbox_poll()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not event.is_action_pressed("ui_cancel"):

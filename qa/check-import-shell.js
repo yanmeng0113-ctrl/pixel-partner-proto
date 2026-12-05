@@ -27,6 +27,8 @@ need(html.includes("input.addEventListener('cancel'"), 'missing input cancel unl
 need(!/#pp-import-input\s*\{[^}]*display\s*:\s*none/.test(html), 'pp-import-input CSS must not use display:none');
 need(!/getElementById\(['"]pp_import_input['"]\)[\s\S]{0,200}display\s*=\s*['"]none['"]/.test(html), 'must not recreate hidden pp_import_input');
 need(!html.includes("i.id = 'pp_import_input'"), 'legacy dynamic pp_import_input create still present');
+need(/startGame[\s\S]{0,500}__PP_setImportEntryEnabled\(true\)/.test(html) || /hideBoot\(\)[\s\S]{0,300}__PP_setImportEntryEnabled\(true\)/.test(html), 'page must enable import entry after startGame/hideBoot');
+need(html.includes("window.__PP_importReady = true") || html.includes('__PP_importReady = true'), 'page must set __PP_importReady true when enabling');
 if (fails.length) {
   console.error('qa/check-import-shell.js 失败');
   for (const f of fails) console.error(' -', f);

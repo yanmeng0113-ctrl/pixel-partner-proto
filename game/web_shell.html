@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<!-- deploy-stamp:2026-12-05-import-mailbox -->
+<!-- deploy-stamp:2026-12-05-import-page-enable -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
 <title>$GODOT_PROJECT_NAME</title>
@@ -368,6 +368,13 @@ const engine = new Engine(GODOT_CONFIG);
 			if (fill) fill.style.width = '100%';
 			setBootStatus('启动成功', false);
 			hideBoot();
+			// 页面自行亮导入按钮；不要等 Godot get_interface
+			try {
+				window.__PP_importReady = true;
+				if (typeof window.__PP_setImportEntryEnabled === 'function') {
+					window.__PP_setImportEntryEnabled(true);
+				}
+			} catch (e) {}
 		}, displayFailureNotice);
 	}
 }());
