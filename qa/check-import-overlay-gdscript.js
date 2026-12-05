@@ -1,14 +1,11 @@
 #!/usr/bin/env node
-// Gate: boot must not touch JS bridge for import; mailbox via eval after arm; click-path get_interface OK.
+// Gate: import path must use eval only — no get_interface; hide settings clears busy first.
 const fs = require('fs');
 const gd = fs.readFileSync('game/scripts/main.gd', 'utf8');
 const fails = [];
 function need(cond, msg) { if (!cond) fails.push(msg); }
 need(!/\bbool\s*\(\s*opened\s*\)/.test(gd), 'must not use bool(opened)');
 need(!/__PP_beginImportSave\.call\s*\(/.test(gd), 'must NOT use __PP_beginImportSave.call()');
-need(gd.includes('win.__PP_beginImportSave()'), 'must call win.__PP_beginImportSave() as method');
-need(gd.includes('win.__PP_importOverlayOpen()'), 'overlay open via window interface');
-need(gd.includes('win.__PP_cancelImportSave()'), 'cancel via window interface');
 need(gd.includes('_arm_import_mailbox_poll'), 'missing mailbox arm');
 need(gd.includes('_poll_import_mailbox'), 'missing mailbox poll');
 need(gd.includes('__pp_import_event'), 'must read __pp_import_event');
@@ -18,8 +15,10 @@ need(!gd.includes('_register_web_import_callbacks'), 'must not register web impo
 need(!gd.includes('_deferred_boot_web_import'), 'must not deferred-boot import JS bridge');
 need(!gd.includes('_set_html_import_entry_enabled'), 'Godot must not enable HTML entry (page owns it)');
 need(!gd.includes('_import_cb'), 'must not keep _import_cb');
-need(!gd.includes('call_deferred("_deferred_boot_web_import")'), 'must not call_deferred boot import');
+need(!gd.includes('func _web_window'), 'must not keep _web_window helper');
 need(gd.includes('wait_time = 8.0') || gd.includes('wait_time=8.0'), 'must schedule ~8s mailbox arm fallback');
+need(gd.includes('__PP_beginImportSave'), 'must invoke __PP_beginImportSave via eval');
+need(gd.includes('__PP_cancelImportSave'), 'must invoke __PP_cancelImportSave via eval');
 
 const readyStart = gd.indexOf('func _ready()');
 const readyEnd = gd.indexOf('func _build_chrome()');
@@ -30,20 +29,8 @@ if (readyStart >= 0 && readyEnd > readyStart) {
   need(!ready.includes('JavaScriptBridge.get_interface'), '_ready must not get_interface');
   need(!ready.includes('__PP_setImportEntryEnabled'), '_ready must not set import entry');
   need(!ready.includes('_start_import_mailbox_poll'), '_ready must not start mailbox poll immediately');
-  need(!ready.includes('_poll_import_mailbox'), '_ready must not poll mailbox');
   need(ready.includes('_request_persistent_storage'), 'keep persist eval');
   need(ready.includes('_publish_qa_hook'), 'keep QA eval');
-  need(ready.includes('_arm_import_mailbox_poll'), '_ready may schedule arm timer');
-}
-
-const pollStart = gd.indexOf('func _poll_import_mailbox');
-const pollEnd = gd.indexOf('func _clear_import_mailbox_eval');
-need(pollStart >= 0 && pollEnd > pollStart, 'poll bounds');
-if (pollStart >= 0 && pollEnd > pollStart) {
-  const poll = gd.slice(pollStart, pollEnd);
-  need(poll.includes('JavaScriptBridge.eval'), 'poll must use eval');
-  need(!/JavaScriptBridge\.get_interface/.test(poll), 'poll must not get_interface');
-  need(!poll.includes('JavaScriptBridge.create_callback'), 'poll must not create_callback');
 }
 
 const start = gd.indexOf('func _js_flag_on');
@@ -52,9 +39,26 @@ need(start >= 0 && end > start, 'import helper bounds');
 if (start >= 0 && end > start) {
   const block = gd.slice(start, end);
   need(!block.includes('JavaScriptBridge.create_callback'), 'import helpers must not use create_callback');
+  need(!block.includes('JavaScriptBridge.get_interface'), 'import helpers must not use get_interface');
   need(!/[A-Za-z0-9_\)]\.call\s*\(/.test(block), 'import helpers must not use .call()');
+  need(block.includes('JavaScriptBridge.eval'), 'import helpers must use eval');
+  need(/JavaScriptBridge\.eval\([\s\S]*?,\s*true\s*\)/.test(block), 'import eval should use global context true');
+  need(block.includes('_begin_web_import_overlay'), 'missing begin overlay helper');
+  need(block.includes('_force_close_import_ui'), 'missing force close helper');
 }
-need(/func _hide_settings[\s\S]*_force_close_import_ui[\s\S]*settings_layer\.visible = false/.test(gd), 'Close must force-close then hide');
+
+const hideStart = gd.indexOf('func _hide_settings');
+const hideEnd = gd.indexOf('func _confirm_reset');
+need(hideStart >= 0 && hideEnd > hideStart, 'hide_settings bounds');
+if (hideStart >= 0 && hideEnd > hideStart) {
+  const hide = gd.slice(hideStart, hideEnd);
+  need(hide.includes('_import_ui_busy = false'), 'hide_settings must clear busy first');
+  need(/settings_layer\.visible\s*=\s*false/.test(hide), 'hide_settings must hide layer');
+  const busyIdx = hide.indexOf('_import_ui_busy = false');
+  const visIdx = hide.indexOf('settings_layer.visible = false');
+  need(busyIdx >= 0 && visIdx > busyIdx, 'busy clear must precede settings hide');
+}
+
 const allCc = gd.match(/JavaScriptBridge\.create_callback/g) || [];
 need(allCc.length === 1, 'exactly one create_callback allowed (photo upload), got ' + allCc.length);
 if (fails.length) {

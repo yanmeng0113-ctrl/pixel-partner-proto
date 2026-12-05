@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<!-- deploy-stamp:2026-12-05-import-page-enable -->
+<!-- deploy-stamp:2026-12-05-import-eval-picker -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
 <title>$GODOT_PROJECT_NAME</title>
@@ -110,6 +110,7 @@ body {
 	background: rgba(8, 12, 22, 0.72);
 	padding: 20px;
 	box-sizing: border-box;
+	pointer-events: auto;
 }
 #pp-import-overlay.open { display: flex; }
 #pp-import-card {
@@ -120,22 +121,33 @@ body {
 	padding: 18px 18px 16px;
 	box-shadow: 0 12px 40px rgba(0,0,0,.45);
 	text-align: center;
+	pointer-events: auto;
+	position: relative;
+	z-index: 1;
 }
 #pp-import-card h2 { margin: 0 0 8px; font-size: 18px; color: #ffd27a; }
 #pp-import-card p { margin: 0 0 14px; font-size: 14px; line-height: 1.45; opacity: .92; }
 #pp-import-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
-#pp-import-input {
-	/* Visually clipped; keep in tree so label click retains user gesture. */
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	padding: 0;
-	margin: -1px;
+#pp-import-pick {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
 	overflow: hidden;
-	clip: rect(0, 0, 0, 0);
-	white-space: nowrap;
-	border: 0;
+	pointer-events: auto;
+}
+#pp-import-input {
+	/* 铺满 label，同一次点击可 showPicker/click */
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	padding: 0;
 	opacity: 0;
+	cursor: pointer;
+	border: 0;
+	font-size: 0;
 }
 .pp-import-btn, #pp-import-cancel {
 	appearance: none;
@@ -147,7 +159,7 @@ body {
 	cursor: pointer;
 }
 .pp-import-btn {
-	display: inline-block;
+	display: inline-flex;
 	background: linear-gradient(90deg, #6aa8ff, #9b7bff);
 	color: #0f1420;
 	font-weight: 600;
@@ -210,9 +222,11 @@ $GODOT_HEAD_INCLUDE
 	<div id="pp-import-card" role="dialog" aria-modal="true" aria-labelledby="pp-import-title">
 		<h2 id="pp-import-title">导入存档包</h2>
 		<p>请选择之前导出的 <code>pixel-partner-save.json</code>。取消或关闭选择器后可继续操作设置。</p>
-		<input type="file" id="pp-import-input" accept="application/json,.json,text/json">
 		<div id="pp-import-actions">
-			<label for="pp-import-input" id="pp-import-pick" class="pp-import-btn">选择文件</label>
+			<label id="pp-import-pick" class="pp-import-btn">
+				<input type="file" id="pp-import-input" accept="application/json,.json,text/json">
+				选择文件
+			</label>
 			<button type="button" id="pp-import-cancel">取消</button>
 		</div>
 	</div>
@@ -463,9 +477,30 @@ const engine = new Engine(GODOT_CONFIG);
 	// 引擎未启用前保持禁用/隐藏，避免加载失败屏上误点
 	window.__PP_setImportEntryEnabled(false);
 
+	const pickLabel = document.getElementById('pp-import-pick');
+
+	function openFilePicker(ev) {
+		if (ev) {
+			try { ev.preventDefault(); } catch (e) {}
+			try { ev.stopPropagation(); } catch (e2) {}
+		}
+		if (!input) return;
+		try {
+			if (typeof input.showPicker === 'function') {
+				input.showPicker();
+				return;
+			}
+		} catch (e3) {}
+		try { input.click(); } catch (e4) {}
+	}
+
 	cancelBtn.addEventListener('click', function () {
 		finish('cancel');
 	});
+
+	if (pickLabel) {
+		pickLabel.addEventListener('click', openFilePicker);
+	}
 
 	if (entryBtn) {
 		entryBtn.addEventListener('click', function () {

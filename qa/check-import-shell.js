@@ -6,7 +6,7 @@ const fails = [];
 function need(cond, msg) { if (!cond) fails.push(msg); }
 need(html.includes('id="pp-import-overlay"'), 'missing #pp-import-overlay');
 need(html.includes('id="pp-import-input"'), 'missing #pp-import-input');
-need(/label\s+for=["']pp-import-input["']/.test(html), 'missing label for file input');
+need(/<label[^>]*id=["']pp-import-pick["']/.test(html), 'missing #pp-import-pick label');
 need(html.includes('__PP_beginImportSave'), 'missing __PP_beginImportSave');
 need(html.includes('__PP_cancelImportSave'), 'missing __PP_cancelImportSave');
 need(html.includes('__PP_importOverlayOpen'), 'missing __PP_importOverlayOpen');
@@ -27,6 +27,10 @@ need(html.includes("input.addEventListener('cancel'"), 'missing input cancel unl
 need(!/#pp-import-input\s*\{[^}]*display\s*:\s*none/.test(html), 'pp-import-input CSS must not use display:none');
 need(!/getElementById\(['"]pp_import_input['"]\)[\s\S]{0,200}display\s*=\s*['"]none['"]/.test(html), 'must not recreate hidden pp_import_input');
 need(!html.includes("i.id = 'pp_import_input'"), 'legacy dynamic pp_import_input create still present');
+
+need(/<label[^>]*id=["']pp-import-pick["'][^>]*>[\s\S]*<input[^>]*id=["']pp-import-input["']/.test(html), 'file input must be inside #pp-import-pick label');
+need(html.includes('showPicker'), 'pick label must call showPicker');
+need(/#pp-import-card[^{]*\{[^}]*pointer-events\s*:\s*auto/.test(html) || html.includes('pointer-events: auto'), 'import card/overlay should allow pointer-events');
 need(/startGame[\s\S]{0,500}__PP_setImportEntryEnabled\(true\)/.test(html) || /hideBoot\(\)[\s\S]{0,300}__PP_setImportEntryEnabled\(true\)/.test(html), 'page must enable import entry after startGame/hideBoot');
 need(html.includes("window.__PP_importReady = true") || html.includes('__PP_importReady = true'), 'page must set __PP_importReady true when enabling');
 if (fails.length) {
