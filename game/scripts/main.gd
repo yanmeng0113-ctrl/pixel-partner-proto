@@ -1,7 +1,7 @@
 extends Control
 
 ## 《像素拍档》主界面与全部流程（单场景，代码构建 UI）
-## deploy-stamp: 2026-12-05-import-html-entry
+## deploy-stamp: 2026-12-05-import-defer-register
 ## 核心循环：遇见→拍照收服→匹配已有形象→喂养培养升级→学技能→打怪探索→二段进化＋生境委托
 
 const PET_DIR := "res://assets/pets/"
@@ -54,6 +54,7 @@ var _import_cb: JavaScriptObject = null
 var _import_cancel_cb: JavaScriptObject = null
 var _import_busy_cb: JavaScriptObject = null
 var _import_ui_busy: bool = false
+var _import_callbacks_ready: bool = false
 
 const RECOG_URL_DEFAULT := "https://pixel-partner-recognize.yanmeng0113.workers.dev/recognize"
 
@@ -88,7 +89,8 @@ func _ready() -> void:
 	elif State.pets().is_empty():
 		toast("欢迎来到《像素拍档》！先去「收服新伙伴」，把现实里的小家伙变成像素拍档吧。", 6.0)
 	_build_settings()
-	_register_web_import_callbacks()
+	# 切勿在 _ready 同步 create_callback：会在首帧 UI/字体阶段打崩 wasm（null function）
+	call_deferred("_deferred_boot_web_import")
 	_request_persistent_storage()
 	_publish_qa_hook()
 	if not get_viewport().size_changed.is_connected(_on_viewport_size_changed):
@@ -2817,19 +2819,41 @@ func _web_window():
 		return null
 	return JavaScriptBridge.get_interface("window")
 
-func _register_web_import_callbacks() -> void:
-	# 启动时常驻注册，供设置按钮与页面 HTML「导入存档」入口共用
-	if not OS.has_feature("web"):
+func _deferred_boot_web_import() -> void:
+	# 小屋已展示后再等两帧，避开 TextServer/首帧 UI；失败只禁用网页入口，不阻断游戏
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not is_inside_tree():
 		return
+	if _register_web_import_callbacks():
+		_set_html_import_entry_enabled(true)
+
+func _register_web_import_callbacks() -> bool:
+	# 供设置按钮与 HTML「导入存档」共用；可在小屋显示后多次重挂
+	if not OS.has_feature("web"):
+		return false
 	var win = _web_window()
 	if win == null:
-		return
+		return false
 	_import_cb = JavaScriptBridge.create_callback(_on_import_web_file)
 	_import_cancel_cb = JavaScriptBridge.create_callback(_on_import_web_cancel)
 	_import_busy_cb = JavaScriptBridge.create_callback(_on_import_busy_notify)
+	if _import_cb == null or _import_cancel_cb == null:
+		_import_callbacks_ready = false
+		return false
 	win.__pp_import_cb = _import_cb
 	win.__pp_import_cancel_cb = _import_cancel_cb
 	win.__pp_import_busy_cb = _import_busy_cb
+	_import_callbacks_ready = true
+	return true
+
+func _set_html_import_entry_enabled(on: bool) -> void:
+	var win = _web_window()
+	if win == null:
+		return
+	win.__PP_importReady = on
+	if win.__PP_setImportEntryEnabled != null:
+		win.__PP_setImportEntryEnabled(on)
 
 func _on_import_busy_notify(_args: Array = []) -> void:
 	_import_ui_busy = true
@@ -2855,13 +2879,16 @@ func _force_close_import_ui() -> void:
 	if win != null and win.__PP_cancelImportSave != null:
 		# GDScript 方法调用语法，禁止 .call()（那是 Object.call）
 		win.__PP_cancelImportSave()
-	_register_web_import_callbacks()
+	if _register_web_import_callbacks():
+		_set_html_import_entry_enabled(true)
 
 func _begin_web_import_overlay() -> bool:
 	var win = _web_window()
 	if win == null:
 		return false
-	_register_web_import_callbacks()
+	if not _register_web_import_callbacks():
+		return false
+	_set_html_import_entry_enabled(true)
 	if win.__PP_beginImportSave == null:
 		return false
 	# 与官方示例 window.alert("…") 相同：直接当方法调用，禁止 .call()
@@ -2876,11 +2903,11 @@ func _import_save_bundle() -> void:
 			return
 		# 打开 web_shell 预置导入层；页面另有 HTML「导入存档」入口（真实点击手势）
 		_import_ui_busy = true
-		_register_web_import_callbacks()
 		var opened := _begin_web_import_overlay()
 		if not opened:
 			_import_ui_busy = false
-			_register_web_import_callbacks()
+			if _register_web_import_callbacks():
+				_set_html_import_entry_enabled(true)
 			toast("导入层未能打开，请改用左下角「导入存档」，或硬刷新后再试。", 4.5)
 			return
 		toast("请在弹出层选择存档包；也可使用左下角「导入存档」。", 3.5)
@@ -2890,7 +2917,8 @@ func _import_save_bundle() -> void:
 func _clear_import_web_hooks() -> void:
 	_import_ui_busy = false
 	# 回调保持可用：重新挂到 window，供 HTML 入口再次导入
-	_register_web_import_callbacks()
+	if _register_web_import_callbacks():
+		_set_html_import_entry_enabled(true)
 
 func _on_import_web_cancel(_args: Array = []) -> void:
 	_clear_import_web_hooks()

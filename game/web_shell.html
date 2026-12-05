@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<!-- deploy-stamp:2026-12-05-import-html-entry -->
+<!-- deploy-stamp:2026-12-05-import-defer-register -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
 <title>$GODOT_PROJECT_NAME</title>
@@ -175,8 +175,13 @@ body {
 	box-shadow: 0 6px 18px rgba(0,0,0,.35);
 	opacity: .92;
 }
-#pp-import-entry:hover { opacity: 1; border-color: #6aa8ff; }
+#pp-import-entry:hover:not(:disabled) { opacity: 1; border-color: #6aa8ff; }
 #pp-import-entry:focus { outline: 2px solid #6aa8ff; outline-offset: 2px; }
+#pp-import-entry:disabled,
+#pp-import-entry[hidden] {
+	opacity: 0.35;
+	cursor: not-allowed;
+}
 </style>
 $GODOT_HEAD_INCLUDE
 </head>
@@ -213,7 +218,7 @@ $GODOT_HEAD_INCLUDE
 	</div>
 </div>
 
-<button type="button" id="pp-import-entry" title="导入存档包（网页入口）">导入存档</button>
+<button type="button" id="pp-import-entry" title="游戏启动完成后可用" disabled hidden aria-disabled="true">导入存档</button>
 
 <script src="$GODOT_URL"></script>
 <script>
@@ -386,7 +391,7 @@ const engine = new Engine(GODOT_CONFIG);
 		try { input.value = ''; } catch (e) {}
 		const okCb = window.__pp_import_cb;
 		const cancelCb = window.__pp_import_cancel_cb;
-		// 不在这里 delete 回调：Godot _ready 会常驻注册，finish 后由 Godot 再挂一次
+		// 不在这里 delete 回调：Godot 进小屋后挂回调，finish 后再挂一次
 		if (kind === 'ok') {
 			if (okCb) {
 				try { okCb(payload); } catch (e) { console.error(e); }
@@ -398,6 +403,7 @@ const engine = new Engine(GODOT_CONFIG);
 
 	window.__PP_beginImportSave = function () {
 		if (!overlay || !input || !cancelBtn) return 'missing';
+		if (!window.__PP_importReady) return 'not_ready';
 		settled = false;
 		active = true;
 		try { input.value = ''; } catch (e) {}
@@ -431,12 +437,27 @@ const engine = new Engine(GODOT_CONFIG);
 		return (overlay && overlay.classList.contains('open')) ? '1' : '0';
 	};
 
+	window.__PP_importReady = false;
+
+	window.__PP_setImportEntryEnabled = function (on) {
+		window.__PP_importReady = !!on;
+		if (!entryBtn) return;
+		entryBtn.disabled = !on;
+		entryBtn.hidden = !on;
+		entryBtn.setAttribute('aria-disabled', on ? 'false' : 'true');
+		entryBtn.title = on ? '导入存档包（网页入口）' : '游戏启动完成后可用';
+	};
+
+	// 引擎未挂回调前保持禁用/隐藏，避免加载失败屏上误点
+	window.__PP_setImportEntryEnabled(false);
+
 	cancelBtn.addEventListener('click', function () {
 		finish('cancel');
 	});
 
 	if (entryBtn) {
 		entryBtn.addEventListener('click', function () {
+			if (!window.__PP_importReady) return;
 			// 真实用户手势：直接打开同一导入层
 			window.__PP_beginImportSave();
 		});
