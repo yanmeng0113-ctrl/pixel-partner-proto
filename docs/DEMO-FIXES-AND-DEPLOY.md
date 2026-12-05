@@ -2,12 +2,12 @@
 
 线上试玩与识别接口已随合并 PR 发布。本文记录**当前发布方式**。不要再按「合并前」或从 Google Drive 拉包的旧说明操作。
 
-## 现状（截至 Round2 发布提交 `ac2c55bdb5a4398d6654b9624f73a5ea7fbb380c`）
+## 现状（截至 Round3 合并提交 `6c17ab10c62791a0bf06686e3a83f2531cf2fac2`）
 
 - 试玩页（主入口）：https://yanmeng0113-ctrl.github.io/pixel-partner-proto/
 - 识别 Worker：https://pixel-partner-recognize.yanmeng0113.workers.dev
-- 游戏内容合并提交：`0c95983d4354b620b8ba3f63a419ea53a7be01b7`（PR #10）；Pages 包 sha256 更新提交：`ac2c55b`
-- 线上文件（Zeno / 现网核对）：`index.html` sha256 `74ffa6e6…`（4257 B）；`index.pck` `35c3a670…`（9198512 B ≈ 8.77 MiB）；`index.wasm` `e4a43dba…`（43699190 B ≈ 41.67 MiB）
+- Round3 合并提交：`6c17ab10c62791a0bf06686e3a83f2531cf2fac2`（PR #11）；游戏内容含自定义瘦 wasm 模板。Pages 包 sha256 见 workflow。
+- 线上文件将随本轮 Pages 部署更新为：`index.pck` ≈ 8.77 MiB；`index.wasm` ≈ 29.73 MiB（仍 > 25 MiB，未上 CF Pages）。
 - Pages 流水线从 Release 标签 `pages-web-build` 拉 `build.zip`（根目录须为 `web/`），按 `deploy-pages.yml` 内 sha256 校验。部署前 job `gate` 必须通过 `cd backend && npm test` 与 `node qa/check-credits.js`。
 - Worker etag（Round2）：`dde6d7070d0988cb717a9f5c43b295e8678872306124235d90167b9e3002b750`（约 2026-12-05 08:58:46 Asia/Shanghai）
 - 完整 Noto CJK TTC：Release `source-assets-fonts`；试玩只用仓库内子集字体。
