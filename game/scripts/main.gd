@@ -2266,7 +2266,7 @@ func _build_credits() -> void:
 	v.add_theme_constant_override("separation", 10)
 	credits_layer.add_child(v)
 	v.add_child(lbl("样本照片致谢", 26, Color(1.0, 0.85, 0.4)))
-	var intro := "演示用样本照片全部来自 Wikimedia Commons，许可为 CC BY、CC BY-SA 或公有领域。作者与许可按来源页面登记；完整链接见致谢清单。"
+	var intro := "演示用样本照片全部来自 Wikimedia Commons，许可为 CC BY、CC BY-SA 或公有领域。作者与许可按来源页面登记；完整链接见致谢清单。\n引擎：Godot 4.4.1（MIT）。字体：Noto Sans SC 子集（OFL 1.1）。识别演示：Built with Llama（Cloudflare Workers AI）；客户端不放共享密钥。详仓 docs/THIRD-PARTY.md 与 LICENSE。"
 	var credits = _load_sample_credits()
 	if typeof(credits) == TYPE_DICTIONARY and String(credits.get("intro", "")) != "":
 		intro = String(credits["intro"])
@@ -2472,6 +2472,7 @@ func _build_settings() -> void:
 	v.add_theme_constant_override("separation", 12)
 	panel.add_child(v)
 	v.add_child(lbl("设置 / 存档", 24, Color(1.0, 0.85, 0.4)))
+	v.add_child(lbl("许可：仓库 LICENSE（MIT）｜Godot MIT｜Noto CJK OFL 1.1｜Built with Llama。详见 docs/THIRD-PARTY.md。", 13, Color(0.7, 0.75, 0.85)))
 	v.add_child(lbl("导出含进度 JSON 与已上传照片；换域名前请先备份。Web 端会申请持久存储。", 14, Color(0.8, 0.85, 0.95)))
 	var exp_b := btn("导出存档包", 240)
 	exp_b.pressed.connect(_export_save_bundle)

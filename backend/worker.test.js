@@ -13,6 +13,7 @@ import {
   RATE_PER_MINUTE,
   RATE_PER_DAY,
   GLOBAL_AI_PER_DAY,
+  BUDGET_WARN_REMAINING,
   MAX_BODY_BYTES,
   createMemoryLimiter,
   rateLimitSubject,
@@ -628,4 +629,12 @@ test("POST /recognize without Content-Length still enforces body size via stream
   assert.equal(res.status, 400);
   assert.deepEqual(await res.json(), { ok: false, reason: "bad_json" });
   assert.equal(called, false);
+});
+
+
+test("BUDGET_WARN_REMAINING stays below the public daily AI cap", () => {
+  assert.equal(typeof BUDGET_WARN_REMAINING, "number");
+  assert.ok(BUDGET_WARN_REMAINING > 0);
+  assert.ok(BUDGET_WARN_REMAINING < GLOBAL_AI_PER_DAY);
+  assert.equal(GLOBAL_AI_PER_DAY, 80);
 });

@@ -2,20 +2,36 @@
 
 实拍收服像素宠物：遇见 → 拍照收服 → 按花色匹配已有像素形象 → 喂养培养升级 → 学技能 → 打怪探索 → 二段进化。
 
-- **在线试玩**：https://yanmeng0113-ctrl.github.io/pixel-partner-proto/（Actions 从 GitHub Release `pages-web-build` 部署 Web 构建）
-- **当前线上包对应的仓库提交**：`0c95983d4354b620b8ba3f63a419ea53a7be01b7`（Round2 PR #10 合并；pck≈8.8MiB，wasm≈41.7MiB 仍超 CF Pages 单文件约 25MiB 上限，需后续自定义模板/wasm-opt）
+- **在线试玩（主入口）**：https://yanmeng0113-ctrl.github.io/pixel-partner-proto/（Actions 从 GitHub Release `pages-web-build` 部署 Web 构建）
+- **当前线上包对应的仓库提交**：`ac2c55bdb5a4398d6654b9624f73a5ea7fbb380c`（Round2 发布 sha；游戏内容合并于 `0c95983` / PR #10。Round3 发布后会再更新本段与哈希）
 - **引擎**：Godot 4.4.1（Web 导出，thread support off）
+- **许可**：见根目录 `LICENSE`（MIT）与 `docs/THIRD-PARTY.md`（Godot MIT、Noto CJK OFL 1.1、Built with Llama）
 - **设计基线**：GDD v3.2 冻结稿（框架案/完整包存于制作目录，未随仓发布）
 
 ## 仓库内容
 
 | 路径 | 内容 |
 |---|---|
-| `game/` | Godot 工程源码：`project.godot`、`main.tscn`、`scripts/`（gamedata 数值表 / state 存档 / main 全流程 UI 与战斗）、`samples/index.json` 样本索引、`samples/credits.json` 样本致谢 |
-| `backend/` | 识别 Worker 源码、Durable Object 限流与本地单测。发布步骤见 `docs/DEMO-FIXES-AND-DEPLOY.md` |
-| `docs/` | 素材包三份 MANIFEST（物种一段 / 二段进化 / 背景图标）＋样本照片来源清单（Wikimedia Commons 开放许可，逐张登记） |
-| `qa/` | 无头实玩驱动 `drive.js` ＋全程步骤 `stepsFINAL2.json`（收服→喂养→学技能→进化→委托→战斗→重进存档） |
-| `.github/workflows/` | 部署流水线：拉取 Web 构建包 → 校验 sha256 → 发布 GitHub Pages |
+| `game/` | Godot 工程：脚本、Web 壳、`assets/`、`samples/`、简体子集字体 `NotoSansSC-Subset.otf` + OFL |
+| `backend/` | 识别 Worker、Durable Object 限流、单测。发布见 `docs/DEMO-FIXES-AND-DEPLOY.md` |
+| `docs/` | MANIFEST、样本致谢、`THIRD-PARTY.md`、竖屏方案、部署说明 |
+| `qa/` | `check-credits.js`、无头 `drive.js`、Godot 回归脚本 |
+| `.github/workflows/` | `ci.yml`（PR/`main`：`npm test` + `check-credits`）；`deploy-pages.yml`（同样门槛通过后才部署 Pages） |
+
+## 干净克隆如何取资源并导出
+
+1. `git clone https://github.com/yanmeng0113-ctrl/pixel-partner-proto.git && cd pixel-partner-proto`
+2. 安装 **Godot 4.4.1**（与现网一致）。仓库已含 `game/assets/`、`game/samples/` 图片与 `game/NotoSansSC-Subset.otf`。
+3. （可选）完整 Noto Sans CJK TTC 制作源：从 Release 标签 **`source-assets-fonts`** 下载，放到 `game/` 仅供本地裁剪；**不要**打进 `pages-web-build`（导出预设已排除 `*NotoSansCJK*`）。
+4. 用 Godot 打开 `game/`，按 Web 预设导出到例如 `../build/web/index.html`（先清空过期的 `build/web`）。thread support 保持关闭；自定义 HTML 壳为 `web_shell.html`。
+5. 将导出目录打成根目录为 `web/` 的 `build.zip`，上传到 Release `pages-web-build`，更新 `.github/workflows/deploy-pages.yml` 中的 sha256，再部署。细节：`docs/DEMO-FIXES-AND-DEPLOY.md`。
+
+本地门槛（与 CI 相同）：
+
+```bash
+cd backend && npm test
+node qa/check-credits.js
+```
 
 ## 素材纪律
 
@@ -23,16 +39,15 @@
 
 ## 已知边界（原型口径）
 
-- 上传照片在本原型中为识别物种/花色后按花色**匹配已有像素形象**，原图进入玩家当前浏览器的本地档案；不是按这张照片即时生成独一无二的像素宠。离线重绘管线为后续事项。
-- 识别走公开演示接口：Worker **自身不落盘保存照片**，但会把图像发给 Cloudflare Workers AI；模型服务商的保留与处理策略以官方条款为准。客户端不放置「生产密钥」冒充完整鉴权。
-- 一期只做二段进化；溪流湿地章节为二期。
-- 本构建为 Web 验证版；正式容器（微信小程序）为后续阶段。
-- 识别接口的 Origin 白名单只拦浏览器跨站，不是鉴权；`curl` 伪造 Origin 仍可能通过。详情见 `docs/DEMO-FIXES-AND-DEPLOY.md`。
-- 样本照片来自 Wikimedia Commons（CC BY / BY-SA / GFDL / 公有领域），游戏内「样本致谢」与 `docs/SAMPLE-SOURCES.md` 列出作者与许可。重新导出并部署后，公开试玩页才能看到署名。
+- 上传照片在本原型中为识别物种/花色后按花色**匹配已有像素形象**，原图进入玩家当前浏览器的本地档案；不是按这张照片即时生成独一无二的像素宠。
+- 识别走公开演示接口：Worker **自身不落盘保存照片**，但会把图像发给 Cloudflare Workers AI（**Built with Llama**）；客户端不放置共享密钥。全站共同日预算 **80** 次实际调模型（不调高）；接近用尽时 Worker 打 `recog_budget_warn` / `recog_budget_exhausted` 日志（免费 Workers 日志口径，无单独付费告警通道）。
+- Origin 白名单只拦浏览器跨站，不是鉴权。不同试玩 Origin（例如未来的 `*.pages.dev` 与 `github.io`）存档不互通，需用游戏内导出/导入迁移。
+- 一期只做二段进化；溪流湿地章节为二期。本构建为 Web 验证版。
+- 样本照片来自 Wikimedia Commons，见「样本致谢」与 `docs/CREDITS.md`。
 
-## 第二轮备注（体积 / 手机）
+## 体积 / 手机
 
-- 试玩页目标：`index.pck` ≤ 15 MiB；字体为简体子集（GB2312+ASCII+局内符号，取自 Noto Sans CJK SC，见 `game/NotoSansSC-Subset.otf` 与 `game/NotoSansSC-OFL.txt`）。完整 TTC 源字体过大，以独立 Release 附件提供，不进入 `pages-web-build`。
-- `game/assets/` 与 `game/samples/` 图片已纳入仓库（背景 WebP、样本长边≤800）。
-- 手机请横屏游玩；竖屏会显示遮罩。完整竖屏布局仅规划，本轮不实施。
-- 同一张照片（按内容摘要+本机盐）只能收服一次；裁剪/另存可绕过，本批不处理。
+- 目标：`index.pck` ≤ 15 MiB。Round2 现网约 **8.77 MiB**。
+- `index.wasm` 官方模板约 **41.67 MiB**，超过 Cloudflare Pages 免费单文件约 25 MiB 上限；Round3 尝试自定义 `optimize=size` + `disable_3d` 模板 / `wasm-opt`。若仍超限，**不以原样部署 CF Pages**，继续以 github.io 为主入口。
+- 手机请横屏；竖屏遮罩。完整竖屏布局见 `docs/MOBILE-PORTRAIT-PLAN.md`（未实施）。
+- 同一张照片（内容摘要+本机盐）只能收服一次；裁剪/另存可绕过，本批不处理。

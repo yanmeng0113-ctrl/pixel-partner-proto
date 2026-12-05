@@ -1,16 +1,38 @@
 # 演示包修复：现状与再次发布步骤
 
-线上试玩与识别接口已经随已合并的 PR #1 及其后续提交发布。本文记录**当前发布方式**，以及后续改动要怎样才能上到现网。不要再按「合并前」或从 Google Drive 拉包的旧说明操作。
+线上试玩与识别接口已随合并 PR 发布。本文记录**当前发布方式**。不要再按「合并前」或从 Google Drive 拉包的旧说明操作。
 
-## 现状（截至 main `0a765c41399e578337c81589f8e5fac105ce33d7`）
+## 现状（截至 Round2 发布提交 `ac2c55bdb5a4398d6654b9624f73a5ea7fbb380c`）
 
-- 试玩页：https://yanmeng0113-ctrl.github.io/pixel-partner-proto/
+- 试玩页（主入口）：https://yanmeng0113-ctrl.github.io/pixel-partner-proto/
 - 识别 Worker：https://pixel-partner-recognize.yanmeng0113.workers.dev
-- Pages 流水线从本仓库 GitHub Release 标签 `pages-web-build` 拉取 `build.zip`，按 `.github/workflows/deploy-pages.yml` 里的 sha256 校验后发布。**不是**从 Google Drive 拉包。
-- 当前线上 Web 构建对应 Round2 合并提交 `0c95983d4354b620b8ba3f63a419ea53a7be01b7`（PR #10；index.pck≈8.8MiB≤15MiB；index.wasm≈41.7MiB 仍超约 25MiB 单文件上限）。识别 Worker 随 Round2 流式硬限/结构解码安全修复一并部署。
-- 试玩目标：`index.pck` ≤ 15 MiB；wasm 若仍超 Cloudflare Pages 单文件约 25 MiB 上限须在发布说明中写明。手机竖屏仅遮罩提示横屏（完整竖屏布局见 `docs/MOBILE-PORTRAIT-PLAN.md`，本轮不实施）。
-- 之后若改了 `game/`，**需重新用 Godot 4.4.1 导出 Web、更新 Release 与 sha256、再部署 Pages 后，现网试玩才会生效**。
-- 之后若改了 `backend/`，**需另行部署识别 Worker 后才会在现网生效**。本轮不部署 Worker。
+- 游戏内容合并提交：`0c95983d4354b620b8ba3f63a419ea53a7be01b7`（PR #10）；Pages 包 sha256 更新提交：`ac2c55b`
+- 线上文件（Zeno / 现网核对）：`index.html` sha256 `74ffa6e6…`（4257 B）；`index.pck` `35c3a670…`（9198512 B ≈ 8.77 MiB）；`index.wasm` `e4a43dba…`（43699190 B ≈ 41.67 MiB）
+- Pages 流水线从 Release 标签 `pages-web-build` 拉 `build.zip`（根目录须为 `web/`），按 `deploy-pages.yml` 内 sha256 校验。部署前 job `gate` 必须通过 `cd backend && npm test` 与 `node qa/check-credits.js`。
+- Worker etag（Round2）：`dde6d7070d0988cb717a9f5c43b295e8678872306124235d90167b9e3002b750`（约 2026-12-05 08:58:46 Asia/Shanghai）
+- 完整 Noto CJK TTC：Release `source-assets-fonts`；试玩只用仓库内子集字体。
+- 之后改 `game/` 须重新 Godot 4.4.1 导出、更新 Release/sha256、再部署 Pages；改 `backend/` 须另行部署 Worker。
+
+## 公开识别额度监控（免费口径）
+
+- 全站共同日预算固定 **80** 次实际 Workers AI 调用（不调高）。预检拒绝不计入。
+- 剩余 ≤ `BUDGET_WARN_REMAINING`（默认 10）时 Worker `console.warn` JSON：`type=recog_budget_warn`；用尽为 `recog_budget_exhausted`。在 Cloudflare 仪表盘查看 Workers 日志即可；不引入付费告警产品，也不把共享密钥放进客户端。
+
+## wasm 压缩尝试（Round3）
+
+目标：`index.wasm` 原始体积 < 25 MiB，以便免费 Cloudflare Pages 单文件限制。
+
+已试（Godot 4.4.1 源码 + emscripten 3.1.64，均 `threads=no`）：
+
+| 手段 | 约略结果 |
+|---|---|
+| 官方模板 | ≈ 41.67 MiB |
+| `optimize=size disable_3d=yes production=yes` | ≈ 34 MiB |
+| + 关 glTF/basis/多玩家/XR 等模块 + fallback 文本服务器 | ≈ 29.7–31 MiB |
+| 对上述产物 `wasm-opt -Oz`（开 EH 等特性） | 最优 ≈ **27.57 MiB** |
+| `lto=full` + `disable_advanced_gui` | 链接阶段 SIGKILL（内存不足），未产出 |
+
+结论：仍 **高于 25 MiB**。按计划 **不** 原样部署 Cloudflare Pages，**不** 改用付费对象存储；主入口保持 github.io。自定义模板 zip 在 `game/export_templates/web_release_nothreads_ultralean.zip`（约 30 MiB wasm，较官方更小）。CJK 改用 fallback 文本服务器 + 子集字体，需人工回归字形。
 
 ## 1. 识别 Worker
 

@@ -25,6 +25,8 @@ export const FEATURE_MAX_COUNT = 4;
 export const RATE_PER_MINUTE = 8;
 export const RATE_PER_DAY = 40;
 export const GLOBAL_AI_PER_DAY = 80;
+/** 剩余次数 ≤ 该值时打预算告警日志（不调高额度；无付费告警通道时以 Workers 日志为准）。 */
+export const BUDGET_WARN_REMAINING = 10;
 export const MAX_BODY_BYTES = 3_000_000; // ~3MB raw request before full JSON parse
 export const MIN_IMAGE_SIDE = 32;
 export const SOLID_BYTES_PER_PIXEL = 0.02;
@@ -394,11 +396,35 @@ export class RecogLimiter {
     const used = data.global[String(day)] || 0;
     if (used >= GLOBAL_AI_PER_DAY) {
       await this._save(data);
+      console.warn(
+        JSON.stringify({
+          type: "recog_budget_exhausted",
+          day: String(day),
+          used,
+          limit: GLOBAL_AI_PER_DAY,
+          remaining: 0,
+          msg: "public recog AI daily budget exhausted",
+        })
+      );
       return { ok: false, reason: "budget", used };
     }
-    data.global[String(day)] = used + 1;
+    const next = used + 1;
+    data.global[String(day)] = next;
     await this._save(data);
-    return { ok: true, reason: null, used: used + 1 };
+    const remaining = GLOBAL_AI_PER_DAY - next;
+    if (remaining <= BUDGET_WARN_REMAINING) {
+      console.warn(
+        JSON.stringify({
+          type: "recog_budget_warn",
+          day: String(day),
+          used: next,
+          limit: GLOBAL_AI_PER_DAY,
+          remaining,
+          msg: "public recog AI daily budget nearing exhaustion; not raising the 80/day cap",
+        })
+      );
+    }
+    return { ok: true, reason: null, used: next };
   }
 }
 
