@@ -1,7 +1,7 @@
 extends Control
 
 ## 《像素拍档》主界面与全部流程（单场景，代码构建 UI）
-## deploy-stamp: 2026-12-05-import-defer-register
+## deploy-stamp: 2026-12-05-import-mailbox
 ## 核心循环：遇见→拍照收服→匹配已有形象→喂养培养升级→学技能→打怪探索→二段进化＋生境委托
 
 const PET_DIR := "res://assets/pets/"
@@ -50,11 +50,8 @@ var credits_layer: Control = null
 var settings_layer: Control = null
 var bt_swap_layer: Control = null
 var _export_cb: JavaScriptObject = null
-var _import_cb: JavaScriptObject = null
-var _import_cancel_cb: JavaScriptObject = null
-var _import_busy_cb: JavaScriptObject = null
 var _import_ui_busy: bool = false
-var _import_callbacks_ready: bool = false
+var _import_poll_timer: Timer = null
 
 const RECOG_URL_DEFAULT := "https://pixel-partner-recognize.yanmeng0113.workers.dev/recognize"
 
@@ -89,7 +86,7 @@ func _ready() -> void:
 	elif State.pets().is_empty():
 		toast("欢迎来到《像素拍档》！先去「收服新伙伴」，把现实里的小家伙变成像素拍档吧。", 6.0)
 	_build_settings()
-	# 切勿在 _ready 同步 create_callback：会在首帧 UI/字体阶段打崩 wasm（null function）
+	# 导入走页面信箱轮询；进小屋后只启用 HTML 入口并启动 Timer
 	call_deferred("_deferred_boot_web_import")
 	_request_persistent_storage()
 	_publish_qa_hook()
@@ -2820,32 +2817,44 @@ func _web_window():
 	return JavaScriptBridge.get_interface("window")
 
 func _deferred_boot_web_import() -> void:
-	# 小屋已展示后再等两帧，避开 TextServer/首帧 UI；失败只禁用网页入口，不阻断游戏
+	# 小屋已显示后再启用入口与信箱轮询；导入路径不再创建 JS 回调
 	await get_tree().process_frame
 	await get_tree().process_frame
 	if not is_inside_tree():
 		return
-	if _register_web_import_callbacks():
-		_set_html_import_entry_enabled(true)
+	_start_import_mailbox_poll()
+	_set_html_import_entry_enabled(true)
 
-func _register_web_import_callbacks() -> bool:
-	# 供设置按钮与 HTML「导入存档」共用；可在小屋显示后多次重挂
+func _start_import_mailbox_poll() -> void:
 	if not OS.has_feature("web"):
-		return false
+		return
+	if _import_poll_timer != null:
+		return
+	_import_poll_timer = Timer.new()
+	_import_poll_timer.wait_time = 0.2
+	_import_poll_timer.one_shot = false
+	_import_poll_timer.autostart = true
+	add_child(_import_poll_timer)
+	_import_poll_timer.timeout.connect(_poll_import_mailbox)
+
+func _poll_import_mailbox() -> void:
 	var win = _web_window()
 	if win == null:
-		return false
-	_import_cb = JavaScriptBridge.create_callback(_on_import_web_file)
-	_import_cancel_cb = JavaScriptBridge.create_callback(_on_import_web_cancel)
-	_import_busy_cb = JavaScriptBridge.create_callback(_on_import_busy_notify)
-	if _import_cb == null or _import_cancel_cb == null:
-		_import_callbacks_ready = false
-		return false
-	win.__pp_import_cb = _import_cb
-	win.__pp_import_cancel_cb = _import_cancel_cb
-	win.__pp_import_busy_cb = _import_busy_cb
-	_import_callbacks_ready = true
-	return true
+		return
+	var busy_flag := str(win.__pp_import_busy_flag) if win.__pp_import_busy_flag != null else ""
+	if busy_flag == "1":
+		_import_ui_busy = true
+	var ev := str(win.__pp_import_event) if win.__pp_import_event != null else ""
+	if ev.strip_edges() == "":
+		return
+	var payload := str(win.__pp_import_payload) if win.__pp_import_payload != null else ""
+	win.__pp_import_event = ""
+	win.__pp_import_payload = ""
+	win.__pp_import_busy_flag = ""
+	if ev == "ok":
+		_on_import_web_file_text(payload)
+	elif ev == "cancel":
+		_on_import_web_cancel()
 
 func _set_html_import_entry_enabled(on: bool) -> void:
 	var win = _web_window()
@@ -2855,14 +2864,10 @@ func _set_html_import_entry_enabled(on: bool) -> void:
 	if win.__PP_setImportEntryEnabled != null:
 		win.__PP_setImportEntryEnabled(on)
 
-func _on_import_busy_notify(_args: Array = []) -> void:
-	_import_ui_busy = true
-
 func _web_import_overlay_open() -> bool:
 	var win = _web_window()
 	if win == null or win.__PP_importOverlayOpen == null:
 		return false
-	# 禁止 eval 读 DOM；走页面 window 接口
 	var v = win.__PP_importOverlayOpen()
 	return str(v).strip_edges() == "1"
 
@@ -2876,17 +2881,18 @@ func _web_import_is_active() -> bool:
 func _force_close_import_ui() -> void:
 	_import_ui_busy = false
 	var win = _web_window()
-	if win != null and win.__PP_cancelImportSave != null:
-		# GDScript 方法调用语法，禁止 .call()（那是 Object.call）
+	if win == null:
+		return
+	if win.__PP_cancelImportSave != null:
+		# GDScript 方法调用，禁止 .call()
 		win.__PP_cancelImportSave()
-	if _register_web_import_callbacks():
-		_set_html_import_entry_enabled(true)
+	win.__pp_import_event = ""
+	win.__pp_import_payload = ""
+	win.__pp_import_busy_flag = ""
 
 func _begin_web_import_overlay() -> bool:
 	var win = _web_window()
 	if win == null:
-		return false
-	if not _register_web_import_callbacks():
 		return false
 	_set_html_import_entry_enabled(true)
 	if win.__PP_beginImportSave == null:
@@ -2901,13 +2907,11 @@ func _import_save_bundle() -> void:
 	if OS.has_feature("web"):
 		if _import_ui_busy and _web_import_overlay_open():
 			return
-		# 打开 web_shell 预置导入层；页面另有 HTML「导入存档」入口（真实点击手势）
 		_import_ui_busy = true
 		var opened := _begin_web_import_overlay()
 		if not opened:
 			_import_ui_busy = false
-			if _register_web_import_callbacks():
-				_set_html_import_entry_enabled(true)
+			_set_html_import_entry_enabled(true)
 			toast("导入层未能打开，请改用左下角「导入存档」，或硬刷新后再试。", 4.5)
 			return
 		toast("请在弹出层选择存档包；也可使用左下角「导入存档」。", 3.5)
@@ -2916,9 +2920,12 @@ func _import_save_bundle() -> void:
 
 func _clear_import_web_hooks() -> void:
 	_import_ui_busy = false
-	# 回调保持可用：重新挂到 window，供 HTML 入口再次导入
-	if _register_web_import_callbacks():
-		_set_html_import_entry_enabled(true)
+	var win = _web_window()
+	if win == null:
+		return
+	win.__pp_import_event = ""
+	win.__pp_import_payload = ""
+	win.__pp_import_busy_flag = ""
 
 func _on_import_web_cancel(_args: Array = []) -> void:
 	_clear_import_web_hooks()
@@ -2928,12 +2935,11 @@ func _on_import_web_cancel(_args: Array = []) -> void:
 			move_child(toast_panel, get_child_count() - 1)
 	toast("已取消导入。", 2.0)
 
-func _on_import_web_file(args: Array) -> void:
+func _on_import_web_file_text(text: String) -> void:
 	_clear_import_web_hooks()
-	if args.is_empty():
+	if text.strip_edges() == "":
 		toast("未读到存档文件。", 3.0)
 		return
-	var text := String(args[0])
 	var parsed = JSON.parse_string(text)
 	if typeof(parsed) != TYPE_DICTIONARY:
 		toast("存档包无法解析。", 3.5)
