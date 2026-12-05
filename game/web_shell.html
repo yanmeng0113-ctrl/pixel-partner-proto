@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<!-- deploy-stamp:2026-12-05-import-native-picker -->
+<!-- deploy-stamp:2026-12-05-import-visible-label -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
 <title>$GODOT_PROJECT_NAME</title>
@@ -127,27 +127,26 @@ body {
 }
 #pp-import-card h2 { margin: 0 0 8px; font-size: 18px; color: #ffd27a; }
 #pp-import-card p { margin: 0 0 14px; font-size: 14px; line-height: 1.45; opacity: .92; }
-#pp-import-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+#pp-import-actions { position: relative; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+#pp-import-input {
+	/* 视觉隐藏：1px clip，勿铺满按钮点击面（Chromium 会拒开选择器） */
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	clip-path: inset(50%);
+	white-space: nowrap;
+	border: 0;
+}
 #pp-import-pick {
-	position: relative;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	overflow: hidden;
 	pointer-events: auto;
-}
-#pp-import-input {
-	/* 铺满 label；靠原生 file input 打开系统选择器，不要脚本 preventDefault */
-	position: absolute;
-	inset: 0;
-	width: 100%;
-	height: 100%;
-	margin: 0;
-	padding: 0;
-	opacity: 0;
 	cursor: pointer;
-	border: 0;
-	font-size: 0;
 }
 .pp-import-btn, #pp-import-cancel {
 	appearance: none;
@@ -228,10 +227,8 @@ $GODOT_HEAD_INCLUDE
 		<h2 id="pp-import-title">导入存档包</h2>
 		<p>请选择之前导出的 <code>pixel-partner-save.json</code>，或把存档文件拖到这里。取消或关闭选择器后可继续操作设置。</p>
 		<div id="pp-import-actions">
-			<label id="pp-import-pick" class="pp-import-btn">
-				<input type="file" id="pp-import-input" accept="application/json,.json,text/json">
-				选择文件
-			</label>
+			<input type="file" id="pp-import-input" accept="application/json,.json,text/json">
+			<label for="pp-import-input" id="pp-import-pick" class="pp-import-btn">选择文件</label>
 			<button type="button" id="pp-import-cancel">取消</button>
 		</div>
 	</div>
@@ -514,7 +511,7 @@ const engine = new Engine(GODOT_CONFIG);
 	// 引擎未启用前保持禁用/隐藏，避免加载失败屏上误点
 	window.__PP_setImportEntryEnabled(false);
 
-	// 不要给 #pp-import-pick 绑会阻断原生选文件的 click 处理：铺满 label 的 file input 自己打开系统选择器
+	// 可见 label[for] 激活视觉隐藏的 file input；不要绑阻断原生选文件的脚本
 
 	cancelBtn.addEventListener('click', function () {
 		finish('cancel');
