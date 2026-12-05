@@ -25,6 +25,7 @@ export const FEATURE_MAX_COUNT = 4;
 export const RATE_PER_MINUTE = 8;
 export const RATE_PER_DAY = 40;
 export const GLOBAL_AI_PER_DAY = 80;
+export const MAX_BODY_BYTES = 3_000_000; // ~3MB raw request before full JSON parse
 export const MIN_IMAGE_SIDE = 32;
 export const SOLID_BYTES_PER_PIXEL = 0.02;
 
@@ -443,63 +444,82 @@ export default {
   async fetch(request, env) {
     const origin = request.headers.get("Origin");
     const cors = corsHeaders(origin);
-    if (request.method === "OPTIONS") {
-      if (origin && !isAllowedOrigin(origin)) {
-        return new Response(null, { status: 403, headers: cors });
-      }
-      return new Response(null, { status: 204, headers: { ...cors, "Access-Control-Max-Age": "86400" } });
-    }
-    const url = new URL(request.url);
-    if (request.method === "GET" && url.pathname === "/") {
-      return new Response("pixel-partner-recognize ok", { headers: cors });
-    }
-    if (request.method !== "POST" || url.pathname !== "/recognize") {
-      return json({ ok: false, reason: "not_found" }, 404, cors);
-    }
-    const auth = authorizeRequest(request, env);
-    if (!auth.ok) return json({ ok: false, reason: "forbidden" }, 403, cors);
-    if (!clientIp(request)) {
-      return json({ ok: false, reason: "no_client_ip" }, 400, cors);
-    }
-    if (!(await rateLimitOk(request, env))) {
-      return json({ ok: false, reason: "rate_limited" }, 429, cors);
-    }
-    let body;
-    try { body = await request.json(); } catch { return json({ ok: false, reason: "bad_json" }, 400, cors); }
-    const b64 = String(body.image || "").replace(/^data:image\/[a-zA-Z]+;base64,/, "");
-    if (!b64 || b64.length > 2000000) return json({ ok: false, reason: "bad_image" }, 400, cors);
-    const bytes = b64ToBytes(b64);
-    if (!bytes) return json({ ok: false, reason: "bad_image" }, 400, cors);
-    const pre = precheckImage(bytes);
-    if (!pre.ok) {
-      // bad_image 与请求体无法解码同一口径（HTTP 400）；no_animal 等预检仍为 200
-      const status = pre.reason === "bad_image" ? 400 : 200;
-      return json({ ok: false, reason: pre.reason }, status, cors);
-    }
-    const budget = await consumeAiBudget(env);
-    if (!budget.ok) {
-      return json({ ok: false, reason: "budget" }, 429, cors);
-    }
-    let out;
     try {
-      const r = await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", { prompt: PROMPT, image: b64, max_tokens: 400 });
-      out = r.response;
+      if (request.method === "OPTIONS") {
+        if (origin && !isAllowedOrigin(origin)) {
+          return new Response(null, { status: 403, headers: cors });
+        }
+        return new Response(null, { status: 204, headers: { ...cors, "Access-Control-Max-Age": "86400" } });
+      }
+      const url = new URL(request.url);
+      if (request.method === "GET" && url.pathname === "/") {
+        return new Response("pixel-partner-recognize ok", { headers: cors });
+      }
+      if (request.method !== "POST" || url.pathname !== "/recognize") {
+        return json({ ok: false, reason: "not_found" }, 404, cors);
+      }
+      const auth = authorizeRequest(request, env);
+      if (!auth.ok) return json({ ok: false, reason: "forbidden" }, 403, cors);
+      if (!clientIp(request)) {
+        return json({ ok: false, reason: "no_client_ip" }, 400, cors);
+      }
+      if (!(await rateLimitOk(request, env))) {
+        return json({ ok: false, reason: "rate_limited" }, 429, cors);
+      }
+      const cl = request.headers.get("Content-Length");
+      if (cl != null && cl !== "") {
+        const n = Number(cl);
+        if (!Number.isFinite(n) || n < 0 || n > MAX_BODY_BYTES) {
+          return json({ ok: false, reason: "bad_json" }, 400, cors);
+        }
+      }
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return json({ ok: false, reason: "bad_json" }, 400, cors);
+      }
+      if (body === null || typeof body !== "object" || Array.isArray(body)) {
+        return json({ ok: false, reason: "bad_json" }, 400, cors);
+      }
+      const b64 = String(body.image || "").replace(/^data:image\/[a-zA-Z]+;base64,/, "");
+      if (!b64 || b64.length > 2000000) return json({ ok: false, reason: "bad_image" }, 400, cors);
+      const bytes = b64ToBytes(b64);
+      if (!bytes) return json({ ok: false, reason: "bad_image" }, 400, cors);
+      const pre = precheckImage(bytes);
+      if (!pre.ok) {
+        // bad_image 与请求体无法解码同一口径（HTTP 400）；no_animal 等预检仍为 200
+        const status = pre.reason === "bad_image" ? 400 : 200;
+        return json({ ok: false, reason: pre.reason }, status, cors);
+      }
+      const budget = await consumeAiBudget(env);
+      if (!budget.ok) {
+        return json({ ok: false, reason: "budget" }, 429, cors);
+      }
+      let out;
+      try {
+        const r = await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", { prompt: PROMPT, image: b64, max_tokens: 400 });
+        out = r.response;
+      } catch (e) {
+        return json({ ok: false, reason: "ai_error" }, 200, cors);
+      }
+      let obj = out;
+      if (typeof out === "string") {
+        const m = out.match(/\{[\s\S]*\}/);
+        try { obj = JSON.parse(m ? m[0] : out); } catch { return json({ ok: false, reason: "parse" }, 200, cors); }
+      }
+      const result = evaluateModelResult(obj);
+      if (!result.ok) return json({ ok: false, reason: result.reason }, 200, cors);
+      return json({
+        ok: true,
+        species: result.species,
+        coat: result.coat,
+        features: result.features,
+        confidence: result.confidence,
+      }, 200, cors);
     } catch (e) {
-      return json({ ok: false, reason: "ai_error" }, 200, cors);
+      // 任何未捕获异常也带 CORS，避免浏览器侧被当成跨域失败
+      return json({ ok: false, reason: "bad_json" }, 400, cors);
     }
-    let obj = out;
-    if (typeof out === "string") {
-      const m = out.match(/\{[\s\S]*\}/);
-      try { obj = JSON.parse(m ? m[0] : out); } catch { return json({ ok: false, reason: "parse" }, 200, cors); }
-    }
-    const result = evaluateModelResult(obj);
-    if (!result.ok) return json({ ok: false, reason: result.reason }, 200, cors);
-    return json({
-      ok: true,
-      species: result.species,
-      coat: result.coat,
-      features: result.features,
-      confidence: result.confidence,
-    }, 200, cors);
   },
 };

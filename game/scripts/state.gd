@@ -7,10 +7,12 @@ const SAVE_PATH := "user://save.json"
 const SAVE_TMP_PATH := "user://save.json.tmp"
 const UPLOAD_DIR := "user://uploads"
 const SAVE_VERSION := 1
+const EXPORT_FORMAT := "pixel-partner-save"
 
 var data: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 var load_warning: String = ""
+var save_error: String = ""
 
 signal state_changed
 
@@ -20,7 +22,7 @@ func _ready() -> void:
 
 func default_data() -> Dictionary:
 	return {
-		"version": 1,
+		"version": SAVE_VERSION,
 		"pets": [],
 		"active_pet": "",
 		"inventory": {"meat": 3, "grass": 3, "mix": 3, "book": 1, "evo_mat": 0},
@@ -36,6 +38,7 @@ func default_data() -> Dictionary:
 
 func load_game() -> void:
 	load_warning = ""
+	save_error = ""
 	if not FileAccess.file_exists(SAVE_PATH):
 		data = default_data()
 		return
@@ -48,8 +51,26 @@ func load_game() -> void:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		_fail_load_with_backup("存档已损坏，已备份原文件并使用默认进度。")
 		return
-	data = _merge_save(default_data(), parsed)
-	data["version"] = SAVE_VERSION
+	data = migrate_save(parsed)
+	var warn := _sanitize_pets()
+	_sanitize_active_pet()
+	_sanitize_commission()
+	if warn != "":
+		load_warning = warn
+		# 清洗后立刻落盘，避免下次启动反复报坏条目
+		save_game()
+
+func migrate_save(old_data: Dictionary) -> Dictionary:
+	# 版本链：以默认结构为底深合并，再按旧 version 逐步抬到 SAVE_VERSION。
+	# 当前仅 v0/缺省 → v1；日后加字段在此追加 case，不要只覆盖 version 数字。
+	var incoming: Dictionary = old_data.duplicate(true)
+	var from_ver := int(incoming.get("version", 0))
+	var merged: Dictionary = _merge_save(default_data(), incoming)
+	if from_ver < 1:
+		# v0 → v1：补齐 PR #8 起的顶层字段约定；进度已由深合并保留
+		pass
+	merged["version"] = SAVE_VERSION
+	return merged
 
 func _fail_load_with_backup(msg: String) -> void:
 	_backup_corrupt_save()
@@ -94,28 +115,282 @@ func _merge_save(base: Dictionary, incoming: Dictionary) -> Dictionary:
 			out[k] = iv
 	return out
 
-func save_game() -> void:
-	# 先写临时文件再替换，尽量原子写入
+func _default_pet_template(pid: String = "") -> Dictionary:
+	return {
+		"id": pid if pid != "" else "pet_recovered",
+		"species": "cat",
+		"coat": "tabby",
+		"name": "未命名",
+		"level": 1,
+		"xp": 0,
+		"float": 1.0,
+		"variant": false,
+		"stage": 1,
+		"bond": 0,
+		"skills": [],
+		"photo": "",
+		"photo_kind": "sample",
+		"voucher": false,
+		"guide_evo": false,
+		"battles": 0,
+		"tendency": {"wild": 0, "spirit": 0, "bond": 0},
+		"met_date": "",
+	}
+
+func _coat_exists(species: String, slug: String) -> bool:
+	for c in GameData.COATS.get(species, []):
+		if String(c.get("slug", "")) == slug:
+			return true
+	return false
+
+func _first_coat(species: String) -> String:
+	var arr: Array = GameData.COATS.get(species, [])
+	if arr.is_empty():
+		return "tabby"
+	return String(arr[0].get("slug", "tabby"))
+
+func _sanitize_one_pet(raw: Variant, idx: int) -> Dictionary:
+	# 返回空字典表示丢弃该条目
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {}
+	var p: Dictionary = raw
+	var out := _default_pet_template()
+	var pid := String(p.get("id", "")).strip_edges()
+	if pid == "":
+		pid = "pet_recovered_%d" % idx
+	out["id"] = pid
+	var sp := String(p.get("species", ""))
+	if not GameData.SPECIES.has(sp):
+		# 物种无效：无法可靠恢复，丢弃
+		return {}
+	out["species"] = sp
+	var coat := String(p.get("coat", ""))
+	if not _coat_exists(sp, coat):
+		coat = _first_coat(sp)
+	out["coat"] = coat
+	var nm := String(p.get("name", "")).strip_edges()
+	out["name"] = nm if nm != "" else GameData.SPECIES[sp]["name"]
+	out["level"] = clampi(int(p.get("level", 1)), 1, 30)
+	out["xp"] = maxi(0, int(p.get("xp", 0)))
+	out["float"] = clampf(float(p.get("float", 1.0)), 0.85, 1.15)
+	out["variant"] = bool(p.get("variant", false))
+	out["stage"] = 2 if int(p.get("stage", 1)) >= 2 else 1
+	out["bond"] = maxi(0, int(p.get("bond", 0)))
+	var skills: Array = []
+	var raw_skills = p.get("skills", [])
+	if typeof(raw_skills) == TYPE_ARRAY:
+		for sid in raw_skills:
+			var s := String(sid)
+			if GameData.LEARNABLE.has(s) and not skills.has(s):
+				skills.append(s)
+	out["skills"] = skills
+	out["photo"] = String(p.get("photo", ""))
+	var pk := String(p.get("photo_kind", "sample"))
+	if pk != "upload" and pk != "sample" and pk != "wild":
+		pk = "sample"
+	out["photo_kind"] = pk
+	out["voucher"] = bool(p.get("voucher", false))
+	out["guide_evo"] = bool(p.get("guide_evo", false))
+	out["battles"] = maxi(0, int(p.get("battles", 0)))
+	var tend = p.get("tendency", {})
+	var t_out := {"wild": 0, "spirit": 0, "bond": 0}
+	if typeof(tend) == TYPE_DICTIONARY:
+		t_out["wild"] = maxi(0, int(tend.get("wild", 0)))
+		t_out["spirit"] = maxi(0, int(tend.get("spirit", 0)))
+		t_out["bond"] = maxi(0, int(tend.get("bond", 0)))
+	out["tendency"] = t_out
+	out["met_date"] = String(p.get("met_date", ""))
+	return out
+
+func _sanitize_pets() -> String:
+	var raw_pets = data.get("pets", [])
+	if typeof(raw_pets) != TYPE_ARRAY:
+		data["pets"] = []
+		return "存档中的伙伴列表无效，已清空并保留其余进度。"
+	var cleaned: Array = []
+	var dropped := 0
+	var fixed := 0
+	var seen_ids: Dictionary = {}
+	for i in raw_pets.size():
+		var before = raw_pets[i]
+		var pet := _sanitize_one_pet(before, i)
+		if pet.is_empty():
+			dropped += 1
+			continue
+		var pid := String(pet["id"])
+		if seen_ids.has(pid):
+			pid = "%s_%d" % [pid, i]
+			pet["id"] = pid
+			fixed += 1
+		seen_ids[pid] = true
+		# 与清洗前比，字段被纠正则记一次
+		if typeof(before) == TYPE_DICTIONARY:
+			if String(before.get("species", "")) != String(pet["species"]) \
+					or String(before.get("coat", "")) != String(pet["coat"]) \
+					or int(before.get("level", 0)) != int(pet["level"]) \
+					or int(before.get("stage", 0)) != int(pet["stage"]):
+				fixed += 1
+		cleaned.append(pet)
+	data["pets"] = cleaned
+	if dropped > 0 or fixed > 0:
+		var parts: Array = []
+		if dropped > 0:
+			parts.append("丢弃 %d 条无效伙伴" % dropped)
+		if fixed > 0:
+			parts.append("已修正部分字段")
+		return "存档伙伴数据已清洗（%s）。" % "，".join(parts)
+	return ""
+
+func _sanitize_active_pet() -> void:
+	var ap := String(data.get("active_pet", ""))
+	if ap != "" and not get_pet(ap).is_empty():
+		return
+	if data["pets"].size() > 0:
+		data["active_pet"] = String(data["pets"][0]["id"])
+	else:
+		data["active_pet"] = ""
+
+
+func _as_bool(v: Variant) -> bool:
+	match typeof(v):
+		TYPE_BOOL:
+			return v
+		TYPE_INT, TYPE_FLOAT:
+			return int(v) != 0
+		TYPE_STRING:
+			var s := String(v).strip_edges().to_lower()
+			return s in ["1", "true", "yes", "y", "on"]
+		_:
+			return false
+
+func _sanitize_commission() -> void:
+	var c = data.get("commission", {})
+	if typeof(c) != TYPE_DICTIONARY:
+		data["commission"] = {}
+		return
+	if c.is_empty():
+		return
+	var idx := int(c.get("idx", 0))
+	if idx < 0 or idx >= GameData.COMMISSIONS.size():
+		c["idx"] = 0
+	c["done"] = _as_bool(c.get("done", false))
+	c["claimed"] = _as_bool(c.get("claimed", false))
+	c["date"] = String(c.get("date", ""))
+	data["commission"] = c
+
+func save_game() -> bool:
+	# 先写临时文件再替换，尽量原子写入。失败时保留旧档，返回 false。
+	save_error = ""
 	var f := FileAccess.open(SAVE_TMP_PATH, FileAccess.WRITE)
 	if f == null:
+		save_error = "无法写入临时存档，请重试或导出备份。"
 		emit_signal("state_changed")
-		return
+		return false
 	f.store_string(JSON.stringify(data))
 	f.flush()
 	f.close()
 	var da := DirAccess.open("user://")
-	if da:
-		var renamed := da.rename("save.json.tmp", "save.json")
-		if renamed != OK:
-			# 部分平台 rename 不能覆盖，先删再改名
-			if FileAccess.file_exists(SAVE_PATH):
-				da.remove("save.json")
-			da.rename("save.json.tmp", "save.json")
+	if da == null:
+		save_error = "无法访问存档目录，请重试或导出备份。"
+		emit_signal("state_changed")
+		return false
+	var renamed := da.rename("save.json.tmp", "save.json")
+	if renamed != OK:
+		# 部分平台 rename 不能覆盖，先删再改名
+		if FileAccess.file_exists(SAVE_PATH):
+			da.remove("save.json")
+		renamed = da.rename("save.json.tmp", "save.json")
+	if renamed != OK:
+		save_error = "存档替换失败，旧档仍保留。请重试或导出备份。"
+		emit_signal("state_changed")
+		return false
 	emit_signal("state_changed")
+	return true
 
-func reset_game() -> void:
+func reset_game(clear_uploads: bool = false) -> void:
 	data = default_data()
+	if clear_uploads:
+		_clear_uploads()
 	save_game()
+
+func _clear_uploads() -> void:
+	var da := DirAccess.open(UPLOAD_DIR)
+	if da == null:
+		return
+	da.list_dir_begin()
+	var n := da.get_next()
+	while n != "":
+		if n != "." and n != "..":
+			da.remove(n)
+		n = da.get_next()
+	da.list_dir_end()
+
+func list_upload_files() -> Array:
+	var out: Array = []
+	var da := DirAccess.open(UPLOAD_DIR)
+	if da == null:
+		return out
+	da.list_dir_begin()
+	var n := da.get_next()
+	while n != "":
+		if n != "." and n != ".." and not da.current_is_dir():
+			out.append(n)
+		n = da.get_next()
+	da.list_dir_end()
+	return out
+
+func export_bundle() -> Dictionary:
+	# JSON 进度 + 已上传照片（base64），供换设备/换域名前备份
+	var uploads: Dictionary = {}
+	for name in list_upload_files():
+		var path := UPLOAD_DIR + "/" + String(name)
+		var f := FileAccess.open(path, FileAccess.READ)
+		if f == null:
+			continue
+		var raw := f.get_buffer(f.get_length())
+		f.close()
+		uploads[String(name)] = Marshalls.raw_to_base64(raw)
+	return {
+		"format": EXPORT_FORMAT,
+		"version": SAVE_VERSION,
+		"exported_at": Time.get_datetime_string_from_system(),
+		"save": data.duplicate(true),
+		"uploads": uploads,
+	}
+
+func import_bundle(bundle: Dictionary) -> bool:
+	if String(bundle.get("format", "")) != EXPORT_FORMAT:
+		save_error = "不是《像素拍档》存档包。"
+		return false
+	var save_part = bundle.get("save", null)
+	if typeof(save_part) != TYPE_DICTIONARY:
+		save_error = "存档包缺少进度数据。"
+		return false
+	data = migrate_save(save_part)
+	var warn := _sanitize_pets()
+	_sanitize_active_pet()
+	_sanitize_commission()
+	# 恢复上传照片
+	var ups = bundle.get("uploads", {})
+	if typeof(ups) == TYPE_DICTIONARY and not ups.is_empty():
+		DirAccess.make_dir_recursive_absolute(UPLOAD_DIR)
+		for k in ups.keys():
+			var b64 := String(ups[k])
+			var raw := Marshalls.base64_to_raw(b64)
+			if raw.is_empty():
+				continue
+			var safe := String(k).get_file()
+			if safe == "" or safe.contains(".."):
+				continue
+			var f := FileAccess.open(UPLOAD_DIR + "/" + safe, FileAccess.WRITE)
+			if f:
+				f.store_buffer(raw)
+				f.close()
+	if not save_game():
+		return false
+	if warn != "":
+		load_warning = warn
+	return true
 
 # ---------- 宠物 ----------
 func pets() -> Array:
