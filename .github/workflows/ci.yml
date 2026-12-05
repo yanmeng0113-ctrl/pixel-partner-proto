@@ -28,6 +28,8 @@ jobs:
         run: node qa/check-shell-source.js
       - name: check web import picker shell hooks
         run: node qa/check-import-shell.js
+      - name: check import overlay GDScript unlock guards
+        run: node qa/check-import-overlay-gdscript.js
       - name: reject deprecated APIs removed under megalean deprecated=no
         run: node qa/check-no-deprecated-apis.js
       - name: reject known-bad live HTML fixture

@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = 'game/web_shell.html';
 const html = fs.readFileSync(path, 'utf8');
-const need = ['$GODOT_URL', '$GODOT_CONFIG', '$GODOT_THREADS_ENABLED', '$GODOT_HEAD_INCLUDE', 'new Engine', 'startGame', 'id="canvas"', 'pp-import-input', '__PP_beginImportSave', '__PP_cancelImportSave'];
+const need = ['$GODOT_URL', '$GODOT_CONFIG', '$GODOT_THREADS_ENABLED', '$GODOT_HEAD_INCLUDE', 'new Engine', 'startGame', 'id="canvas"', 'pp-import-input', '__PP_beginImportSave', '__PP_cancelImportSave', '__PP_importOverlayOpen'];
 const bad = ['$GODOT_BODY', '$GODOT_HEAD\n', '$GODOT_HEAD<'];
 let fail = false;
 for (const n of need) {
