@@ -95,11 +95,7 @@ body {
 #pp-bar { width: min(420px, 86vw); height: 14px; background: #243049; border-radius: 8px; overflow: hidden; }
 #pp-bar > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #6aa8ff, #9b7bff); transition: width .2s; }
 #pp-status { font-size: 14px; opacity: .85; }
-#pp-rotate {
-	position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
-	flex-direction: column; gap: 12px; background: rgba(8,10,18,.94); z-index: 50; text-align: center; padding: 24px;
-}
-#pp-rotate.show { display: flex; }
+/* portrait layout is implemented in-game; no input-blocking rotate overlay */
 .pp-warn { color: #ffb4a0; }
 .pp-err { color: #ff8a80; font-weight: 600; }
 </style>
@@ -124,11 +120,6 @@ $GODOT_HEAD_INCLUDE
 	<div id="pp-status">准备中…</div>
 	<p id="pp-gl" class="pp-warn" hidden>当前环境缺少 WebGL2，无法运行本游戏（这是浏览器/环境限制，不是资源下载失败）。请换用较新的 Chrome / Safari / Edge，或在支持 WebGL2 的设备上打开。</p>
 	<p id="pp-fail" class="pp-err" hidden></p>
-</div>
-<div id="pp-rotate" aria-live="polite">
-	<div style="font-size:42px">📱↩️</div>
-	<h2 style="margin:0;color:#ffd27a">请横屏游玩</h2>
-	<p style="max-width:20em;opacity:.9">竖屏布局尚未实装。请将手机横过来，以获得完整界面。</p>
 </div>
 <script src="$GODOT_URL"></script>
 <script>
@@ -217,17 +208,6 @@ const engine = new Engine(GODOT_CONFIG);
 		const mb = n / (1024 * 1024);
 		return (mb >= 10 ? mb.toFixed(0) : mb.toFixed(1)) + ' MB';
 	}
-
-	function checkOrient() {
-		const el = document.getElementById('pp-rotate');
-		if (!el) return;
-		const portrait = window.matchMedia && window.matchMedia('(orientation: portrait)').matches;
-		const narrow = Math.min(window.innerWidth, window.innerHeight) < 700 && window.innerHeight > window.innerWidth;
-		if (portrait || narrow) el.classList.add('show'); else el.classList.remove('show');
-	}
-	checkOrient();
-	window.addEventListener('orientationchange', checkOrient);
-	window.addEventListener('resize', checkOrient);
 
 	const missing = Engine.getMissingFeatures({
 		threads: GODOT_THREADS_ENABLED,
