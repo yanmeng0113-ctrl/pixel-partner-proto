@@ -26,6 +26,8 @@ jobs:
         run: python3 -B qa/run_godot_tests.py --log-dir "$RUNNER_TEMP/godot-qa-logs"
       - name: check web shell source placeholders
         run: node qa/check-shell-source.js
+      - name: check web import picker shell hooks
+        run: node qa/check-import-shell.js
       - name: reject deprecated APIs removed under megalean deprecated=no
         run: node qa/check-no-deprecated-apis.js
       - name: reject known-bad live HTML fixture
