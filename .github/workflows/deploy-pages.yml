@@ -59,12 +59,11 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  deploy:
+  # upload 与 deploy-pages 分 job，规避同 job 内 artifact 列表竞态
+  # https://github.com/actions/deploy-pages/issues/451
+  package:
     needs: gate
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -91,6 +90,14 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: site
+
+  deploy:
+    needs: package
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
