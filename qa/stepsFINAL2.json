@@ -1,1 +1,376 @@
-[{"act":"click","x":1106,"y":115},{"act":"wait","ms":700},{"act":"click","x":140,"y":348},{"act":"wait","ms":800},{"act":"click","x":605,"y":265},{"act":"wait","ms":700},{"act":"click","x":175,"y":682},{"act":"wait","ms":2600},{"act":"click","x":570,"y":547},{"act":"wait","ms":1000},{"act":"click","x":1106,"y":209},{"act":"wait","ms":900},{"act":"click","x":125,"y":517},{"act":"wait","ms":700},{"act":"wheel","dy":700},{"act":"wheel","dy":700},{"act":"click","x":115,"y":610},{"act":"wait","ms":800},{"act":"shot","name":"70_learned"},{"act":"click","x":640,"y":695},{"act":"wait","ms":1500},{"act":"shot","name":"71_evolved"},{"act":"click","x":95,"y":75},{"act":"wait","ms":700},{"act":"click","x":1106,"y":115},{"act":"wait","ms":700},{"act":"click","x":140,"y":348},{"act":"wait","ms":800},{"act":"click","x":165,"y":585},{"act":"wait","ms":700},{"act":"shot","name":"72_confirm_dog"},{"act":"click","x":175,"y":682},{"act":"wait","ms":2600},{"act":"click","x":570,"y":547},{"act":"wait","ms":1000},{"act":"click","x":1106,"y":115},{"act":"wait","ms":700},{"act":"click","x":140,"y":348},{"act":"wait","ms":800},{"act":"click","x":825,"y":585},{"act":"wait","ms":700},{"act":"click","x":175,"y":682},{"act":"wait","ms":2600},{"act":"click","x":570,"y":547},{"act":"wait","ms":1000},{"act":"shot","name":"73_three_pets"},{"act":"click","x":1106,"y":115},{"act":"wait","ms":700},{"act":"click","x":140,"y":348},{"act":"wait","ms":800},{"act":"wheel","dy":700},{"act":"wheel","dy":700},{"act":"click","x":605,"y":669},{"act":"wait","ms":700},{"act":"shot","name":"74_confirm_sparrow"},{"act":"click","x":175,"y":682},{"act":"wait","ms":2600},{"act":"click","x":570,"y":547},{"act":"wait","ms":1000},{"act":"shot","name":"75_four_pets"},{"act":"click","x":1106,"y":303},{"act":"wait","ms":900},{"act":"shot","name":"76_commission"},{"act":"click","x":640,"y":265},{"act":"wait","ms":800},{"act":"shot","name":"77_claimed"},{"act":"click","x":95,"y":75},{"act":"wait","ms":700},{"act":"click","x":1106,"y":162},{"act":"wait","ms":900},{"act":"click","x":510,"y":246},{"act":"wait","ms":3500},{"act":"shot","name":"78_battle_mid"},{"act":"wait","ms":8000},{"act":"shot","name":"79_battle_end"},{"act":"reload"},{"act":"shot","name":"80_reload_home"}]
+[
+  {
+    "act": "click",
+    "x": 1106,
+    "y": 115
+  },
+  {
+    "act": "wait",
+    "ms": 700
+  },
+  {
+    "act": "click",
+    "x": 140,
+    "y": 348
+  },
+  {
+    "act": "wait",
+    "ms": 800
+  },
+  {
+    "act": "click",
+    "x": 605,
+    "y": 265
+  },
+  {
+    "act": "wait",
+    "ms": 700
+  },
+  {
+    "act": "click",
+    "x": 175,
+    "y": 682
+  },
+  {
+    "act": "wait",
+    "ms": 2600
+  },
+  {
+    "act": "click",
+    "x": 570,
+    "y": 547
+  },
+  {
+    "act": "wait",
+    "ms": 1000
+  },
+  {
+    "act": "click",
+    "x": 1106,
+    "y": 209
+  },
+  {
+    "act": "wait",
+    "ms": 900
+  },
+  {
+    "act": "click",
+    "x": 125,
+    "y": 517
+  },
+  {
+    "act": "wait",
+    "ms": 700
+  },
+  {
+    "act": "wheel",
+    "dy": 700
+  },
+  {
+    "act": "wheel",
+    "dy": 700
+  },
+  {
+    "act": "click",
+    "x": 115,
+    "y": 610
+  },
+  {
+    "act": "wait",
+    "ms": 800
+  },
+  {
+    "act": "shot",
+    "name": "70_learned"
+  },
+  {
+    "act": "assert_qa",
+    "equals": {
+      "book": 0
+    },
+    "len_gte": {
+      "skills": 1
+    },
+    "timeout_ms": 10000
+  },
+  {
+    "act": "click",
+    "x": 640,
+    "y": 695
+  },
+  {
+    "act": "wait",
+    "ms": 1500
+  },
+  {
+    "act": "shot",
+    "name": "71_evolved"
+  },
+  {
+    "act": "assert_qa",
+    "equals": {
+      "stage": 2
+    },
+    "timeout_ms": 10000
+  },
+  {
+    "act": "click",
+    "x": 95,
+    "y": 75
+  },
+  {
+    "act": "wait",
+    "ms": 700
+  },
+  {
+    "act": "click",
+    "x": 1106,
+    "y": 115
+  },
+  {
+    "act": "wait",
+    "ms": 700
+  },
+  {
+    "act": "click",
+    "x": 140,
+    "y": 348
+  },
+  {
+    "act": "wait",
+    "ms": 800
+  },
+  {
+    "act": "click",
+    "x": 165,
+    "y": 585
+  },
+  {
+    "act": "wait",
+    "ms": 700
+  },
+  {
+    "act": "shot",
+    "name": "72_confirm_dog"
+  },
+  {
+    "act": "click",
+    "x": 175,
+    "y": 682
+  },
+  {
+    "act": "wait",
+    "ms": 2600
+  },
+  {
+    "act": "click",
+    "x": 570,
+    "y": 547
+  },
+  {
+    "act": "wait",
+    "ms": 1000
+  },
+  {
+    "act": "click",
+    "x": 1106,
+    "y": 115
+  },
+  {
+    "act": "wait",
+    "ms": 700
+  },
+  {
+    "act": "click",
+    "x": 140,
+    "y": 348
+  },
+  {
+    "act": "wait",
+    "ms": 800
+  },
+  {
+    "act": "click",
+    "x": 825,
+    "y": 585
+  },
+  {
+    "act": "wait",
+    "ms": 700
+  },
+  {
+    "act": "click",
+    "x": 175,
+    "y": 682
+  },
+  {
+    "act": "wait",
+    "ms": 2600
+  },
+  {
+    "act": "click",
+    "x": 570,
+    "y": 547
+  },
+  {
+    "act": "wait",
+    "ms": 1000
+  },
+  {
+    "act": "shot",
+    "name": "73_three_pets"
+  },
+  {
+    "act": "click",
+    "x": 1106,
+    "y": 115
+  },
+  {
+    "act": "wait",
+    "ms": 700
+  },
+  {
+    "act": "click",
+    "x": 140,
+    "y": 348
+  },
+  {
+    "act": "wait",
+    "ms": 800
+  },
+  {
+    "act": "wheel",
+    "dy": 700
+  },
+  {
+    "act": "wheel",
+    "dy": 700
+  },
+  {
+    "act": "click",
+    "x": 605,
+    "y": 669
+  },
+  {
+    "act": "wait",
+    "ms": 700
+  },
+  {
+    "act": "shot",
+    "name": "74_confirm_sparrow"
+  },
+  {
+    "act": "click",
+    "x": 175,
+    "y": 682
+  },
+  {
+    "act": "wait",
+    "ms": 2600
+  },
+  {
+    "act": "click",
+    "x": 570,
+    "y": 547
+  },
+  {
+    "act": "wait",
+    "ms": 1000
+  },
+  {
+    "act": "shot",
+    "name": "75_four_pets"
+  },
+  {
+    "act": "click",
+    "x": 1106,
+    "y": 303
+  },
+  {
+    "act": "wait",
+    "ms": 900
+  },
+  {
+    "act": "shot",
+    "name": "76_commission"
+  },
+  {
+    "act": "click",
+    "x": 640,
+    "y": 265
+  },
+  {
+    "act": "wait",
+    "ms": 800
+  },
+  {
+    "act": "shot",
+    "name": "77_claimed"
+  },
+  {
+    "act": "click",
+    "x": 95,
+    "y": 75
+  },
+  {
+    "act": "wait",
+    "ms": 700
+  },
+  {
+    "act": "click",
+    "x": 1106,
+    "y": 162
+  },
+  {
+    "act": "wait",
+    "ms": 900
+  },
+  {
+    "act": "click",
+    "x": 510,
+    "y": 246
+  },
+  {
+    "act": "wait",
+    "ms": 3500
+  },
+  {
+    "act": "shot",
+    "name": "78_battle_mid"
+  },
+  {
+    "act": "wait",
+    "ms": 8000
+  },
+  {
+    "act": "shot",
+    "name": "79_battle_end"
+  },
+  {
+    "act": "assert_qa",
+    "truthy": [
+      "battle_over"
+    ],
+    "lte": {
+      "foe_hp": 0
+    },
+    "timeout_ms": 15000
+  },
+  {
+    "act": "reload"
+  },
+  {
+    "act": "shot",
+    "name": "80_reload_home"
+  },
+  {
+    "act": "assert_qa",
+    "equals": {
+      "stage": 2
+    },
+    "gte": {
+      "pets": 1
+    },
+    "timeout_ms": 15000
+  }
+]

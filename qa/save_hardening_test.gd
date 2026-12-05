@@ -156,7 +156,7 @@ func _test_atomic_save() -> bool:
 	var st = _state()
 	st.data = st.default_data()
 	st.data["captures"] = 7
-	st.data["pets"] = [{"id": "p2", "name": "测试"}]
+	st.data["pets"] = [{"id": "p2", "name": "测试", "species": "cat", "coat": "tabby", "level": 1, "xp": 0, "float": 1.0, "variant": false, "stage": 1, "bond": 0, "skills": [], "photo": "", "photo_kind": "sample", "voucher": false, "guide_evo": false, "battles": 0, "tendency": {"wild": 0, "spirit": 0, "bond": 0}, "met_date": ""}]
 	st.save_game()
 	var good := true
 	if FileAccess.file_exists("user://save.json.tmp"):

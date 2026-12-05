@@ -13,6 +13,7 @@ import {
   RATE_PER_MINUTE,
   RATE_PER_DAY,
   GLOBAL_AI_PER_DAY,
+  MAX_BODY_BYTES,
   createMemoryLimiter,
   rateLimitSubject,
   ipv6Prefix64,
@@ -474,5 +475,86 @@ test("getLimiter wraps a fetch-only Durable Object stub and counts", async () =>
   }, { "CF-Connecting-IP": "203.0.113.10" }), env);
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { ok: false, reason: "no_animal" });
+  assert.equal(called, false);
+});
+
+
+test("POST /recognize with JSON null body returns 400 bad_json with CORS", async () => {
+  let called = false;
+  const env = {
+    __limiter: createMemoryLimiter(),
+    AI: { run: async () => { called = true; return { response: "{}" }; } },
+  };
+  const res = await worker.fetch(new Request("https://pixel-partner-recognize.example/recognize", {
+    method: "POST",
+    headers: {
+      Origin: "https://yanmeng0113-ctrl.github.io",
+      "Content-Type": "application/json",
+      "CF-Connecting-IP": "198.51.100.80",
+    },
+    body: "null",
+  }), env);
+  assert.equal(res.status, 400);
+  assert.deepEqual(await res.json(), { ok: false, reason: "bad_json" });
+  assert.equal(res.headers.get("Access-Control-Allow-Origin"), "https://yanmeng0113-ctrl.github.io");
+  assert.equal(called, false);
+});
+
+test("POST /recognize with JSON array body returns 400 bad_json", async () => {
+  const env = {
+    __limiter: createMemoryLimiter(),
+    AI: { run: async () => ({ response: "{}" }) },
+  };
+  const res = await worker.fetch(new Request("https://pixel-partner-recognize.example/recognize", {
+    method: "POST",
+    headers: {
+      Origin: "https://yanmeng0113-ctrl.github.io",
+      "Content-Type": "application/json",
+      "CF-Connecting-IP": "198.51.100.81",
+    },
+    body: "[1,2,3]",
+  }), env);
+  assert.equal(res.status, 400);
+  assert.deepEqual(await res.json(), { ok: false, reason: "bad_json" });
+});
+
+test("POST /recognize with malformed JSON returns 400 bad_json with CORS", async () => {
+  const env = {
+    __limiter: createMemoryLimiter(),
+    AI: { run: async () => ({ response: "{}" }) },
+  };
+  const res = await worker.fetch(new Request("https://pixel-partner-recognize.example/recognize", {
+    method: "POST",
+    headers: {
+      Origin: "https://yanmeng0113-ctrl.github.io",
+      "Content-Type": "application/json",
+      "CF-Connecting-IP": "198.51.100.82",
+    },
+    body: "{not-json",
+  }), env);
+  assert.equal(res.status, 400);
+  assert.deepEqual(await res.json(), { ok: false, reason: "bad_json" });
+  assert.equal(res.headers.get("Access-Control-Allow-Origin"), "https://yanmeng0113-ctrl.github.io");
+});
+
+test("POST /recognize rejects oversized Content-Length before parsing", async () => {
+  let called = false;
+  const env = {
+    __limiter: createMemoryLimiter(),
+    AI: { run: async () => { called = true; return { response: "{}" }; } },
+  };
+  const res = await worker.fetch(new Request("https://pixel-partner-recognize.example/recognize", {
+    method: "POST",
+    headers: {
+      Origin: "https://yanmeng0113-ctrl.github.io",
+      "Content-Type": "application/json",
+      "CF-Connecting-IP": "198.51.100.83",
+      "Content-Length": String(MAX_BODY_BYTES + 1),
+    },
+    // Body may be ignored once Content-Length check fails; keep tiny
+    body: "{}",
+  }), env);
+  assert.equal(res.status, 400);
+  assert.deepEqual(await res.json(), { ok: false, reason: "bad_json" });
   assert.equal(called, false);
 });

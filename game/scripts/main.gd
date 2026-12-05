@@ -15,7 +15,7 @@ var toast_label: Label
 var toast_panel: PanelContainer
 var rng := RandomNumberGenerator.new()
 
-const UPLOAD_NOTICE := "上传前请注意：照片将发送到识别服务（Cloudflare Workers AI，Llama 3.2 视觉模型）用于识别物种与花色。本演示服务不保存你的照片；确认后按花色匹配已有像素形象，原图只留在你的游戏档案里。请不要上传含可辨人脸或他人肖像的照片。"
+const UPLOAD_NOTICE := "上传前请注意：照片会发到公开演示识别接口（Cloudflare Workers），再由 Workers AI（Llama 3.2 视觉）识别物种与花色。本 Worker 自身不落盘保存照片，但会把图像交给 Workers AI；模型服务商如何保留与处理以 Cloudflare 官方条款为准。Origin 白名单只拦浏览器跨站，不是访问凭证，请勿上传敏感照片。确认后按花色匹配已有像素形象，原图只留在你当前浏览器的本地游戏档案里。请不要上传含可辨人脸或他人肖像的照片。"
 
 # 收服流程临时态
 var cap_photo_tex: Texture2D = null
@@ -29,9 +29,16 @@ var cap_recog_label: String = ""
 var cap_recog_confidence: float = -1.0
 var cap_http: HTTPRequest = null
 var cap_unverified: bool = false
+var cap_recog_seq: int = 0
+var cap_recog_active_seq: int = 0
+var cap_recog_digest: String = ""
 var credits_layer: Control = null
+var settings_layer: Control = null
+var bt_swap_layer: Control = null
+var _export_cb: JavaScriptObject = null
+var _import_cb: JavaScriptObject = null
 
-const RECOG_URL := "https://pixel-partner-recognize.yanmeng0113.workers.dev/recognize"
+const RECOG_URL_DEFAULT := "https://pixel-partner-recognize.yanmeng0113.workers.dev/recognize"
 
 # 战斗态（见 battle 段）
 var battle: Dictionary = {}
@@ -56,12 +63,16 @@ func _ready() -> void:
 	_build_credits()
 	move_child(toast_panel, get_child_count() - 1)  # 提示条置顶，不被各屏背景盖住
 	State.state_changed.connect(_refresh_top)
+	State.state_changed.connect(_on_state_changed_save_check)
 	_refresh_top()
 	show_screen("home")
 	if State.load_warning != "":
 		toast(State.load_warning, 6.0)
 	elif State.pets().is_empty():
 		toast("欢迎来到《像素拍档》！先去「收服新伙伴」，把现实里的小家伙变成像素拍档吧。", 6.0)
+	_build_settings()
+	_request_persistent_storage()
+	_publish_qa_hook()
 
 # ================= 基础 UI 工具 =================
 func _build_chrome() -> void:
@@ -138,6 +149,15 @@ func toast(msg: String, dur: float = 3.2) -> void:
 	tw.tween_interval(dur)
 	tw.tween_property(toast_panel, "modulate:a", 0.0, 0.6)
 
+var _last_save_error: String = ""
+
+func _on_state_changed_save_check() -> void:
+	if State.save_error != "" and State.save_error != _last_save_error:
+		_last_save_error = State.save_error
+		toast(State.save_error, 4.5)
+	elif State.save_error == "":
+		_last_save_error = ""
+
 func _refresh_top() -> void:
 	if top_info == null:
 		return
@@ -146,15 +166,23 @@ func _refresh_top() -> void:
 		State.inv("book"), State.inv("evo_mat"), State.pets().size()]
 
 func show_screen(name: String) -> void:
+	var prev := current_screen
 	for k in screens.keys():
 		screens[k].visible = (k == name)
 	current_screen = name
+	if prev == "capture" and name != "capture":
+		# 离开收服屏：作废进行中的识别，回调不得再画确认页
+		cap_recog_active_seq = -1
+		if cap_http:
+			cap_http.queue_free()
+			cap_http = null
 	match name:
 		"home": _refresh_home()
 		"petcare": _refresh_petcare()
 		"dex": _refresh_dex()
 		"commission": _refresh_commission()
 		"capture": _refresh_capture()
+	_publish_qa_hook()
 
 func make_screen() -> Control:
 	var c := Control.new()
@@ -303,13 +331,9 @@ func _build_home() -> void:
 	var credits_b := btn("样本致谢", 160)
 	credits_b.pressed.connect(_show_credits)
 	side.add_child(credits_b)
-	var reset_b := btn("重置存档", 160)
-	reset_b.pressed.connect(func() -> void:
-		State.reset_game()
-		_refresh_top()
-		_refresh_home()
-		toast("存档已重置。"))
-	side.add_child(reset_b)
+	var settings_b := btn("设置 / 存档", 160)
+	settings_b.pressed.connect(_show_settings)
+	side.add_child(settings_b)
 
 func _refresh_home() -> void:
 	if home_pet_tex == null:
@@ -541,10 +565,29 @@ func _on_web_file(args: Array) -> void:
 	cap_recog_confidence = -1.0
 	_cap_recognize(img)
 
+func _recog_endpoint() -> String:
+	# 可配置：Web 读 window.__PP_RECOG_URL；否则项目设置 pixel_partner/recog_url；默认现有 workers.dev
+	if OS.has_feature("web"):
+		var from_js = JavaScriptBridge.eval("window.__PP_RECOG_URL || ''", true)
+		if typeof(from_js) == TYPE_STRING and String(from_js).strip_edges() != "":
+			return String(from_js).strip_edges()
+	if ProjectSettings.has_setting("pixel_partner/recog_url"):
+		var from_ps := String(ProjectSettings.get_setting("pixel_partner/recog_url", "")).strip_edges()
+		if from_ps != "":
+			return from_ps
+	return RECOG_URL_DEFAULT
+
+func _digest_bytes(buf: PackedByteArray) -> String:
+	var n := mini(buf.size(), 64)
+	var acc := buf.size()
+	for i in n:
+		acc = ((acc << 5) - acc + int(buf[i])) & 0x7fffffff
+	return "%d_%d" % [buf.size(), acc]
+
 func _cap_recognize(img: Image) -> void:
 	_cap_clear()
 	cap_stage.add_child(lbl("正在识别这张照片…", 24, Color(1.0, 0.85, 0.4)))
-	cap_stage.add_child(lbl("照片正在发往识别服务（Cloudflare Workers AI），用于识别物种与花色；确认后按花色匹配已有形象，不会按这张照片即时生成新形象。", 15, Color(0.8, 0.85, 0.95)))
+	cap_stage.add_child(lbl("照片正在发往公开演示识别接口（Workers AI），用于识别物种与花色；Worker 自身不落盘。确认后按花色匹配已有形象，不会按这张照片即时生成新形象。", 15, Color(0.8, 0.85, 0.95)))
 	var small: Image = img.duplicate()
 	var max_side := 768.0
 	var sc := minf(1.0, max_side / float(maxi(small.get_width(), small.get_height())))
@@ -552,22 +595,40 @@ func _cap_recognize(img: Image) -> void:
 		small.resize(int(small.get_width() * sc), int(small.get_height() * sc), Image.INTERPOLATE_LANCZOS)
 	var jpg := small.save_jpg_to_buffer(0.82)
 	var payload := JSON.stringify({"image": Marshalls.raw_to_base64(jpg)})
+	# 作废旧请求：新会话绑定序号与照片摘要；旧回调不得写结果或释放新 HTTPRequest
+	if cap_http:
+		cap_http.queue_free()
+		cap_http = null
+	cap_recog_seq += 1
+	cap_recog_active_seq = cap_recog_seq
+	cap_recog_digest = _digest_bytes(jpg)
+	var seq := cap_recog_active_seq
+	var digest := cap_recog_digest
 	cap_http = HTTPRequest.new()
 	cap_http.timeout = 45.0
 	add_child(cap_http)
-	cap_http.request_completed.connect(_on_recog_done)
-	if cap_http.request(RECOG_URL, ["Content-Type: application/json"], HTTPClient.METHOD_POST, payload) != OK:
-		_recog_unverified("识别服务连接失败")
+	cap_http.request_completed.connect(func(result: int, code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
+		_on_recog_done(seq, digest, result, code, headers, body))
+	var url := _recog_endpoint()
+	if cap_http.request(url, ["Content-Type: application/json"], HTTPClient.METHOD_POST, payload) != OK:
+		_recog_unavailable("识别服务连接失败")
 
-func _on_recog_done(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+func _on_recog_done(seq: int, digest: String, result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	# 旧回调：不碰当前 HTTPRequest，不写确认页
+	if seq != cap_recog_active_seq or digest != cap_recog_digest:
+		return
+	if current_screen != "capture":
+		return
 	if cap_http:
 		cap_http.queue_free()
 		cap_http = null
 	if result != HTTPRequest.RESULT_SUCCESS:
-		_recog_unverified("识别服务暂时不可用或已超时")
+		_recog_unavailable("识别服务暂时不可用或已超时")
 		return
 	var parsed = JSON.parse_string(body.get_string_from_utf8())
 	if code == 200 and typeof(parsed) == TYPE_DICTIONARY and bool(parsed.get("ok", false)):
+		if seq != cap_recog_active_seq or current_screen != "capture":
+			return
 		cap_species = String(parsed["species"])
 		cap_coat = String(parsed["coat"])
 		cap_recog_features = []
@@ -578,10 +639,11 @@ func _on_recog_done(result: int, code: int, _headers: PackedStringArray, body: P
 		cap_recog_confidence = -1.0
 		if parsed.has("confidence") and (typeof(parsed["confidence"]) == TYPE_FLOAT or typeof(parsed["confidence"]) == TYPE_INT):
 			cap_recog_confidence = clampf(float(parsed["confidence"]), 0.0, 1.0)
+		cap_unverified = false
 		cap_recog_label = "识别结果（可改选，确认后按花色匹配已有形象）："
 		_cap_show_confirm()
 		return
-	# 非 200 也先解析正文 reason，避免 400 的 bad_image / bad_json 被当成服务故障而开放手选
+	# 非 200 也先解析正文 reason；明确拒绝走 abort，不可达/未知走 unavailable（不开手选）
 	var reason := ""
 	if typeof(parsed) == TYPE_DICTIONARY:
 		reason = String(parsed.get("reason", ""))
@@ -597,10 +659,10 @@ func _on_recog_done(result: int, code: int, _headers: PackedStringArray, body: P
 		_recog_abort("识别次数过多，请稍后再试")
 	elif reason == "forbidden" or code == 403:
 		_recog_abort("当前页面不在识别服务的允许来源内")
-	elif reason == "bad_image" or reason == "bad_json":
+	elif reason == "bad_image" or reason == "bad_json" or reason == "no_client_ip":
 		_recog_abort("这张照片无法用于识别，请换一张")
 	else:
-		_recog_unverified("识别服务暂时不可用")
+		_recog_unavailable("识别服务暂时不可用")
 
 func _recog_abort(why: String) -> void:
 	# 明确拒绝（人脸、未认出动物、限流等）：丢弃该照片，不进确认页、不能手选收服
@@ -618,18 +680,21 @@ func _recog_abort(why: String) -> void:
 	toast(why, 4.5)
 	_cap_show_source_choice()
 
-func _recog_unverified(why: String) -> void:
-	# 仅服务故障、超时或接口不可用时允许手选，并明确标记「未验证」
+func _recog_unavailable(why: String) -> void:
+	# 不可达/超时/连接失败：不开手选，提示用样本库并回来源选择
 	if cap_http:
 		cap_http.queue_free()
 		cap_http = null
-	cap_unverified = true
-	cap_species = "cat"
-	cap_coat = "tabby"
+	cap_unverified = false
+	cap_photo_tex = null
+	cap_photo_ref = ""
+	cap_upload_bytes = PackedByteArray()
+	cap_from_upload = false
 	cap_recog_features = []
+	cap_recog_label = ""
 	cap_recog_confidence = -1.0
-	cap_recog_label = "识别未验证（%s）。仅在服务不可用时开放手选；本次收服将标记为「未验证」。" % why
-	_cap_show_confirm()
+	toast("识别暂不可用，请用样本库（%s）" % why, 4.5)
+	_cap_show_source_choice()
 
 func _has_cjk(t: String) -> bool:
 	for i in t.length():
@@ -855,30 +920,43 @@ func _cap_show_result() -> void:
 	name_row.add_child(drop)
 
 func _cap_finalize(pet: Dictionary) -> void:
-	# 上传照片落盘持久化（缩小后存 user://uploads）
+	# 上传照片落盘持久化（缩小后存 user://uploads）；写盘失败不指向不存在的文件
+	var photo_save_failed := false
 	if cap_from_upload and cap_upload_bytes.size() > 0:
-		DirAccess.make_dir_recursive_absolute(State.UPLOAD_DIR)
-		var img := Image.new()
-		if img.load_jpg_from_buffer(cap_upload_bytes) != OK and img.load_png_from_buffer(cap_upload_bytes) != OK and img.load_webp_from_buffer(cap_upload_bytes) != OK:
-			img = null
+		var mk := DirAccess.make_dir_recursive_absolute(State.UPLOAD_DIR)
+		var img: Image = null
+		if mk == OK:
+			img = Image.new()
+			if img.load_jpg_from_buffer(cap_upload_bytes) != OK and img.load_png_from_buffer(cap_upload_bytes) != OK and img.load_webp_from_buffer(cap_upload_bytes) != OK:
+				img = null
+		else:
+			photo_save_failed = true
 		if img != null:
 			_fit_image_long_edge(img, 512)
-			var p := State.UPLOAD_DIR + "/" + String(pet["id"]) + ".jpg"
-			img.save_jpg(p, 0.85)
-			pet["photo"] = p
+			var path := State.UPLOAD_DIR + "/" + String(pet["id"]) + ".jpg"
+			var sav := img.save_jpg(path, 0.85)
+			if sav == OK:
+				pet["photo"] = path
+			else:
+				pet["photo"] = ""
+				photo_save_failed = true
+		elif cap_from_upload:
+			pet["photo"] = ""
+			photo_save_failed = true
+	# 内存纹理仍保留在 cap_photo_tex，供本会话展示；不写无效路径
 	State.data["next_pet_seq"] = int(State.data["next_pet_seq"]) + 1
 	var is_first: bool = State.pets().is_empty()
 	State.add_pet(pet)
 	State.set_active(String(pet["id"]))
 	if is_first and not bool(State.data.get("guide_done", false)):
-		# 首宠首日引导进化：材料由引导任务发齐、资格豁免单独记账（GDD 第十二章）
+		# 首宠首日引导：仍赠 20 材料，但进化时同样扣除（不再免费留 20）
 		State.inv_add("evo_mat", 20)
 		var p2 := State.get_pet(String(pet["id"]))
 		p2["guide_evo"] = true
 		State.update_pet(p2)
 		State.data["guide_done"] = true
 		State.save_game()
-		toast("新手引导：首宠进化材料 ×20 已由引导任务发齐，去「养成」里完成首日引导进化！", 5.5)
+		toast("新手引导：首宠进化材料 ×20 已发放，去「养成」完成引导进化（将扣除 20 材料）。", 5.5)
 	if State.commission_matches(pet):
 		var c := State.ensure_commission()
 		c["done"] = true
@@ -887,6 +965,8 @@ func _cap_finalize(pet: Dictionary) -> void:
 		toast("生境委托达成！回小屋或委托页领取奖励。", 4.5)
 	else:
 		toast("新伙伴加入：%s" % String(pet["name"]), 3.5)
+	if photo_save_failed:
+		toast("照片档案未保存，进度与宠物仍已保存", 4.5)
 	_refresh_top()
 	show_screen("home")
 
@@ -1010,7 +1090,9 @@ func _refresh_petcare() -> void:
 		lines.append("已完成二段进化。三段·觉醒形为二期内容（倾向已在记录中）。")
 		can = false
 	elif bool(pet.get("guide_evo", false)):
-		lines.append("首宠首日引导进化：资格豁免、材料已由引导发齐、免现实凭证——可直接进化。")
+		var mat_ok_g: bool = State.inv("evo_mat") >= 20
+		lines.append("首宠首日引导进化：等级/凭证豁免，仍需扣除进化材料 20（当前 %d）%s。" % [State.inv("evo_mat"), "，材料已齐" if mat_ok_g else "，材料不足"])
+		can = mat_ok_g
 	else:
 		var lv_ok: bool = int(pet["level"]) >= need_lv
 		var mat_ok: bool = State.inv("evo_mat") >= 20
@@ -1061,14 +1143,48 @@ func _learn(sid: String) -> void:
 	_refresh_petcare()
 	toast("学会了「%s」！" % String(GameData.LEARNABLE[sid]["name"]), 3.0)
 
+func _evolve_apply() -> bool:
+	# 可无头调用：重校验条件、扣材料、清 guide_evo。UI 仪式由 _evolve 负责。
+	var pet := State.active_pet()
+	if pet.is_empty() or int(pet["stage"]) >= 2:
+		return false
+	var guide := bool(pet.get("guide_evo", false))
+	var sp: Dictionary = GameData.SPECIES[pet["species"]]
+	var need_lv: int = int(GameData.TIER[sp["tier"]]["evo_lv"])
+	if State.inv("evo_mat") < 20:
+		return false
+	if not guide:
+		if int(pet["level"]) < need_lv:
+			return false
+		if not bool(pet.get("voucher", false)):
+			return false
+	State.inv_add("evo_mat", -20)
+	pet["guide_evo"] = false
+	pet["stage"] = 2
+	State.update_pet(pet)
+	return true
+
 func _evolve() -> void:
 	var pet := State.active_pet()
 	if pet.is_empty() or int(pet["stage"]) >= 2:
 		return
-	if not bool(pet.get("guide_evo", false)):
-		State.inv_add("evo_mat", -20)
-	pet["stage"] = 2
-	State.update_pet(pet)
+	if State.inv("evo_mat") < 20:
+		toast("进化材料不足（需要 20）。", 3.0)
+		return
+	var guide := bool(pet.get("guide_evo", false))
+	if not guide:
+		var sp: Dictionary = GameData.SPECIES[pet["species"]]
+		var need_lv: int = int(GameData.TIER[sp["tier"]]["evo_lv"])
+		if int(pet["level"]) < need_lv:
+			toast("等级不足，无法进化。", 3.0)
+			return
+		if not bool(pet.get("voucher", false)):
+			toast("需要现实凭证（带它赢过一场探索）才能进化。", 3.5)
+			return
+	if not _evolve_apply():
+		toast("当前无法进化。", 3.0)
+		return
+	pet = State.active_pet()
 	_refresh_top()
 	# 进化仪式：前后对比卡
 	if care_hero:
@@ -1295,13 +1411,16 @@ func _start_battle(chid: String) -> void:
 		"stage": 1, "bond": 0, "skills": [], "photo": "", "photo_kind": "wild",
 		"voucher": false, "guide_evo": false, "battles": 0, "tendency": {"wild": 0, "spirit": 0, "bond": 0}, "met_date": "",
 	}
+	var me_c := _mk_combatant(pet, false, int(pet["level"]), float(pet["float"]))
+	me_c["name"] = String(pet["name"])
 	battle = {
-		"chapter": ch, "me": _mk_combatant(pet, false, int(pet["level"]), float(pet["float"])),
+		"chapter": ch, "me": me_c,
 		"foe": _mk_combatant(epet, true, e_lv, float(epet["float"])),
-		"round": 0, "over": false, "aid_cd": 0,
+		"round": 0, "over": false, "aid_cd": 0, "swap_cd": 0,
 		"partners": _partner_pets(String(pet["id"])),
+		"roster": {},  # pet_id -> 本场战斗态（HP/护盾/冷却/攻击计数）
 	}
-	battle["me"]["name"] = String(pet["name"])
+	battle["roster"][String(pet["id"])] = me_c
 	battle["foe"]["name"] = String(epet["name"]) + " Lv" + str(e_lv)
 	# 泡泡盾天赋
 	if String(GameData.SPECIES[pet["species"]]["talent"]) == "paodun":
@@ -1332,6 +1451,8 @@ func _partner_pets(exclude_id: String) -> Array:
 func _battle_sync_ui() -> void:
 	if battle.is_empty():
 		return
+	if bt_pet_name == null or bt_enemy_name == null:
+		return
 	var me: Dictionary = battle["me"]
 	var foe: Dictionary = battle["foe"]
 	bt_pet_name.text = "%s Lv%d（护盾 %d）" % [String(me["name"]), int(me["pet"]["level"]), int(me["shield"])]
@@ -1350,7 +1471,10 @@ func _battle_sync_ui() -> void:
 	var over: bool = bool(battle.get("over", false))
 	bt_aid_btn.disabled = int(battle.get("aid_cd", 0)) > 0 or over
 	bt_aid_btn.text = "援护技（冷却 %d）" % int(battle["aid_cd"]) if int(battle.get("aid_cd", 0)) > 0 else "援护技（伙伴协助/治疗）"
-	bt_swap_btn.disabled = over or battle["partners"].is_empty()
+	var swap_cd := int(battle.get("swap_cd", 0))
+	if bt_swap_btn:
+		bt_swap_btn.disabled = over or battle["partners"].is_empty() or swap_cd > 0
+		bt_swap_btn.text = ("替换冷却 %d" % swap_cd) if swap_cd > 0 else "替换伙伴"
 	bt_flee_btn.disabled = over
 	if bt_pause_btn:
 		bt_pause_btn.disabled = over
@@ -1458,6 +1582,8 @@ func _battle_round() -> void:
 	battle["round"] = int(battle["round"]) + 1
 	if int(battle["aid_cd"]) > 0:
 		battle["aid_cd"] = int(battle["aid_cd"]) - 1
+	if int(battle.get("swap_cd", 0)) > 0:
+		battle["swap_cd"] = int(battle["swap_cd"]) - 1
 	var me: Dictionary = battle["me"]
 	var foe: Dictionary = battle["foe"]
 	# 治愈术自动触发
@@ -1548,31 +1674,102 @@ func _battle_aid() -> void:
 	if int(foe["hp"]) <= 0:
 		_battle_win()
 
+func _battle_store_me() -> void:
+	if battle.is_empty():
+		return
+	var me: Dictionary = battle["me"]
+	var pid := String(me["pet"]["id"])
+	battle["roster"][pid] = me
+
+func _battle_combatant_for(pet: Dictionary) -> Dictionary:
+	var pid := String(pet["id"])
+	if battle["roster"].has(pid):
+		var kept: Dictionary = battle["roster"][pid]
+		# 用最新宠物档案刷新嵌套 pet，但保留本场 HP/护盾/冷却/攻击计数
+		kept["pet"] = pet
+		kept["name"] = String(pet["name"])
+		return kept
+	var c := _mk_combatant(pet, false, int(pet["level"]), float(pet["float"]))
+	c["name"] = String(pet["name"])
+	if String(GameData.SPECIES[pet["species"]]["talent"]) == "paodun":
+		c["shield"] = int(round(float(c["max_hp"]) * 0.2))
+	battle["roster"][pid] = c
+	return c
+
+func _battle_apply_swap(np: Dictionary) -> void:
+	var me_pet: Dictionary = battle["me"]["pet"]
+	_battle_store_me()
+	battle["me"] = _battle_combatant_for(np)
+	# 其余伙伴按「未出战」列出，保证第三只也能上场（不再总把旧主角插回队头导致卡死）
+	var new_partners: Array = []
+	for p in State.pets():
+		if String(p["id"]) != String(np["id"]):
+			new_partners.append(p)
+	battle["partners"] = new_partners
+	battle["swap_cd"] = 3
+	if bt_pet_tex:
+		bt_pet_tex.texture = pet_texture(np)
+	_blog("替换！%s 上场（%s 回到辅助位，保留各自本场状态）。" % [String(np["name"]), String(me_pet["name"])])
+	_battle_sync_ui()
+	_publish_qa_hook()
+
+func _battle_hide_swap_picker() -> void:
+	if bt_swap_layer and is_instance_valid(bt_swap_layer):
+		bt_swap_layer.queue_free()
+	bt_swap_layer = null
+
 func _battle_swap_menu() -> void:
 	if battle.is_empty() or bool(battle["over"]):
 		return
-	bt_timer.stop()
-	var me_pet: Dictionary = battle["me"]["pet"]
+	if int(battle.get("swap_cd", 0)) > 0:
+		toast("替换冷却中（%d 回合）。" % int(battle["swap_cd"]), 2.5)
+		return
 	var others: Array = battle["partners"]
 	if others.is_empty():
-		bt_timer.start()
 		return
-	# 简单轮换：换上下一只伙伴（多只时循环）
-	var np: Dictionary = others[0]
-	var new_partners: Array = [me_pet]
+	bt_timer.stop()
+	_battle_hide_swap_picker()
+	# 一只时直接换；多只时弹出明确选宠
+	if others.size() == 1:
+		_battle_apply_swap(others[0])
+		if not bt_auto_paused and not bool(battle.get("over", false)):
+			bt_timer.start()
+		return
+	bt_swap_layer = Control.new()
+	bt_swap_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bt_swap_layer.z_index = 40
+	add_child(bt_swap_layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bt_swap_layer.add_child(dim)
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.offset_left = -220
+	box.offset_right = 220
+	box.offset_top = -160
+	box.offset_bottom = 160
+	box.add_theme_constant_override("separation", 10)
+	bt_swap_layer.add_child(box)
+	box.add_child(lbl("选择上场伙伴", 22, Color(1.0, 0.85, 0.4)))
 	for o in others:
-		if o["id"] != np["id"]:
-			new_partners.append(o)
-	battle["partners"] = new_partners
-	battle["me"] = _mk_combatant(np, false, int(np["level"]), float(np["float"]))
-	battle["me"]["name"] = String(np["name"])
-	if String(GameData.SPECIES[np["species"]]["talent"]) == "paodun":
-		battle["me"]["shield"] = int(round(float(battle["me"]["max_hp"]) * 0.2))
-	bt_pet_tex.texture = pet_texture(np)
-	_blog("替换！%s 上场（%s 回到辅助位）。" % [String(np["name"]), String(me_pet["name"])])
-	_battle_sync_ui()
-	if not bt_auto_paused and not bool(battle.get("over", false)):
-		bt_timer.start()
+		var pet: Dictionary = o
+		var b := btn("%s  Lv%d" % [String(pet["name"]), int(pet["level"])], 360)
+		var pid := String(pet["id"])
+		b.pressed.connect(func() -> void:
+			var target := State.get_pet(pid)
+			_battle_hide_swap_picker()
+			if not target.is_empty():
+				_battle_apply_swap(target)
+			if not bt_auto_paused and not bool(battle.get("over", false)):
+				bt_timer.start())
+		box.add_child(b)
+	var cancel := btn("取消", 160)
+	cancel.pressed.connect(func() -> void:
+		_battle_hide_swap_picker()
+		if not bt_auto_paused and not bool(battle.get("over", false)):
+			bt_timer.start())
+	box.add_child(cancel)
 
 func _battle_flee() -> void:
 	if battle.is_empty():
@@ -1935,3 +2132,229 @@ func _hide_credits() -> void:
 	if credits_layer:
 		credits_layer.visible = false
 
+
+# ================= 设置 / 存档导出导入 / 持久化 / QA =================
+func _request_persistent_storage() -> void:
+	if not OS.has_feature("web"):
+		return
+	JavaScriptBridge.eval("""
+	(function(){
+		try {
+			if (navigator.storage && navigator.storage.persist) {
+				navigator.storage.persist().then(function(ok){
+					window.__PP_PERSIST = !!ok;
+				}).catch(function(){ window.__PP_PERSIST = false; });
+			}
+		} catch (e) { window.__PP_PERSIST = false; }
+	})();
+	""")
+
+func _publish_qa_hook() -> void:
+	# 供无头 QA 做状态断言（形态、材料、技能、战斗结算等），避免只靠截图像素假阳性
+	if not OS.has_feature("web"):
+		return
+	var pet := State.active_pet()
+	var me_hp := -1
+	var foe_hp := -1
+	var over := false
+	if not battle.is_empty():
+		me_hp = int(battle["me"]["hp"])
+		foe_hp = int(battle["foe"]["hp"])
+		over = bool(battle.get("over", false))
+	var payload := {
+		"screen": current_screen,
+		"pets": State.pets().size(),
+		"active_id": String(pet.get("id", "")) if not pet.is_empty() else "",
+		"stage": int(pet.get("stage", 0)) if not pet.is_empty() else 0,
+		"level": int(pet.get("level", 0)) if not pet.is_empty() else 0,
+		"skills": pet.get("skills", []) if not pet.is_empty() else [],
+		"book": State.inv("book"),
+		"evo_mat": State.inv("evo_mat"),
+		"guide_evo": bool(pet.get("guide_evo", false)) if not pet.is_empty() else false,
+		"battle_over": over,
+		"me_hp": me_hp,
+		"foe_hp": foe_hp,
+		"guide_done": bool(State.data.get("guide_done", false)),
+	}
+	var js := "window.__PP_QA = %s;" % JSON.stringify(payload)
+	JavaScriptBridge.eval(js)
+
+func _build_settings() -> void:
+	settings_layer = Control.new()
+	settings_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	settings_layer.visible = false
+	settings_layer.z_index = 35
+	add_child(settings_layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.6)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	settings_layer.add_child(dim)
+	var panel := PanelContainer.new()
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.offset_left = -280
+	panel.offset_right = 280
+	panel.offset_top = -240
+	panel.offset_bottom = 240
+	settings_layer.add_child(panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	panel.add_child(v)
+	v.add_child(lbl("设置 / 存档", 24, Color(1.0, 0.85, 0.4)))
+	v.add_child(lbl("导出含进度 JSON 与已上传照片；换域名前请先备份。Web 端会申请持久存储。", 14, Color(0.8, 0.85, 0.95)))
+	var exp_b := btn("导出存档包", 240)
+	exp_b.pressed.connect(_export_save_bundle)
+	v.add_child(exp_b)
+	var imp_b := btn("导入存档包", 240)
+	imp_b.pressed.connect(_import_save_bundle)
+	v.add_child(imp_b)
+	var retry_b := btn("重试保存", 240)
+	retry_b.pressed.connect(func() -> void:
+		if State.save_game():
+			toast("存档已写入。", 2.5)
+		else:
+			toast(State.save_error if State.save_error != "" else "保存失败，请导出备份。", 4.0))
+	v.add_child(retry_b)
+	v.add_child(lbl("重置会清空进度。可选择是否同时删除已上传照片。", 14, Color(1.0, 0.7, 0.6)))
+	var reset_keep := btn("重置存档（保留上传照片）", 320)
+	reset_keep.pressed.connect(func() -> void: _confirm_reset(false))
+	v.add_child(reset_keep)
+	var reset_all := btn("重置存档并删除上传照片", 320)
+	reset_all.pressed.connect(func() -> void: _confirm_reset(true))
+	v.add_child(reset_all)
+	var close_b := btn("关闭", 120)
+	close_b.pressed.connect(_hide_settings)
+	v.add_child(close_b)
+
+func _show_settings() -> void:
+	if settings_layer == null:
+		return
+	settings_layer.visible = true
+	move_child(settings_layer, get_child_count() - 1)
+	if toast_panel:
+		move_child(toast_panel, get_child_count() - 1)
+
+func _hide_settings() -> void:
+	if settings_layer:
+		settings_layer.visible = false
+
+func _confirm_reset(clear_uploads: bool) -> void:
+	# 二次确认层
+	var layer := Control.new()
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.z_index = 50
+	add_child(layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.7)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dim)
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.offset_left = -260
+	box.offset_right = 260
+	box.offset_top = -120
+	box.offset_bottom = 120
+	box.add_theme_constant_override("separation", 10)
+	layer.add_child(box)
+	var msg := "确认重置存档？进度将不可恢复。"
+	if clear_uploads:
+		msg += "\n将同时删除 user://uploads 中已上传的照片。"
+	else:
+		msg += "\n已上传照片会保留在本地档案目录。"
+	box.add_child(lbl(msg, 16, Color(1.0, 0.85, 0.8)))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	box.add_child(row)
+	var yes := btn("确认重置", 160)
+	yes.pressed.connect(func() -> void:
+		layer.queue_free()
+		State.reset_game(clear_uploads)
+		_hide_settings()
+		_refresh_top()
+		_refresh_home()
+		toast("存档已重置。" + ("上传照片已删除。" if clear_uploads else "上传照片已保留。"), 3.5)
+		_publish_qa_hook())
+	row.add_child(yes)
+	var no := btn("取消", 120)
+	no.pressed.connect(func() -> void: layer.queue_free())
+	row.add_child(no)
+
+func _export_save_bundle() -> void:
+	var bundle := State.export_bundle()
+	var text := JSON.stringify(bundle)
+	if OS.has_feature("web"):
+		_export_cb = JavaScriptBridge.create_callback(func(_args: Array) -> void: pass)
+		var win = JavaScriptBridge.get_interface("window")
+		win.__pp_export_json = text
+		JavaScriptBridge.eval("""
+		(function(){
+			var data = window.__pp_export_json || '';
+			var blob = new Blob([data], {type:'application/json'});
+			var a = document.createElement('a');
+			a.href = URL.createObjectURL(blob);
+			a.download = 'pixel-partner-save.json';
+			document.body.appendChild(a);
+			a.click();
+			setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 500);
+		})();
+		""")
+		toast("已开始下载存档包（含照片）。", 3.0)
+	else:
+		var path := "user://pixel-partner-export.json"
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		if f == null:
+			toast("导出失败：无法写文件。", 3.5)
+			return
+		f.store_string(text)
+		f.close()
+		toast("已导出到 %s" % path, 3.5)
+
+func _import_save_bundle() -> void:
+	if OS.has_feature("web"):
+		_import_cb = JavaScriptBridge.create_callback(_on_import_web_file)
+		var win = JavaScriptBridge.get_interface("window")
+		win.__pp_import_cb = _import_cb
+		JavaScriptBridge.eval("""
+		(function(){
+			var old = document.getElementById('pp_import_input');
+			if (old) old.remove();
+			var i = document.createElement('input');
+			i.type = 'file'; i.id = 'pp_import_input'; i.accept = 'application/json,.json';
+			i.style.display = 'none';
+			i.onchange = function(){
+				var f = i.files[0]; if(!f) return;
+				var r = new FileReader();
+				r.onload = function(){ window.__pp_import_cb(r.result); };
+				r.readAsText(f);
+			};
+			document.body.appendChild(i);
+			i.click();
+		})();
+		""")
+		toast("请选择之前导出的存档包。", 3.0)
+	else:
+		toast("请在 Web 试玩页使用导入；桌面调试可把包放到 user:// 后手动处理。", 4.0)
+
+func _on_import_web_file(args: Array) -> void:
+	if args.is_empty():
+		return
+	var text := String(args[0])
+	var parsed = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		toast("存档包无法解析。", 3.5)
+		return
+	if not State.import_bundle(parsed):
+		toast(State.save_error if State.save_error != "" else "导入失败。", 4.0)
+		return
+	_hide_settings()
+	_refresh_top()
+	_refresh_home()
+	if State.load_warning != "":
+		toast(State.load_warning, 5.0)
+	else:
+		toast("存档包已导入。", 3.0)
+	_publish_qa_hook()
+
+func _notify_save_result(ok: bool) -> void:
+	if ok:
+		return
+	toast(State.save_error if State.save_error != "" else "保存失败，旧档仍保留。可在设置里重试或导出。", 4.5)
