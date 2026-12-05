@@ -1,23 +1,14 @@
 # 演示包修复：现状与再次发布步骤
 
-线上试玩与识别接口已随合并 PR 发布。本文记录**当前发布方式**。不要再按「合并前」或从 Google Drive 拉包的旧说明操作。
+## 现状（截至 2026-12-05 launchfix）
 
-## 现状（截至 Round3 合并提交 `6c17ab10c62791a0bf06686e3a83f2531cf2fac2`）
-
-- 试玩页（主入口）：https://yanmeng0113-ctrl.github.io/pixel-partner-proto/
+- 试玩页（GitHub Pages）：https://yanmeng0113-ctrl.github.io/pixel-partner-proto/
+- Cloudflare Pages（免费）：目标 `https://pixel-partner-proto.pages.dev`（`index.wasm` 已压到 < 25 MiB）
 - 识别 Worker：https://pixel-partner-recognize.yanmeng0113.workers.dev
-- Round3 合并提交：`6c17ab10c62791a0bf06686e3a83f2531cf2fac2`（PR #11）；游戏内容含自定义瘦 wasm 模板。Pages 包 sha256 见 workflow。
-- 线上文件将随本轮 Pages 部署更新为：`index.pck` ≈ 8.77 MiB；`index.wasm` ≈ 29.73 MiB（仍 > 25 MiB，未上 CF Pages）。
-- Pages 流水线从 Release 标签 `pages-web-build` 拉 `build.zip`（根目录须为 `web/`），按 `deploy-pages.yml` 内 sha256 校验。部署前 job `gate` 必须通过 `cd backend && npm test` 与 `node qa/check-credits.js`。
-- Worker etag（Round2）：`dde6d7070d0988cb717a9f5c43b295e8678872306124235d90167b9e3002b750`（约 2026-12-05 08:58:46 Asia/Shanghai）
-- 完整 Noto CJK TTC：Release `source-assets-fonts`；试玩只用仓库内子集字体。
-- 之后改 `game/` 须重新 Godot 4.4.1 导出、更新 Release/sha256、再部署 Pages；改 `backend/` 须另行部署 Worker。
+- 竖屏：已移除 `#pp-rotate` 拦截；主页/收服入口可竖屏点击（见 `docs/MOBILE-PORTRAIT-PLAN.md`）
+- 自定义模板：`game/export_templates/web_release_nothreads_megalean.zip`（module 精简 + `disable_advanced_gui` + `wasm-opt -Oz`）
 
-## 公开识别额度监控（免费口径）
-
-- 全站共同日预算固定 **80** 次实际 Workers AI 调用（不调高）。预检拒绝不计入。
-- 剩余 ≤ `BUDGET_WARN_REMAINING`（默认 10）时 Worker `console.warn` JSON：`type=recog_budget_warn`；用尽为 `recog_budget_exhausted`。在 Cloudflare 仪表盘查看 Workers 日志即可；不引入付费告警产品，也不把共享密钥放进客户端。
-
+---
 ## wasm 压缩尝试（Round3）
 
 目标：`index.wasm` 原始体积 < 25 MiB，以便免费 Cloudflare Pages 单文件限制。

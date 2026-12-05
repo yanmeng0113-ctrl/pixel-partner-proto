@@ -59,6 +59,7 @@ function makePng(width, height, totalBytes) {
 
 test("CORS allowlist accepts official Pages origin and localhost", () => {
   assert.equal(isAllowedOrigin("https://yanmeng0113-ctrl.github.io"), true);
+  assert.equal(isAllowedOrigin("https://pixel-partner-proto.pages.dev"), true);
   assert.equal(isAllowedOrigin("http://localhost"), true);
   assert.equal(isAllowedOrigin("http://localhost:8060"), true);
   assert.equal(isAllowedOrigin("http://127.0.0.1:8080"), true);

@@ -84,6 +84,9 @@ func _ready() -> void:
 	_build_settings()
 	_request_persistent_storage()
 	_publish_qa_hook()
+	if not get_viewport().size_changed.is_connected(_on_viewport_size_changed):
+		get_viewport().size_changed.connect(_on_viewport_size_changed)
+	_on_viewport_size_changed()
 
 # ================= 基础 UI 工具 =================
 func _build_chrome() -> void:
@@ -92,28 +95,29 @@ func _build_chrome() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
-	var top := HBoxContainer.new()
-	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	top.add_theme_constant_override("separation", 12)
-	top.offset_left = 16
-	top.offset_top = 10
-	top.offset_right = -16
-	add_child(top)
-	var title := Label.new()
-	title.text = "像素拍档"
-	title.add_theme_font_size_override("font_size", 30)
-	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
-	top.add_child(title)
-	var sub := Label.new()
-	sub.text = "现实相遇 · 像素相伴"
-	sub.add_theme_font_size_override("font_size", 15)
-	sub.add_theme_color_override("font_color", Color(0.75, 0.8, 0.9))
-	top.add_child(sub)
+	chrome_top = HBoxContainer.new()
+	chrome_top.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	chrome_top.add_theme_constant_override("separation", 12)
+	chrome_top.offset_left = 16
+	chrome_top.offset_top = 10
+	chrome_top.offset_right = -16
+	add_child(chrome_top)
+	chrome_title = Label.new()
+	chrome_title.text = "像素拍档"
+	chrome_title.add_theme_font_size_override("font_size", 30)
+	chrome_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+	chrome_top.add_child(chrome_title)
+	chrome_sub = Label.new()
+	chrome_sub.text = "现实相遇 · 像素相伴"
+	chrome_sub.add_theme_font_size_override("font_size", 15)
+	chrome_sub.add_theme_color_override("font_color", Color(0.75, 0.8, 0.9))
+	chrome_top.add_child(chrome_sub)
 	top_info = Label.new()
 	top_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	top_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_info.add_theme_font_size_override("font_size", 16)
-	top.add_child(top_info)
+	top_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	chrome_top.add_child(top_info)
 
 	toast_panel = PanelContainer.new()
 	toast_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
@@ -314,33 +318,44 @@ var home_pet_info: Label
 var home_pet_row: HBoxContainer
 var home_commission_tip: Label
 var home_float_tween: Tween
+var home_root_v: VBoxContainer
+var home_mid: BoxContainer
+var home_stage_panel: PanelContainer
+var home_side: VBoxContainer
+var home_buttons: Array = []
+var chrome_top: HBoxContainer
+var chrome_title: Label
+var chrome_sub: Label
+var _portrait_mode: bool = false
+var cap_choice_row: BoxContainer
 
 func _build_home() -> void:
 	var s := make_screen()
 	screens["home"] = s
 	bg_image(s, "BG-04")
-	var v := VBoxContainer.new()
-	v.set_anchors_preset(Control.PRESET_FULL_RECT)
-	v.offset_left = 24
-	v.offset_right = -24
-	v.offset_top = 8
-	v.offset_bottom = -16
-	v.add_theme_constant_override("separation", 10)
-	s.add_child(v)
+	home_root_v = VBoxContainer.new()
+	home_root_v.set_anchors_preset(Control.PRESET_FULL_RECT)
+	home_root_v.offset_left = 24
+	home_root_v.offset_right = -24
+	home_root_v.offset_top = 8
+	home_root_v.offset_bottom = -16
+	home_root_v.add_theme_constant_override("separation", 10)
+	s.add_child(home_root_v)
 
 	home_commission_tip = lbl("", 16, Color(1.0, 0.9, 0.55))
-	v.add_child(home_commission_tip)
+	home_root_v.add_child(home_commission_tip)
 
-	var mid := HBoxContainer.new()
-	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	mid.add_theme_constant_override("separation", 16)
-	v.add_child(mid)
+	home_mid = BoxContainer.new()
+	home_mid.vertical = false
+	home_mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	home_mid.add_theme_constant_override("separation", 16)
+	home_root_v.add_child(home_mid)
 
-	var stage_panel := panel_box(mid, Vector2.ZERO, Vector2(560, 420))
-	stage_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stage_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	home_stage_panel = panel_box(home_mid, Vector2.ZERO, Vector2(560, 420))
+	home_stage_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	home_stage_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var stage_v := VBoxContainer.new()
-	stage_panel.add_child(stage_v)
+	home_stage_panel.add_child(stage_v)
 	var stage_title := lbl("宠物小屋", 20, Color(1.0, 0.85, 0.4))
 	stage_v.add_child(stage_title)
 	home_pet_tex = TextureRect.new()
@@ -352,43 +367,112 @@ func _build_home() -> void:
 	home_pet_info = lbl("", 17)
 	stage_v.add_child(home_pet_info)
 
-	var side := VBoxContainer.new()
-	side.custom_minimum_size.x = 300
-	side.add_theme_constant_override("separation", 10)
-	mid.add_child(side)
+	home_side = VBoxContainer.new()
+	home_side.custom_minimum_size.x = 300
+	home_side.add_theme_constant_override("separation", 10)
+	home_mid.add_child(home_side)
+	home_buttons.clear()
 	var b1 := btn("收服新伙伴", 280)
 	b1.pressed.connect(func() -> void: show_screen("capture"))
-	side.add_child(b1)
+	home_side.add_child(b1)
+	home_buttons.append(b1)
 	var b2 := btn("探索战斗", 280)
 	b2.pressed.connect(func() -> void: show_screen("explore"))
-	side.add_child(b2)
+	home_side.add_child(b2)
+	home_buttons.append(b2)
 	var b3 := btn("养成（喂养/技能/进化）", 280)
 	b3.pressed.connect(func() -> void: show_screen("petcare"))
-	side.add_child(b3)
+	home_side.add_child(b3)
+	home_buttons.append(b3)
 	var b4 := btn("图鉴", 280)
 	b4.pressed.connect(func() -> void: show_screen("dex"))
-	side.add_child(b4)
+	home_side.add_child(b4)
+	home_buttons.append(b4)
 	var b5 := btn("生境委托", 280)
 	b5.pressed.connect(func() -> void: show_screen("commission"))
-	side.add_child(b5)
-	side.add_child(lbl("出战伙伴（点击切换）：", 16, Color(0.75, 0.8, 0.9)))
+	home_side.add_child(b5)
+	home_buttons.append(b5)
+	home_side.add_child(lbl("出战伙伴（点击切换）：", 16, Color(0.75, 0.8, 0.9)))
 	var pet_scroll := ScrollContainer.new()
 	pet_scroll.custom_minimum_size = Vector2(280, 56)
 	pet_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	pet_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	side.add_child(pet_scroll)
+	home_side.add_child(pet_scroll)
 	home_pet_row = HBoxContainer.new()
 	home_pet_row.add_theme_constant_override("separation", 6)
 	pet_scroll.add_child(home_pet_row)
 	guide_tip = lbl("", 16, Color(1.0, 0.85, 0.55))
 	guide_tip.visible = false
-	side.add_child(guide_tip)
+	home_side.add_child(guide_tip)
 	var credits_b := btn("样本致谢", 160)
 	credits_b.pressed.connect(_show_credits)
-	side.add_child(credits_b)
+	home_side.add_child(credits_b)
+	home_buttons.append(credits_b)
 	var settings_b := btn("设置 / 存档", 160)
 	settings_b.pressed.connect(_show_settings)
-	side.add_child(settings_b)
+	home_side.add_child(settings_b)
+	home_buttons.append(settings_b)
+
+func _on_viewport_size_changed() -> void:
+	var win := get_window()
+	if win == null:
+		return
+	var sz := win.size
+	if sz.x <= 0 or sz.y <= 0:
+		sz = get_viewport().get_visible_rect().size
+	var portrait := sz.y > sz.x
+	# Portrait uses a taller base so touch targets stay usable after scale.
+	if portrait:
+		win.content_scale_size = Vector2i(720, 1280)
+	else:
+		win.content_scale_size = Vector2i(1280, 720)
+	_apply_responsive_layout(portrait)
+
+
+func _apply_responsive_layout(portrait: bool) -> void:
+	_portrait_mode = portrait
+	if chrome_title:
+		chrome_title.add_theme_font_size_override("font_size", 24 if portrait else 30)
+	if chrome_sub:
+		chrome_sub.visible = not portrait
+	if top_info:
+		top_info.add_theme_font_size_override("font_size", 14 if portrait else 16)
+		top_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if portrait else HORIZONTAL_ALIGNMENT_RIGHT
+	if home_mid:
+		home_mid.vertical = portrait
+		home_mid.add_theme_constant_override("separation", 12 if portrait else 16)
+	if home_stage_panel:
+		home_stage_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		home_stage_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		if portrait:
+			home_stage_panel.custom_minimum_size = Vector2(0, 280)
+		else:
+			home_stage_panel.custom_minimum_size = Vector2(560, 420)
+	if home_pet_tex:
+		home_pet_tex.custom_minimum_size = Vector2(300, 220) if portrait else Vector2(480, 330)
+	if home_side:
+		home_side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		home_side.custom_minimum_size.x = 0 if portrait else 300
+	for b in home_buttons:
+		if b == null or not is_instance_valid(b):
+			continue
+		if portrait:
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.custom_minimum_size.x = 0
+			b.custom_minimum_size.y = 52
+		else:
+			b.size_flags_horizontal = Control.SIZE_FILL
+			if b.text in ["样本致谢", "设置 / 存档"]:
+				b.custom_minimum_size.x = 160
+			else:
+				b.custom_minimum_size.x = 280
+			b.custom_minimum_size.y = 48
+	if cap_choice_row and is_instance_valid(cap_choice_row):
+		cap_choice_row.vertical = portrait
+		cap_choice_row.add_theme_constant_override("separation", 12 if portrait else 16)
+	if toast_panel:
+		toast_panel.offset_top = 96 if portrait else 112
+
 
 func _refresh_home() -> void:
 	if home_pet_tex == null:
@@ -523,23 +607,29 @@ func _cap_show_source_choice() -> void:
 	_cap_clear()
 	cap_stage.add_child(lbl("遇见 · 拍照收服", 26, Color(1.0, 0.85, 0.4)))
 	cap_stage.add_child(lbl("把现实里的小动物拍下来，确认物种与花色后，将按花色匹配已有像素形象；相遇照片（压缩后）进入本地档案。同一张照片只能收服一次（裁剪/另存另算，本批不处理）。演示用完样本请重置存档。", 16, Color(0.8, 0.85, 0.95)))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	cap_stage.add_child(row)
-	var p1 := panel_box(row, Vector2.ZERO, Vector2(380, 220))
+	cap_choice_row = BoxContainer.new()
+	cap_choice_row.vertical = _portrait_mode
+	cap_choice_row.add_theme_constant_override("separation", 12 if _portrait_mode else 16)
+	cap_choice_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cap_stage.add_child(cap_choice_row)
+	var p1 := panel_box(cap_choice_row, Vector2.ZERO, Vector2(380, 220))
+	p1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var v1 := VBoxContainer.new()
 	p1.add_child(v1)
 	v1.add_child(lbl("样本照片库", 22))
 	v1.add_child(lbl("从内置样本照片中选一张（这些照片已离线走 B 路线处理成像素素材包）。", 15, Color(0.8, 0.85, 0.95)))
 	var bb1 := btn("打开样本库", 200)
+	bb1.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _portrait_mode else Control.SIZE_FILL
 	bb1.pressed.connect(_cap_show_samples)
 	v1.add_child(bb1)
-	var p2 := panel_box(row, Vector2.ZERO, Vector2(380, 220))
+	var p2 := panel_box(cap_choice_row, Vector2.ZERO, Vector2(380, 220))
+	p2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var v2 := VBoxContainer.new()
 	p2.add_child(v2)
 	v2.add_child(lbl("上传我的照片", 22))
 	v2.add_child(lbl("上传你自己拍的照片：识别服务会判断物种与花色，你确认后按花色匹配已有像素形象，原图进入档案。", 15, Color(0.8, 0.85, 0.95)))
 	var bb2 := btn("选择照片上传", 200)
+	bb2.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _portrait_mode else Control.SIZE_FILL
 	bb2.pressed.connect(_cap_upload)
 	v2.add_child(bb2)
 	var notice := lbl(UPLOAD_NOTICE, 14, Color(1.0, 0.88, 0.6))
@@ -566,7 +656,7 @@ func _cap_show_samples() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	cap_stage.add_child(scroll)
 	var grid := GridContainer.new()
-	grid.columns = 5
+	grid.columns = 2 if _portrait_mode else 5
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 10)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -574,7 +664,7 @@ func _cap_show_samples() -> void:
 	for e in sample_entries:
 		var tb := TextureButton.new()
 		tb.texture_normal = load("res://samples/" + String(e["file"]))
-		tb.custom_minimum_size = Vector2(210, 150)
+		tb.custom_minimum_size = Vector2(280, 180) if _portrait_mode else Vector2(210, 150)
 		tb.ignore_texture_size = true
 		tb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_COVERED
 		var entry: Dictionary = e
@@ -906,8 +996,8 @@ func _feature_usable(t: String) -> bool:
 	var s := t.strip_edges()
 	return not s.is_empty() and _has_cjk(s) and not _has_latin(s)
 
-var cap_sp_opt: OptionButton
-var cap_coat_opt: OptionButton
+var cap_sp_opt: ItemList
+var cap_coat_opt: ItemList
 var cap_photo_rect: TextureRect
 var cap_feat_label: Label
 
@@ -934,13 +1024,18 @@ func _cap_show_confirm() -> void:
 		v.add_child(lbl(cap_recog_label if cap_recog_label != "" else "请选择物种与花色（可改选）：", 16, Color(0.85, 0.9, 1.0)))
 	else:
 		v.add_child(lbl("识别结果（样本库已离线识别，可改选）：", 16, Color(0.85, 0.9, 1.0)))
-	cap_sp_opt = OptionButton.new()
+	cap_sp_opt = ItemList.new()
+	cap_sp_opt.select_mode = ItemList.SELECT_SINGLE
+	cap_sp_opt.custom_minimum_size = Vector2(0, 120)
+	cap_sp_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for sid in GameData.SPECIES.keys():
-		cap_sp_opt.add_item(String(GameData.SPECIES[sid]["name"]), )
+		cap_sp_opt.add_item(String(GameData.SPECIES[sid]["name"]))
 		cap_sp_opt.set_item_metadata(cap_sp_opt.item_count - 1, sid)
-	cap_sp_opt.selected = GameData.SPECIES.keys().find(cap_species)
-	cap_sp_opt.item_selected.connect(func(_i: int) -> void:
-		cap_species = String(cap_sp_opt.get_selected_metadata())
+	var sp_idx := GameData.SPECIES.keys().find(cap_species)
+	if sp_idx >= 0:
+		cap_sp_opt.select(sp_idx)
+	cap_sp_opt.item_selected.connect(func(i: int) -> void:
+		cap_species = String(cap_sp_opt.get_item_metadata(i))
 		if cap_ai_species != "" and cap_species != cap_ai_species:
 			cap_manual_corrected = true
 			cap_recog_features = []
@@ -948,13 +1043,20 @@ func _cap_show_confirm() -> void:
 		_cap_rebuild_coats()
 		_cap_update_features())
 	v.add_child(cap_sp_opt)
-	cap_coat_opt = OptionButton.new()
+	cap_coat_opt = ItemList.new()
+	cap_coat_opt.select_mode = ItemList.SELECT_SINGLE
+	cap_coat_opt.custom_minimum_size = Vector2(0, 120)
+	cap_coat_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(cap_coat_opt)
 	# 上传识别成功：锁定物种只改花色；样本库：物种花色都固定。识别不可用不开手选（走样本库）。
 	var lock_species := (cap_from_upload and not cap_unverified and cap_ai_species != "") or (not cap_from_upload)
 	var lock_coat := not cap_from_upload
-	cap_sp_opt.disabled = lock_species
-	cap_coat_opt.disabled = lock_coat
+	cap_sp_opt.selectable = not lock_species
+	cap_coat_opt.selectable = not lock_coat
+	if lock_species:
+		cap_sp_opt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if lock_coat:
+		cap_coat_opt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if lock_species:
 		v.add_child(lbl("物种已由识别/样本锁定；上传图仅可改花色。", 14, Color(0.75, 0.8, 0.9)))
 	cap_feat_label = lbl("", 16, Color(0.85, 0.9, 1.0))
@@ -1001,12 +1103,19 @@ func _cap_rebuild_coats() -> void:
 	for i in GameData.COATS[cap_species].size():
 		if String(GameData.COATS[cap_species][i]["slug"]) == cap_coat:
 			idx = i
-	cap_coat_opt.selected = idx
+	if cap_coat_opt.item_count > 0:
+		cap_coat_opt.select(idx)
 	if not cap_coat_opt.item_selected.is_connected(_on_coat_selected):
 		cap_coat_opt.item_selected.connect(_on_coat_selected)
 
+func _cap_selected_meta(list: ItemList) -> String:
+	var sel := list.get_selected_items()
+	if sel.is_empty():
+		return ""
+	return String(list.get_item_metadata(sel[0]))
+
 func _on_coat_selected(_i: int) -> void:
-	cap_coat = String(cap_coat_opt.get_selected_metadata())
+	cap_coat = _cap_selected_meta(cap_coat_opt)
 	if cap_ai_coat != "" and cap_coat != cap_ai_coat:
 		cap_manual_corrected = true
 		# 手改花色后不再展示旧识别特征，避免与玩家修正打架
@@ -1015,7 +1124,7 @@ func _on_coat_selected(_i: int) -> void:
 	_cap_update_features()
 
 func _cap_update_features() -> void:
-	cap_coat = String(cap_coat_opt.get_selected_metadata())
+	cap_coat = _cap_selected_meta(cap_coat_opt)
 	var coat := GameData.coat_info(cap_species, cap_coat)
 	var sp: Dictionary = GameData.SPECIES[cap_species]
 	var feats: PackedStringArray = []

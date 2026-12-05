@@ -52,5 +52,5 @@ node qa/check-export-html.js build/web/index.html
 
 - 目标：`index.pck` ≤ 15 MiB。Round2 现网约 **8.77 MiB**。
 - `index.wasm` 官方模板约 **41.67 MiB**，超过 Cloudflare Pages 免费单文件约 25 MiB 上限；Round3 尝试自定义 `optimize=size` + `disable_3d` 模板 / `wasm-opt`。若仍超限，**不以原样部署 CF Pages**，继续以 github.io 为主入口。
-- 手机请横屏；竖屏遮罩。完整竖屏布局见 `docs/MOBILE-PORTRAIT-PLAN.md`（未实施）。
+- 竖屏可玩（主页/收服入口已适配）；说明见 `docs/MOBILE-PORTRAIT-PLAN.md`。
 - 同一张照片（内容摘要+本机盐）只能收服一次；裁剪/另存可绕过，本批不处理。
