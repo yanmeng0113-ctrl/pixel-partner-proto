@@ -19,7 +19,10 @@ if (html.includes('$GODOT_BODY')) { console.error('非法 $GODOT_BODY'); fail = 
 
 if (!html.includes('id="pp-import-input"')) { console.error('缺少预置 #pp-import-input'); fail = true; }
 if (html.includes("i.id = 'pp_import_input'")) { console.error('shell 不应再动态拼 pp_import_input'); fail = true; }
-if (!/<label[^>]*id=["']pp-import-pick["'][^>]*>[\s\S]*id=["']pp-import-input["']/.test(html)) { console.error('缺少内含 #pp-import-input 的 #pp-import-pick label'); fail = true; }
+if (!/<label[^>]*for=["']pp-import-input["'][^>]*id=["']pp-import-pick["']|<label[^>]*id=["']pp-import-pick["'][^>]*for=["']pp-import-input["']/.test(html)) { console.error('缺少 for=pp-import-input 的可见 #pp-import-pick'); fail = true; }
+const cssPlain = html.replace(/\/\*[\s\S]*?\*\//g, '');
+if (/#pp-import-input\s*\{[^}]*opacity\s*:\s*0/.test(cssPlain)) { console.error('#pp-import-input 不应 opacity:0 铺满'); fail = true; }
+if (/#pp-import-input\s*\{[^}]*inset\s*:\s*0/.test(cssPlain)) { console.error('#pp-import-input 不应 inset:0 铺满'); fail = true; }
 if (html.includes('openFilePicker')) { console.error('不应保留 openFilePicker'); fail = true; }
 if (!html.includes('acceptJsonFile') && !html.includes('dataTransfer')) { console.error('缺少拖放导入'); fail = true; }
 if (!html.includes('blurImportFocus') && !(html.includes('aria-hidden') && html.includes('.blur('))) { console.error('关闭层前应 blur 焦点'); fail = true; }
