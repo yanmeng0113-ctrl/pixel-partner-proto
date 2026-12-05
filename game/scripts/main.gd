@@ -921,7 +921,7 @@ func _on_recog_done(seq: int, digest: String, result: int, code: int, _headers: 
 		cap_ai_species = cap_species
 		cap_ai_coat = cap_coat
 		cap_manual_corrected = false
-		cap_recog_label = "识别结果（可改选，确认后按花色匹配已有形象）："
+		cap_recog_label = "识别结果（物种已锁定，可修正花色）："
 		_cap_show_confirm()
 		return
 	# 非 200 也先解析正文 reason；明确拒绝走 abort，不可达/未知走 unavailable（不开手选）
@@ -1002,6 +1002,10 @@ var cap_photo_rect: TextureRect
 var cap_feat_label: Label
 
 func _cap_show_confirm() -> void:
+	# 未识别成功的上传不能通过确认页获得手选入口。
+	if cap_from_upload and (cap_unverified or cap_ai_species == ""):
+		_recog_unavailable("照片尚未识别成功")
+		return
 	_cap_clear()
 	cap_stage.add_child(lbl("识别与关键特征确认", 24, Color(1.0, 0.85, 0.4)))
 	var row := HBoxContainer.new()
@@ -1019,11 +1023,9 @@ func _cap_show_confirm() -> void:
 	var v := VBoxContainer.new()
 	p.add_child(v)
 	if cap_from_upload:
-		if cap_unverified:
-			v.add_child(lbl("未验证", 20, Color(1.0, 0.55, 0.35)))
-		v.add_child(lbl(cap_recog_label if cap_recog_label != "" else "请选择物种与花色（可改选）：", 16, Color(0.85, 0.9, 1.0)))
+		v.add_child(lbl(cap_recog_label if cap_recog_label != "" else "识别结果（物种已锁定，可修正花色）：", 16, Color(0.85, 0.9, 1.0)))
 	else:
-		v.add_child(lbl("识别结果（样本库已离线识别，可改选）：", 16, Color(0.85, 0.9, 1.0)))
+		v.add_child(lbl("识别结果（样本物种与花色固定）：", 16, Color(0.85, 0.9, 1.0)))
 	cap_sp_opt = ItemList.new()
 	cap_sp_opt.select_mode = ItemList.SELECT_SINGLE
 	cap_sp_opt.custom_minimum_size = Vector2(0, 120)
@@ -1034,14 +1036,9 @@ func _cap_show_confirm() -> void:
 	var sp_idx := GameData.SPECIES.keys().find(cap_species)
 	if sp_idx >= 0:
 		cap_sp_opt.select(sp_idx)
-	cap_sp_opt.item_selected.connect(func(i: int) -> void:
-		cap_species = String(cap_sp_opt.get_item_metadata(i))
-		if cap_ai_species != "" and cap_species != cap_ai_species:
-			cap_manual_corrected = true
-			cap_recog_features = []
-			cap_recog_confidence = -1.0
-		_cap_rebuild_coats()
-		_cap_update_features())
+	# 物种来自样本或成功识别；信号也不能反写权威状态。
+	cap_sp_opt.item_selected.connect(func(_i: int) -> void:
+		_cap_select_choice(cap_sp_opt, cap_species))
 	v.add_child(cap_sp_opt)
 	cap_coat_opt = ItemList.new()
 	cap_coat_opt.select_mode = ItemList.SELECT_SINGLE
@@ -1049,16 +1046,8 @@ func _cap_show_confirm() -> void:
 	cap_coat_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(cap_coat_opt)
 	# 上传识别成功：锁定物种只改花色；样本库：物种花色都固定。识别不可用不开手选（走样本库）。
-	var lock_species := (cap_from_upload and not cap_unverified and cap_ai_species != "") or (not cap_from_upload)
-	var lock_coat := not cap_from_upload
-	cap_sp_opt.selectable = not lock_species
-	cap_coat_opt.selectable = not lock_coat
-	if lock_species:
-		cap_sp_opt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if lock_coat:
-		cap_coat_opt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if lock_species:
-		v.add_child(lbl("物种已由识别/样本锁定；上传图仅可改花色。", 14, Color(0.75, 0.8, 0.9)))
+	_cap_set_choice_locked(cap_sp_opt, true)
+	v.add_child(lbl("物种已由识别/样本锁定；上传图仅可改花色。", 14, Color(0.75, 0.8, 0.9)))
 	cap_feat_label = lbl("", 16, Color(0.85, 0.9, 1.0))
 	v.add_child(cap_feat_label)
 	_cap_rebuild_coats()
@@ -1105,17 +1094,36 @@ func _cap_rebuild_coats() -> void:
 			idx = i
 	if cap_coat_opt.item_count > 0:
 		cap_coat_opt.select(idx)
+		cap_coat = String(cap_coat_opt.get_item_metadata(idx))
+	# clear/add_item 会创建新项，每次重建都重新应用锁定。
+	_cap_set_choice_locked(cap_coat_opt, not _cap_can_edit_coat())
 	if not cap_coat_opt.item_selected.is_connected(_on_coat_selected):
 		cap_coat_opt.item_selected.connect(_on_coat_selected)
 
-func _cap_selected_meta(list: ItemList) -> String:
-	var sel := list.get_selected_items()
-	if sel.is_empty():
-		return ""
-	return String(list.get_item_metadata(sel[0]))
+func _cap_set_choice_locked(list: ItemList, locked: bool) -> void:
+	for i in list.item_count:
+		list.set_item_selectable(i, not locked)
+	list.focus_mode = Control.FOCUS_NONE if locked else Control.FOCUS_ALL
+	list.mouse_filter = Control.MOUSE_FILTER_IGNORE if locked else Control.MOUSE_FILTER_STOP
+	list.ensure_current_is_visible()
 
-func _on_coat_selected(_i: int) -> void:
-	cap_coat = _cap_selected_meta(cap_coat_opt)
+func _cap_select_choice(list: ItemList, value: String) -> void:
+	list.deselect_all()
+	for i in list.item_count:
+		if String(list.get_item_metadata(i)) == value:
+			list.select(i)
+			return
+
+func _cap_can_edit_coat() -> bool:
+	return current_screen == "capture" and cap_from_upload and not cap_unverified and cap_ai_species != ""
+
+func _on_coat_selected(i: int) -> void:
+	if not _cap_can_edit_coat():
+		_cap_select_choice(cap_coat_opt, cap_coat)
+		return
+	if i < 0 or i >= cap_coat_opt.item_count:
+		return
+	cap_coat = String(cap_coat_opt.get_item_metadata(i))
 	if cap_ai_coat != "" and cap_coat != cap_ai_coat:
 		cap_manual_corrected = true
 		# 手改花色后不再展示旧识别特征，避免与玩家修正打架
@@ -1124,7 +1132,9 @@ func _on_coat_selected(_i: int) -> void:
 	_cap_update_features()
 
 func _cap_update_features() -> void:
-	cap_coat = _cap_selected_meta(cap_coat_opt)
+	# 展示从权威状态读取，不能通过程序改选或迟到信号绕过锁定。
+	_cap_select_choice(cap_sp_opt, cap_species)
+	_cap_select_choice(cap_coat_opt, cap_coat)
 	var coat := GameData.coat_info(cap_species, cap_coat)
 	var sp: Dictionary = GameData.SPECIES[cap_species]
 	var feats: PackedStringArray = []
