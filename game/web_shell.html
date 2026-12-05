@@ -53,7 +53,7 @@ $GODOT_BODY
     if(canvas && canvas.width>0){ hideBoot(); clearInterval(obs); }
   }, 500);
   // 预计体积提示（与当前包大致相符，加载时用实际 transferSize 覆盖）
-  var EXPECT = 45*1024*1024;
+  var EXPECT = 40*1024*1024;
   setInterval(function(){
     try{
       var entries=performance.getEntriesByType('resource');

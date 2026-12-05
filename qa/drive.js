@@ -2,6 +2,7 @@
 // 用法: node drive.js <steps.json> <outPrefix>
 // 环境变量：QA_URL、QA_OUT、CHROME_PATH、PUPPETEER_MODULE（可选）
 // steps: click/wait/shot/key/type/wheel/reload/dblclick/assert_qa
+// 退出码：0 通过；1 驱动/环境失败；2 断言失败；3 游戏运行时/控制台错误；4 环境缺 WebGL2（非游戏失败）
 const fs = require('fs');
 const path = require('path');
 
@@ -31,6 +32,31 @@ function getByPath(obj, dotted) {
   return String(dotted).split('.').reduce((acc, k) => (acc == null ? undefined : acc[k]), obj);
 }
 
+function isWebGlEnvError(text) {
+  const t = String(text || '').toLowerCase();
+  return (
+    t.includes('webgl2') ||
+    t.includes('webgl 2') ||
+    t.includes('webgl2required') ||
+    t.includes('unable to create webgl') ||
+    t.includes('failed to create webgl') ||
+    t.includes('getcontext("webgl2"') ||
+    t.includes("getcontext('webgl2'") ||
+    (t.includes('webgl') && (t.includes('not supported') || t.includes('unavailable') || t.includes('disabled')))
+  );
+}
+
+function isBenignConsole(type, text) {
+  const t = String(text || '');
+  // Godot / Chromium noise that is not a game failure
+  if (type === 'warning' || type === 'info' || type === 'log' || type === 'debug' || type === 'verbose') {
+    return true;
+  }
+  // Some Chromium builds emit "error" for WebGL fallback noise; still classify via isWebGlEnvError later
+  if (/Deprecation|AudioContext|wasMuted| favicon/i.test(t)) return true;
+  return false;
+}
+
 (async () => {
   const steps = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
   const launchOpts = {
@@ -41,11 +67,51 @@ function getByPath(obj, dotted) {
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 720 });
   const errors = [];
-  page.on('console', (m) => { errors.push(`[${m.type()}] ${m.text()}`); });
-  page.on('pageerror', (e) => errors.push('[pageerror] ' + e.message));
+  const runtimeErrors = [];
+  page.on('console', (m) => {
+    const type = m.type();
+    const text = m.text();
+    errors.push(`[${type}] ${text}`);
+    if (!isBenignConsole(type, text) && (type === 'error' || type === 'assert')) {
+      runtimeErrors.push(`[${type}] ${text}`);
+    }
+  });
+  page.on('pageerror', (e) => {
+    const msg = String(e && e.message ? e.message : e);
+    errors.push('[pageerror] ' + msg);
+    runtimeErrors.push('[pageerror] ' + msg);
+  });
+
+  const glProbe = await page.evaluate(() => {
+    try {
+      const c = document.createElement('canvas');
+      const gl = c.getContext('webgl2');
+      return { ok: !!gl, reason: gl ? 'ok' : 'no_webgl2_context' };
+    } catch (e) {
+      return { ok: false, reason: String(e && e.message ? e.message : e) };
+    }
+  });
+  if (!glProbe.ok) {
+    const line = `DRIVE ENV: missing WebGL2 (${glProbe.reason}). Not a game failure.`;
+    console.error(line);
+    fs.writeFileSync(path.join(OUT, `console_${process.argv[3] || 'run'}.log`), line + '\n');
+    await browser.close();
+    process.exit(4);
+  }
+
   await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
   await page.waitForSelector('canvas', { timeout: 30000 });
   await new Promise((r) => setTimeout(r, 12000));
+
+  // After engine boot, re-check console for WebGL2 failure vs game errors
+  const earlyGl = runtimeErrors.filter((e) => isWebGlEnvError(e));
+  if (earlyGl.length && runtimeErrors.every((e) => isWebGlEnvError(e) || isBenignConsole('error', e))) {
+    console.error('DRIVE ENV: WebGL2 unavailable during engine start. Not a game failure.');
+    fs.writeFileSync(path.join(OUT, `console_${process.argv[3] || 'run'}.log`), errors.join('\n') || '(no console errors)');
+    await browser.close();
+    process.exit(4);
+  }
+
   for (const st of steps) {
     if (st.act === 'click') {
       await page.mouse.click(st.x, st.y);
@@ -68,7 +134,6 @@ function getByPath(obj, dotted) {
     } else if (st.act === 'dblclick') {
       await page.mouse.click(st.x, st.y, { clickCount: 2 });
     } else if (st.act === 'assert_qa') {
-      // 等引擎刷新 hook；失败即退出，避免截图假阳性
       const deadline = Date.now() + (st.timeout_ms || 8000);
       let last = null;
       let ok = false;
@@ -123,7 +188,21 @@ function getByPath(obj, dotted) {
     }
     await new Promise((r) => setTimeout(r, 350));
   }
+
   fs.writeFileSync(path.join(OUT, `console_${process.argv[3] || 'run'}.log`), errors.join('\n') || '(no console errors)');
-  console.log('console errors:', errors.length);
+  const fatal = runtimeErrors.filter((e) => !isWebGlEnvError(e));
+  if (fatal.length) {
+    console.error('DRIVE FAIL: runtime/console errors treated as failure:');
+    for (const e of fatal) console.error(' ', e);
+    await browser.close();
+    process.exit(3);
+  }
+  if (runtimeErrors.length && runtimeErrors.every((e) => isWebGlEnvError(e))) {
+    console.error('DRIVE ENV: only WebGL2-related console errors. Not a game failure.');
+    await browser.close();
+    process.exit(4);
+  }
+  console.log('console errors:', errors.length, '(fatal runtime:', fatal.length + ')');
+  console.log('DRIVE PASS');
   await browser.close();
 })().catch((e) => { console.error('DRIVE FAIL', e.message); process.exit(1); });
