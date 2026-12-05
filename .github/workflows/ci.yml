@@ -19,3 +19,13 @@ jobs:
         run: npm test
       - name: check sample credits
         run: node qa/check-credits.js
+      - name: check web shell source placeholders
+        run: node qa/check-shell-source.js
+      - name: reject known-bad live HTML fixture
+        run: |
+          set +e
+          node qa/check-export-html.js qa/fixtures/bad-shell-live-r3.html
+          code=$?
+          set -e
+          if [ "$code" -eq 2 ]; then echo "负例已正确拦截"; exit 0; fi
+          echo "负例应失败(exit 2)，实际 $code"; exit 1

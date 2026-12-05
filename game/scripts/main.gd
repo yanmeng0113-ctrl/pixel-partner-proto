@@ -22,7 +22,7 @@ var cap_manual_corrected: bool = false
 var cap_photo_hash: String = ""
 var rng := RandomNumberGenerator.new()
 
-const UPLOAD_NOTICE := "上传前请注意：照片会发到公开演示识别接口（Cloudflare Workers），再由 Workers AI（Llama 3.2 视觉）识别物种与花色。本 Worker 自身不落盘保存照片，但会把图像交给 Workers AI；模型服务商如何保留与处理以 Cloudflare 官方条款为准。Origin 白名单只拦浏览器跨站，不是访问凭证，请勿上传敏感照片。确认后按花色匹配已有像素形象，原图只留在你当前浏览器的本地游戏档案里。请不要上传含可辨人脸或他人肖像的照片。"
+const UPLOAD_NOTICE := "上传前请注意：照片会发到公开演示识别接口（Cloudflare Workers），再由 Workers AI（Llama 3.2 视觉）识别物种与花色。本 Worker 自身不落盘保存照片，但会把图像交给 Workers AI；模型服务商如何保留与处理以 Cloudflare 官方条款为准。Origin 白名单只拦浏览器跨站，不是访问凭证，请勿上传敏感照片。确认后按花色匹配已有像素形象，相遇照片会压缩后只留在你当前浏览器的本地游戏档案里。请不要上传含可辨人脸或他人肖像的照片。"
 
 # 收服流程临时态
 var cap_photo_tex: Texture2D = null
@@ -39,6 +39,10 @@ var cap_unverified: bool = false
 var cap_recog_seq: int = 0
 var cap_recog_active_seq: int = 0
 var cap_recog_digest: String = ""
+var cap_session: int = 0
+var cap_match_session: int = 0
+var cap_upload_token: int = 0
+var cap_match_tween: Tween = null
 var credits_layer: Control = null
 var settings_layer: Control = null
 var bt_swap_layer: Control = null
@@ -176,11 +180,8 @@ func show_screen(name: String) -> void:
 		screens[k].visible = (k == name)
 	current_screen = name
 	if prev == "capture" and name != "capture":
-		# 离开收服屏：作废进行中的识别，回调不得再画确认页
-		cap_recog_active_seq = -1
-		if cap_http:
-			cap_http.queue_free()
-			cap_http = null
+		# 离开收服屏：作废整次收服会话（选图/识别/匹配动画）
+		_cap_abort_session(false)
 	match name:
 		"home": _refresh_home()
 		"petcare": _refresh_petcare()
@@ -488,10 +489,40 @@ func _cap_clear() -> void:
 	for ch in cap_stage.get_children():
 		ch.queue_free()
 
+func _cap_abort_session(reset_ui: bool = true) -> void:
+	# 统一作废：临时照片、识别 HTTP、匹配动画、上传回调
+	cap_session += 1
+	cap_match_session += 1
+	cap_upload_token += 1
+	cap_recog_active_seq = -1
+	if cap_match_tween and is_instance_valid(cap_match_tween):
+		cap_match_tween.kill()
+	cap_match_tween = null
+	if cap_http:
+		cap_http.queue_free()
+		cap_http = null
+	_web_clear_upload_cb()
+	cap_upload_bytes = PackedByteArray()
+	cap_photo_tex = null
+	cap_photo_ref = ""
+	cap_from_upload = false
+	cap_unverified = false
+	cap_photo_hash = ""
+	cap_recog_features = []
+	cap_recog_label = ""
+	cap_recog_confidence = -1.0
+	cap_species = ""
+	cap_coat = ""
+	cap_ai_species = ""
+	cap_ai_coat = ""
+	cap_manual_corrected = false
+	if reset_ui and current_screen == "capture":
+		_cap_show_source_choice()
+
 func _cap_show_source_choice() -> void:
 	_cap_clear()
 	cap_stage.add_child(lbl("遇见 · 拍照收服", 26, Color(1.0, 0.85, 0.4)))
-	cap_stage.add_child(lbl("把现实里的小动物拍下来，确认物种与花色后，将按花色匹配已有像素形象；原图进入档案。同一张照片只能收服一次（裁剪/另存另算，本批不处理）。演示用完样本请重置存档。", 16, Color(0.8, 0.85, 0.95)))
+	cap_stage.add_child(lbl("把现实里的小动物拍下来，确认物种与花色后，将按花色匹配已有像素形象；相遇照片（压缩后）进入本地档案。同一张照片只能收服一次（裁剪/另存另算，本批不处理）。演示用完样本请重置存档。", 16, Color(0.8, 0.85, 0.95)))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	cap_stage.add_child(row)
@@ -567,9 +598,20 @@ func _cap_show_samples() -> void:
 	back_row.add_child(cred_b)
 
 func _cap_pick_sample(entry: Dictionary) -> void:
+	# 切到样本：清空上次上传字节，避免摘要串到旧上传图
+	cap_session += 1
+	cap_match_session += 1
+	cap_upload_token += 1
+	_web_clear_upload_cb()
+	if cap_http:
+		cap_http.queue_free()
+		cap_http = null
+	cap_recog_active_seq = -1
+	cap_upload_bytes = PackedByteArray()
 	cap_from_upload = false
 	cap_unverified = false
 	cap_recog_confidence = -1.0
+	cap_photo_hash = ""
 	cap_photo_ref = "res://samples/" + String(entry["file"])
 	cap_photo_tex = load(cap_photo_ref)
 	cap_species = String(entry["species"])
@@ -602,7 +644,12 @@ func _web_clear_upload_cb() -> void:
 
 func _web_pick_file() -> void:
 	_web_clear_upload_cb()
-	_upload_cb = JavaScriptBridge.create_callback(_on_web_file)
+	cap_upload_token += 1
+	var upload_tok := cap_upload_token
+	_upload_cb = JavaScriptBridge.create_callback(func(args: Array) -> void:
+		if upload_tok != cap_upload_token:
+			return
+		_on_web_file(args))
 	var win = JavaScriptBridge.get_interface("window")
 	win.__pp_upload_cb = _upload_cb
 	JavaScriptBridge.eval("""
@@ -652,16 +699,8 @@ func _web_pick_file() -> void:
 						if (bmp2.close) bmp2.close();
 						return c2.toDataURL('image/jpeg', 0.85).split(',')[1] || '';
 					} catch (e2) {
-						return await new Promise(function(resolve, reject) {
-							var fr = new FileReader();
-							fr.onload = function() {
-								var s = String(fr.result || '');
-								var i = s.indexOf(',');
-								resolve(i >= 0 ? s.slice(i + 1) : '');
-							};
-							fr.onerror = function() { reject(fr.error || new Error('read')); };
-							fr.readAsDataURL(file);
-						});
+						// 不再把未校正方向的原文件交给游戏（EXIF 兜底缺口）
+						throw new Error('decode_fallback_disabled');
 					}
 				}
 			}
@@ -681,6 +720,9 @@ func _web_pick_file() -> void:
 
 func _on_web_file(args: Array) -> void:
 	_web_clear_upload_cb()
+	# 新上传开启会话，丢弃样本路径残留
+	cap_session += 1
+	cap_match_session += 1
 	if args.is_empty():
 		return
 	var b64 := String(args[0])
@@ -990,6 +1032,10 @@ func _cap_update_features() -> void:
 
 func _cap_start_ritual() -> void:
 	_cap_clear()
+	if cap_match_tween and is_instance_valid(cap_match_tween):
+		cap_match_tween.kill()
+	cap_match_session += 1
+	var match_sess := cap_match_session
 	cap_stage.add_child(lbl("匹配已有形象", 26, Color(1.0, 0.85, 0.4)))
 	cap_stage.add_child(lbl("正在按花色匹配已有像素形象……", 16, Color(0.8, 0.85, 0.95)))
 	var stars := HBoxContainer.new()
@@ -1013,19 +1059,32 @@ func _cap_start_ritual() -> void:
 	bar.value = 0
 	bar.custom_minimum_size = Vector2(600, 26)
 	cap_stage.add_child(bar)
-	var tw2 := create_tween()
-	tw2.tween_property(bar, "value", 100.0, 1.6)
-	tw2.tween_callback(_cap_show_result)
+	cap_match_tween = create_tween()
+	cap_match_tween.tween_property(bar, "value", 100.0, 1.6)
+	cap_match_tween.tween_callback(func() -> void:
+		if match_sess != cap_match_session or current_screen != "capture":
+			return
+		_cap_show_result())
 
 func _photo_content_hash() -> String:
 	var buf := PackedByteArray()
-	if cap_upload_bytes.size() > 0:
+	if cap_from_upload and cap_upload_bytes.size() > 0:
 		buf = cap_upload_bytes
-	elif cap_photo_ref != "" and FileAccess.file_exists(cap_photo_ref):
-		var f := FileAccess.open(cap_photo_ref, FileAccess.READ)
-		if f:
-			buf = f.get_buffer(f.get_length())
-			f.close()
+	elif (not cap_from_upload) and cap_photo_ref != "" and (cap_photo_ref.begins_with("res://") or FileAccess.file_exists(cap_photo_ref)):
+		if cap_photo_ref.begins_with("res://"):
+			# 样本：用 ResourceLoader 读不到原始字节时退回 FileAccess（导出后仍可用）
+			var f := FileAccess.open(cap_photo_ref, FileAccess.READ)
+			if f:
+				buf = f.get_buffer(f.get_length())
+				f.close()
+		else:
+			var f2 := FileAccess.open(cap_photo_ref, FileAccess.READ)
+			if f2:
+				buf = f2.get_buffer(f2.get_length())
+				f2.close()
+	elif cap_upload_bytes.size() > 0:
+		# 兜底：仅当未标明样本时
+		buf = cap_upload_bytes
 	if buf.is_empty():
 		return ""
 	# 轻量摘要：长度 + 采样字节（足以识别同一文件，无需加密哈希）
@@ -1061,7 +1120,10 @@ func _font_has_char(codepoint: int) -> bool:
 	return theme.default_font.has_char(codepoint)
 
 func _cap_show_result() -> void:
+	if current_screen != "capture":
+		return
 	_cap_clear()
+	# 样本路径只用样本文件摘要；上传路径才用上传字节
 	cap_photo_hash = _photo_content_hash()
 	# 同一文件：已有伙伴则引向已有；否则用摘要稳定同一组资质/变异
 	if cap_photo_hash != "":
@@ -1083,7 +1145,7 @@ func _cap_show_result() -> void:
 	var coat := GameData.coat_info(cap_species, cap_coat)
 	var sp: Dictionary = GameData.SPECIES[cap_species]
 	var pet: Dictionary = {
-		"id": "pet_%d" % int(State.data["next_pet_seq"]),
+		"id": State.alloc_pet_id(),
 		"species": cap_species, "coat": cap_coat, "name": "",
 		"level": 1, "xp": 0, "float": floatval, "variant": variant,
 		"stage": 1, "bond": 0, "skills": [], "photo": cap_photo_ref,
@@ -1144,7 +1206,7 @@ func _cap_show_result() -> void:
 		_cap_finalize(pet))
 	name_row.add_child(keep)
 	var drop := btn("放弃", 120)
-	drop.pressed.connect(_cap_show_source_choice)
+	drop.pressed.connect(func() -> void: _cap_abort_session(true))
 	name_row.add_child(drop)
 
 func _cap_finalize(pet: Dictionary) -> void:
@@ -1172,9 +1234,11 @@ func _cap_finalize(pet: Dictionary) -> void:
 			pet["photo"] = ""
 			photo_save_failed = true
 	# 内存纹理仍保留在 cap_photo_tex，供本会话展示；不写无效路径
-	State.data["next_pet_seq"] = int(State.data["next_pet_seq"]) + 1
 	var is_first: bool = State.pets().is_empty()
 	State.add_pet(pet)
+	cap_upload_bytes = PackedByteArray()
+	cap_upload_token += 1
+	cap_match_session += 1
 	State.set_active(String(pet["id"]))
 	if is_first and not bool(State.data.get("guide_done", false)):
 		# 首宠首日引导：仍赠 20 材料，但进化时同样扣除（不再免费留 20）
@@ -2218,6 +2282,14 @@ func _refresh_commission() -> void:
 	claim.disabled = not (bool(c.get("done", false)) and not bool(c.get("claimed", false)))
 	claim.pressed.connect(func() -> void:
 		var cc := State.ensure_commission()
+		if String(cc.get("date", "")) != State.today_str():
+			toast("委托日期已变更，请刷新后再领。", 3.5)
+			_refresh_commission()
+			return
+		if not bool(cc.get("done", false)) or bool(cc.get("claimed", false)):
+			toast("当前没有可领取的委托奖励。", 3.0)
+			_refresh_commission()
+			return
 		cc["claimed"] = true
 		State.data["commission"] = cc
 		State.inv_add("evo_mat", 2)
@@ -2231,8 +2303,9 @@ func _refresh_commission() -> void:
 		_refresh_commission()
 		toast("委托奖励已领取！", 3.0))
 	com_body.add_child(claim)
-	var next_def: Dictionary = GameData.COMMISSIONS[(int(c["idx"]) + 1) % GameData.COMMISSIONS.size()]
-	com_body.add_child(lbl("明日约定（今晚预告的次日委托）：%s" % String(next_def["text"]), 16, Color(0.75, 0.85, 0.75)))
+	var next_idx: int = int(c.get("next_idx", State.commission_idx_for_date(State.tomorrow_str())))
+	var next_def: Dictionary = GameData.COMMISSIONS[next_idx % GameData.COMMISSIONS.size()]
+	com_body.add_child(lbl("明日约定（与次日生成共用日期函数）：%s" % String(next_def["text"]), 16, Color(0.75, 0.85, 0.75)))
 	com_body.add_child(lbl("每日探索目标（纯游戏内，可选）：赢 1 场探索战斗 / 喂食 1 次——只做提醒，不与任何惩罚挂钩。", 14, Color(0.65, 0.7, 0.8)))
 
 func _fit_image_long_edge(img: Image, max_side: int) -> void:
