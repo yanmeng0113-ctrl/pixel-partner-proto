@@ -235,13 +235,18 @@ export async function readBodyLimited(request, maxBytes = MAX_BODY_BYTES) {
 }
 
 export function evaluateModelResult(obj) {
-  if (!obj || typeof obj !== "object") return { ok: false, reason: "parse" };
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return { ok: false, reason: "parse" };
+  // 缺字段或模型返回字符串时，不能把“未报告人脸”当成“没有人脸”。
+  if (typeof obj.has_face !== "boolean") return { ok: false, reason: "parse" };
   if (obj.has_face === true) return { ok: false, reason: "face" };
+  const conf = obj.confidence;
+  if (typeof conf !== "number" || !Number.isFinite(conf) || conf < 0 || conf > 1) {
+    return { ok: false, reason: "parse" };
+  }
   const sp = String(obj.species || "");
   if (sp === "none" || sp === "") return { ok: false, reason: "no_animal" };
   if (sp === "other" || !SPECIES.includes(sp)) return { ok: false, reason: "uncertain" };
-  const conf = typeof obj.confidence === "number" && Number.isFinite(obj.confidence) ? obj.confidence : null;
-  if (conf === null || conf < CONFIDENCE_MIN) return { ok: false, reason: "uncertain" };
+  if (conf < CONFIDENCE_MIN) return { ok: false, reason: "uncertain" };
   let coat = String(obj.coat || "");
   if (COATS[sp]) {
     if (!COATS[sp].includes(coat)) return { ok: false, reason: "uncertain" };

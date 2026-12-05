@@ -15,6 +15,7 @@ var data: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 var load_warning: String = ""
 var save_error: String = ""
+var _protect_unbacked_save := false
 
 signal state_changed
 
@@ -41,6 +42,7 @@ func default_data() -> Dictionary:
 func load_game() -> void:
 	load_warning = ""
 	save_error = ""
+	_protect_unbacked_save = false
 	if not FileAccess.file_exists(SAVE_PATH):
 		data = default_data()
 		return
@@ -52,6 +54,10 @@ func load_game() -> void:
 	f.close()
 	if typeof(parsed) != TYPE_DICTIONARY:
 		_fail_load_with_backup("存档已损坏，已备份原文件并使用默认进度。")
+		return
+	var type_error := _save_schema_error(parsed)
+	if type_error != "":
+		_fail_load_with_backup("存档字段无效（%s），已备份原文件并使用默认进度。" % type_error)
 		return
 	data = migrate_save(parsed)
 	var warn := _sanitize_pets()
@@ -68,6 +74,10 @@ func migrate_save(old_data: Dictionary) -> Dictionary:
 	var incoming: Dictionary = old_data.duplicate(true)
 	var from_ver := int(incoming.get("version", 0))
 	var merged: Dictionary = _merge_save(default_data(), incoming)
+	_normalize_legacy_bools(merged, default_data())
+	for pet in merged["pets"]:
+		if typeof(pet) == TYPE_DICTIONARY:
+			_normalize_legacy_bools(pet, _default_pet_template())
 	if from_ver < 1:
 		# v0 → v1：补齐 PR #8 起的顶层字段约定；进度已由深合并保留
 		pass
@@ -75,27 +85,38 @@ func migrate_save(old_data: Dictionary) -> Dictionary:
 	return merged
 
 func _fail_load_with_backup(msg: String) -> void:
-	_backup_corrupt_save()
+	var backed_up := _backup_corrupt_save()
 	data = default_data()
+	if not backed_up:
+		_protect_unbacked_save = true
+		load_warning = "原存档未能完整备份，原文件已保留，自动保存已暂停。请腾出空间后重试读取，或导入备份、确认重置。"
+		return
 	load_warning = msg
-	# 备份后再写入一份干净默认档，避免下次启动反复读坏档
+	# 仅在原文件完整备份后，才允许默认进度覆盖它。
 	save_game()
 
-func _backup_corrupt_save() -> void:
+func _backup_corrupt_save() -> bool:
 	if not FileAccess.file_exists(SAVE_PATH):
-		return
+		return false
 	var src := FileAccess.open(SAVE_PATH, FileAccess.READ)
 	if src == null:
-		return
-	var raw := src.get_buffer(src.get_length())
+		return false
+	var length := src.get_length()
+	var raw := src.get_buffer(length)
 	src.close()
+	if raw.size() != length:
+		return false
 	var ts := Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "-")
 	var bak_path := "user://save-corrupt-%s.json" % ts
-	var dst := FileAccess.open(bak_path, FileAccess.WRITE)
-	if dst == null:
-		return
-	dst.store_buffer(raw)
-	dst.close()
+	var suffix := 0
+	while FileAccess.file_exists(bak_path) or DirAccess.dir_exists_absolute(bak_path):
+		suffix += 1
+		bak_path = "user://save-corrupt-%s-%d.json" % [ts, suffix]
+	if _write_bytes_checked(bak_path, raw) != OK:
+		if FileAccess.file_exists(bak_path):
+			DirAccess.remove_absolute(bak_path)
+		return false
+	return true
 
 func _merge_save(base: Dictionary, incoming: Dictionary) -> Dictionary:
 	# 以当前版本默认结构为底，按键深合并；字典递归，数组与标量以存档为准，保留玩家进度。
@@ -116,6 +137,83 @@ func _merge_save(base: Dictionary, incoming: Dictionary) -> Dictionary:
 		else:
 			out[k] = iv
 	return out
+
+func _saved_number_valid(value: Variant, integer: bool) -> bool:
+	if typeof(value) != TYPE_INT and typeof(value) != TYPE_FLOAT:
+		return false
+	var number := float(value)
+	if not is_finite(number):
+		return false
+	return not integer or (number == floor(number) and abs(number) <= 9007199254740991.0)
+
+func _legacy_bool_valid(value: Variant) -> bool:
+	if typeof(value) == TYPE_BOOL:
+		return true
+	if typeof(value) == TYPE_INT or typeof(value) == TYPE_FLOAT:
+		return _saved_number_valid(value, false) and (value == 0 or value == 1)
+	if typeof(value) == TYPE_STRING:
+		return String(value).strip_edges().to_lower() in ["0", "1", "false", "true", "no", "yes", "n", "y", "off", "on"]
+	return false
+
+func _known_types_error(value: Variant, model: Variant, path: String) -> String:
+	match typeof(model):
+		TYPE_DICTIONARY:
+			if typeof(value) != TYPE_DICTIONARY:
+				return path
+			for key in model:
+				if value.has(key):
+					var error := _known_types_error(value[key], model[key], path + "." + String(key))
+					if error != "":
+						return error
+		TYPE_ARRAY:
+			if typeof(value) != TYPE_ARRAY:
+				return path
+		TYPE_INT, TYPE_FLOAT:
+			if not _saved_number_valid(value, typeof(model) == TYPE_INT):
+				return path
+		TYPE_BOOL:
+			if not _legacy_bool_valid(value):
+				return path
+		TYPE_STRING:
+			if typeof(value) != TYPE_STRING:
+				return path
+	return ""
+
+func _normalize_legacy_bools(value: Dictionary, model: Dictionary) -> void:
+	for key in model:
+		if not value.has(key):
+			continue
+		if typeof(model[key]) == TYPE_BOOL:
+			value[key] = _as_bool(value[key])
+		elif typeof(model[key]) == TYPE_DICTIONARY and typeof(value[key]) == TYPE_DICTIONARY:
+			_normalize_legacy_bools(value[key], model[key])
+
+func _save_schema_error(candidate: Dictionary) -> String:
+	var error := _known_types_error(candidate, default_data(), "save")
+	if error != "":
+		return error
+	if candidate.has("version") and (int(candidate["version"]) < 0 or int(candidate["version"]) > SAVE_VERSION):
+		return "save.version"
+	var commission = candidate.get("commission", {})
+	error = _known_types_error(commission, {"date": "", "idx": 0, "next_idx": 0, "done": false, "claimed": false}, "save.commission")
+	if error != "":
+		return error
+	for key in candidate.get("dex", {}):
+		if typeof(key) != TYPE_STRING or not _legacy_bool_valid(candidate["dex"][key]):
+			return "save.dex"
+	var pets_part: Array = candidate.get("pets", [])
+	for i in pets_part.size():
+		var pet = pets_part[i]
+		var prefix := "save.pets[%d]" % i
+		error = _known_types_error(pet, _default_pet_template(), prefix)
+		if error != "":
+			return error
+		for skill in pet.get("skills", []):
+			if typeof(skill) != TYPE_STRING:
+				return prefix + ".skills"
+		if pet.has("photo_kind") and pet["photo_kind"] not in ["sample", "upload", "wild"]:
+			return prefix + ".photo_kind"
+	return ""
 
 func _as_bool(v: Variant) -> bool:
 	match typeof(v):
@@ -192,7 +290,7 @@ func _sanitize_one_pet(raw: Variant, idx: int) -> Dictionary:
 	out["name"] = nm if nm != "" else GameData.SPECIES[sp]["name"]
 	out["level"] = clampi(int(p.get("level", 1)), 1, 30)
 	out["xp"] = maxi(0, int(p.get("xp", 0)))
-	out["variant"] = bool(p.get("variant", false))
+	out["variant"] = _as_bool(p.get("variant", false))
 	# 变异收服 float 可达 1.30；非变异仍限制在 0.85–1.15，避免 sanitize 削弱变异资质
 	var fmax := 1.30 if bool(out["variant"]) else 1.15
 	out["float"] = clampf(float(p.get("float", 1.0)), 0.85, fmax)
@@ -207,7 +305,8 @@ func _sanitize_one_pet(raw: Variant, idx: int) -> Dictionary:
 				skills.append(s)
 	out["skills"] = skills
 	out["photo"] = String(p.get("photo", ""))
-	var pk := String(p.get("photo_kind", "sample"))
+	var legacy_kind := "upload" if out["photo"].begins_with(UPLOAD_DIR + "/") else "sample"
+	var pk := String(p.get("photo_kind", legacy_kind))
 	if pk != "upload" and pk != "sample" and pk != "wild":
 		pk = "sample"
 	out["photo_kind"] = pk
@@ -244,6 +343,13 @@ func _sanitize_pets() -> String:
 	var dropped := 0
 	var fixed := 0
 	var seen_ids: Dictionary = {}
+	# 先预留原始 ID，恢复编号不能抢占后续正常条目的身份。
+	var reserved_ids: Dictionary = {}
+	for raw in raw_pets:
+		if typeof(raw) == TYPE_DICTIONARY and typeof(raw.get("id", "")) == TYPE_STRING:
+			var reserved := String(raw.get("id", "")).strip_edges()
+			if reserved != "":
+				reserved_ids[reserved] = true
 	for i in raw_pets.size():
 		var before = raw_pets[i]
 		var pet := _sanitize_one_pet(before, i)
@@ -251,8 +357,14 @@ func _sanitize_pets() -> String:
 			dropped += 1
 			continue
 		var pid := String(pet["id"])
-		if seen_ids.has(pid):
-			pid = "%s_%d" % [pid, i]
+		var had_id := String(before.get("id", "")).strip_edges() != ""
+		if seen_ids.has(pid) or (not had_id and reserved_ids.has(pid)):
+			var suffix: int = i
+			var base_id := pid
+			pid = "%s_%d" % [base_id, suffix]
+			while seen_ids.has(pid) or reserved_ids.has(pid):
+				suffix += 1
+				pid = "%s_%d" % [base_id, suffix]
 			pet["id"] = pid
 			fixed += 1
 		seen_ids[pid] = true
@@ -301,66 +413,45 @@ func _sanitize_commission() -> void:
 	c["date"] = String(c.get("date", ""))
 	data["commission"] = c
 
-func save_game() -> bool:
-	# 先写临时文件；覆盖前先备份旧档，确认新档就位后再清理备份。
+func _write_bytes_checked(path: String, raw: PackedByteArray) -> Error:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return FileAccess.get_open_error()
+	file.store_buffer(raw)
+	file.flush()
+	var error := file.get_error()
+	file.close()
+	if error != OK:
+		return error
+	# 检查短写，不能把部分 JSON 或照片当成成功提交。
+	if FileAccess.get_file_as_bytes(path) != raw:
+		return ERR_FILE_CANT_WRITE
+	return OK
+
+func _replace_save_file() -> Error:
+	# Godot rename 支持覆盖文件；失败时绝不能先删除旧存档再重试。
+	return DirAccess.rename_absolute(SAVE_TMP_PATH, SAVE_PATH)
+
+func _save_data(candidate: Dictionary, explicit_replace: bool = false) -> bool:
 	save_error = ""
-	var f := FileAccess.open(SAVE_TMP_PATH, FileAccess.WRITE)
-	if f == null:
-		save_error = "无法写入临时存档，请重试或导出备份。"
-		emit_signal("state_changed")
+	if _protect_unbacked_save and not explicit_replace:
+		save_error = "原损坏存档尚未完整备份，自动保存已暂停，原文件未改动。请重试读取，或导入备份、确认重置。"
 		return false
-	f.store_string(JSON.stringify(data))
-	f.flush()
-	f.close()
-	var da := DirAccess.open("user://")
-	if da == null:
-		save_error = "无法访问存档目录，请重试或导出备份。"
-		emit_signal("state_changed")
+	if _write_bytes_checked(SAVE_TMP_PATH, JSON.stringify(candidate).to_utf8_buffer()) != OK:
+		if FileAccess.file_exists(SAVE_TMP_PATH):
+			DirAccess.remove_absolute(SAVE_TMP_PATH)
+		save_error = "无法写入完整临时存档，原存档未改动。请重试或导出备份。"
 		return false
-	var bak_name := "save.json.bak"
-	var had_old := FileAccess.file_exists(SAVE_PATH)
-	if had_old:
-		# 备份旧档（覆盖写）
-		var src := FileAccess.open(SAVE_PATH, FileAccess.READ)
-		if src == null:
-			save_error = "无法读取旧存档做备份，已中止替换以保护进度。"
-			emit_signal("state_changed")
-			return false
-		var raw := src.get_buffer(src.get_length())
-		src.close()
-		var bak := FileAccess.open("user://" + bak_name, FileAccess.WRITE)
-		if bak == null:
-			save_error = "无法备份旧存档，已中止替换以保护进度。"
-			emit_signal("state_changed")
-			return false
-		bak.store_buffer(raw)
-		bak.flush()
-		bak.close()
-	var renamed := da.rename("save.json.tmp", "save.json")
-	if renamed != OK:
-		# 部分平台 rename 不能覆盖：仅在已有备份后才删除旧档再改名
-		if had_old:
-			da.remove("save.json")
-		renamed = da.rename("save.json.tmp", "save.json")
-	if renamed != OK:
-		# 尝试从备份恢复旧档
-		if had_old and FileAccess.file_exists("user://" + bak_name):
-			var br := FileAccess.open("user://" + bak_name, FileAccess.READ)
-			if br:
-				var restored := br.get_buffer(br.get_length())
-				br.close()
-				var wf := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-				if wf:
-					wf.store_buffer(restored)
-					wf.close()
-		save_error = "存档替换失败，已尝试恢复旧档。请重试或导出备份。"
-		emit_signal("state_changed")
+	if _replace_save_file() != OK:
+		DirAccess.remove_absolute(SAVE_TMP_PATH)
+		save_error = "存档替换失败，原存档未改动。请重试或导出备份。"
 		return false
-	# 新档就位后再删备份
-	if FileAccess.file_exists("user://" + bak_name):
-		da.remove(bak_name)
-	emit_signal("state_changed")
 	return true
+
+func save_game() -> bool:
+	var saved := _save_data(data)
+	emit_signal("state_changed")
+	return saved
 
 func device_salt() -> String:
 	# 本机固定盐：重置存档不清除，用于同一照片稳定资质
@@ -416,10 +507,14 @@ func reset_game(clear_uploads: bool = false) -> void:
 			if bak:
 				bak.store_buffer(raw)
 				bak.close()
-	data = default_data()
-	if clear_uploads:
-		_clear_uploads()
-	save_game()
+	var candidate := default_data()
+	if _save_data(candidate, true):
+		data = candidate
+		_protect_unbacked_save = false
+		load_warning = ""
+		if clear_uploads:
+			_clear_uploads()
+	emit_signal("state_changed")
 
 func _clear_uploads() -> void:
 	var da := DirAccess.open(UPLOAD_DIR)
@@ -466,103 +561,141 @@ func export_bundle() -> Dictionary:
 		"uploads": uploads,
 	}
 
+func _image_bytes_valid(raw: PackedByteArray) -> bool:
+	var image := Image.new()
+	if raw.size() >= 3 and raw[0] == 0xff and raw[1] == 0xd8 and raw[2] == 0xff:
+		return image.load_jpg_from_buffer(raw) == OK and not image.is_empty()
+	if raw.size() >= 8 and raw.slice(0, 8) == PackedByteArray([137, 80, 78, 71, 13, 10, 26, 10]):
+		return image.load_png_from_buffer(raw) == OK and not image.is_empty()
+	if raw.size() >= 12 and raw.slice(0, 4).get_string_from_ascii() == "RIFF" and raw.slice(8, 12).get_string_from_ascii() == "WEBP":
+		return image.load_webp_from_buffer(raw) == OK and not image.is_empty()
+	return false
+
+func _upload_name_valid(name: String) -> bool:
+	return name != "" and name == name.get_file() and not name.contains("..") and not name.contains("\\") and not name.contains(":")
+
+func _base64_valid(encoded: String) -> bool:
+	if encoded == "" or encoded.length() % 4 != 0:
+		return false
+	var padding := 0
+	for i in encoded.length():
+		var ch := encoded.unicode_at(i)
+		if ch == 61:
+			padding += 1
+			if i < encoded.length() - 2 or padding > 2:
+				return false
+		elif padding > 0 or not ((ch >= 65 and ch <= 90) or (ch >= 97 and ch <= 122) or (ch >= 48 and ch <= 57) or ch == 43 or ch == 47):
+			return false
+	return true
+
+func _import_reference_error(candidate: Dictionary, images: Dictionary) -> String:
+	for pet in candidate["pets"]:
+		var photo := String(pet["photo"])
+		if pet["photo_kind"] == "upload":
+			var name := photo.trim_prefix(UPLOAD_DIR + "/")
+			if photo != UPLOAD_DIR + "/" + name or not _upload_name_valid(name) or not images.has(name):
+				return "伙伴「%s」缺少有效的上传照片。" % pet["name"]
+		elif photo != "":
+			var name := photo.trim_prefix("res://samples/")
+			if photo != "res://samples/" + name or not _upload_name_valid(name) or not ResourceLoader.exists(photo, "Texture2D"):
+				return "伙伴「%s」的样本照片引用无效。" % pet["name"]
+	return ""
+
+func _new_import_photo_path(raw: PackedByteArray) -> String:
+	# 文件名长度固定，反复导入不会不断加前缀；后缀与已验证的图像格式一致。
+	var extension := "jpg" if raw[0] == 0xff else ("png" if raw[0] == 137 else "webp")
+	var stem := "import_%d_%d" % [Time.get_ticks_usec(), rng.randi()]
+	var path := UPLOAD_DIR + "/" + stem + "." + extension
+	while FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path):
+		stem += "n"
+		path = UPLOAD_DIR + "/" + stem + "." + extension
+	return path
+
+func _remove_import_files(paths: Array) -> void:
+	for path in paths:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+
 func import_bundle(bundle: Dictionary) -> bool:
-	if String(bundle.get("format", "")) != EXPORT_FORMAT:
+	save_error = ""
+	if typeof(bundle.get("format")) != TYPE_STRING or bundle["format"] != EXPORT_FORMAT:
 		save_error = "不是《像素拍档》存档包。"
+		return false
+	if bundle.has("version") and (not _saved_number_valid(bundle["version"], true) or int(bundle["version"]) < 0 or int(bundle["version"]) > SAVE_VERSION):
+		save_error = "存档包版本无效或比当前游戏更新，已取消导入。"
+		return false
+	if bundle.has("exported_at") and typeof(bundle["exported_at"]) != TYPE_STRING:
+		save_error = "存档包导出时间格式无效，已取消导入。"
 		return false
 	var save_part = bundle.get("save", null)
 	if typeof(save_part) != TYPE_DICTIONARY:
 		save_error = "存档包缺少进度数据。"
 		return false
-	# 先在副本上校验，不改当前内存/磁盘
-	var candidate := migrate_save((save_part as Dictionary).duplicate(true))
-	var old_data: Dictionary = data.duplicate(true)
-	data = candidate
-	if not _inventory_types_valid(data.get("inventory", {})):
-		data = old_data
-		save_error = "存档包资源字段无效，已取消导入，原进度未改动。"
+	var schema_error := _save_schema_error(save_part)
+	if schema_error != "":
+		save_error = "存档字段无效（%s），已取消导入，原进度未改动。" % schema_error
 		return false
+	var ups = bundle.get("uploads", {})
+	if typeof(ups) != TYPE_DICTIONARY:
+		save_error = "存档包照片列表无效，已取消导入。"
+		return false
+	var images: Dictionary = {}
+	for key in ups:
+		if typeof(key) != TYPE_STRING or not _upload_name_valid(key) or typeof(ups[key]) != TYPE_STRING:
+			save_error = "存档包照片名称或编码无效，已取消导入。"
+			return false
+		if not _base64_valid(ups[key]):
+			save_error = "存档包照片编码无效，已取消导入。"
+			return false
+		var raw := Marshalls.base64_to_raw(ups[key])
+		if not _image_bytes_valid(raw):
+			save_error = "存档包中的照片「%s」不是有效图片，已取消导入。" % key
+			return false
+		images[key] = raw
+	# 清洗只借用内部方法；在任何 I/O 与通知前恢复当前状态。
+	var old_data: Dictionary = data
+	data = migrate_save(save_part)
 	var warn := _sanitize_pets()
 	_sanitize_active_pet()
 	_sanitize_commission()
 	_sanitize_inventory_types()
-	var staged: Dictionary = data.duplicate(true)
-	# 恢复当前内存，等照片暂存与 JSON 都成功后再切换
+	var candidate: Dictionary = data
 	data = old_data
-	var ups = bundle.get("uploads", {})
-	var staging := UPLOAD_DIR + "/_import_staging"
-	DirAccess.make_dir_recursive_absolute(staging)
-	# 清空暂存目录
-	var st_dir := DirAccess.open(staging)
-	if st_dir:
-		st_dir.list_dir_begin()
-		var fn := st_dir.get_next()
-		while fn != "":
-			if fn != "." and fn != ".." and not st_dir.current_is_dir():
-				st_dir.remove(fn)
-			fn = st_dir.get_next()
-		st_dir.list_dir_end()
-	var written: Array = []
-	if typeof(ups) == TYPE_DICTIONARY:
-		for k in ups.keys():
-			var b64 := String(ups[k])
-			var raw := Marshalls.base64_to_raw(b64)
-			var safe := String(k).get_file()
-			if safe == "" or safe.contains(".."):
-				continue
-			if raw.is_empty():
-				_import_cleanup_staging(staging)
-				save_error = "存档包中的照片「%s」无法解码，已取消导入。" % safe
-				return false
-			var path := staging + "/" + safe
-			var f := FileAccess.open(path, FileAccess.WRITE)
-			if f == null:
-				_import_cleanup_staging(staging)
-				save_error = "无法写入暂存照片「%s」，已取消导入，原进度与原照片未改动。" % safe
-				return false
-			f.store_buffer(raw)
-			f.close()
-			written.append(safe)
-	# 提交：先把暂存照片拷到正式目录（覆盖同名），再切换内存并保存
-	DirAccess.make_dir_recursive_absolute(UPLOAD_DIR)
-	for safe in written:
-		var from_path: String = staging + "/" + safe
-		var to_path: String = UPLOAD_DIR + "/" + safe
-		var raw2 := FileAccess.get_file_as_bytes(from_path)
-		var out := FileAccess.open(to_path, FileAccess.WRITE)
-		if out == null:
-			_import_cleanup_staging(staging)
-			data = old_data
-			save_error = "无法写入照片「%s」，已取消导入并恢复原进度。" % safe
-			return false
-		out.store_buffer(raw2)
-		out.close()
-	data = staged
-	if not save_game():
-		# JSON 失败：恢复旧内存；照片可能已部分覆盖——尽力从旧档无法回滚二进制时至少恢复进度语义并提示
-		data = old_data
-		_import_cleanup_staging(staging)
-		save_error = "进度文件无法写入，导入已取消。若照片已被部分覆盖，请用备份包重试；当前内存已恢复为导入前进度。"
-		# 尝试把旧进度重新落盘
-		save_game()
+	var reference_error := _import_reference_error(candidate, images)
+	if reference_error != "":
+		save_error = reference_error + "已取消导入，原进度未改动。"
 		return false
-	_import_cleanup_staging(staging)
-	if warn != "":
-		load_warning = warn
+	# 以不可变的新文件名暂存；JSON 提交前绝不覆盖或删除旧照片。
+	if not images.is_empty() and DirAccess.make_dir_recursive_absolute(UPLOAD_DIR) != OK:
+		save_error = "无法创建照片目录，已取消导入。"
+		return false
+	var written: Array = []
+	var remapped: Dictionary = {}
+	var previous_files := list_upload_files()
+	for name in images:
+		var path := _new_import_photo_path(images[name])
+		written.append(path)
+		if _write_bytes_checked(path, images[name]) != OK:
+			_remove_import_files(written)
+			save_error = "无法写入完整照片「%s」，已取消导入，原进度与原照片未改动。" % name
+			return false
+		remapped[UPLOAD_DIR + "/" + name] = path
+	for pet in candidate["pets"]:
+		if pet["photo_kind"] == "upload":
+			pet["photo"] = remapped[pet["photo"]]
+	if not _save_data(candidate, true):
+		_remove_import_files(written)
+		return false
+	# 唯一提交点：旧 JSON 与旧照片在此前始终可用。
+	data = candidate
+	_protect_unbacked_save = false
+	# 成功提交后再回收旧文件，避免反复导入/导出复制出指数增长的孤立照片。
+	for previous in previous_files:
+		DirAccess.remove_absolute(UPLOAD_DIR + "/" + String(previous))
+	load_warning = warn
 	save_error = ""
+	emit_signal("state_changed")
 	return true
-
-func _import_cleanup_staging(staging: String) -> void:
-	var d := DirAccess.open(staging)
-	if d == null:
-		return
-	d.list_dir_begin()
-	var fn := d.get_next()
-	while fn != "":
-		if fn != "." and fn != ".." and not d.current_is_dir():
-			d.remove(fn)
-		fn = d.get_next()
-	d.list_dir_end()
 
 func _sanitize_inventory_types() -> void:
 	var inv = data.get("inventory", {})
@@ -687,21 +820,28 @@ func commission_idx_for_date(date_str: String) -> int:
 	return int(h % GameData.COMMISSIONS.size())
 
 func tomorrow_str() -> String:
-	var unix := Time.get_unix_time_from_system() + 86400
-	var d := Time.get_date_dict_from_unix_time(int(unix))
+	return _next_calendar_date(today_str())
+
+func _next_calendar_date(date: String) -> String:
+	# 对本地日期做日历运算，不把当前 UTC 时刻误当成本地游戏日。
+	var day := Time.get_unix_time_from_datetime_string(date + "T12:00:00")
+	var d := Time.get_date_dict_from_unix_time(day + 86400)
 	return "%04d-%02d-%02d" % [d["year"], d["month"], d["day"]]
 
 func ensure_commission() -> Dictionary:
 	var c: Dictionary = data.get("commission", {})
-	if c.get("date", "") != today_str():
-		var idx: int = commission_idx_for_date(today_str())
-		var next_idx: int = commission_idx_for_date(tomorrow_str())
-		c = {"date": today_str(), "idx": idx, "next_idx": next_idx, "done": false, "claimed": false}
+	var today := today_str()
+	var next_idx := commission_idx_for_date(_next_calendar_date(today))
+	if c.get("date", "") != today:
+		var idx: int = commission_idx_for_date(today)
+		c = {"date": today, "idx": idx, "next_idx": next_idx, "done": false, "claimed": false}
 		data["commission"] = c
 		save_game()
-	elif not c.has("next_idx"):
-		c["next_idx"] = commission_idx_for_date(tomorrow_str())
+	elif c.get("next_idx", -1) != next_idx:
+		# 升级后纠正旧预告，但保留今天的任务、完成及领奖状态。
+		c["next_idx"] = next_idx
 		data["commission"] = c
+		save_game()
 	return c
 
 func commission_matches(pet: Dictionary) -> bool:

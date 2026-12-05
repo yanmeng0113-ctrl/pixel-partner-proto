@@ -47,6 +47,18 @@ class GodotRunnerTests(unittest.TestCase):
             with self.subTest(extra=extra):
                 self.assertTrue(runner.failures(runner.Result(0, good + extra), "SAVE_HARDENING_PASS", corrupt_save_test=True))
 
+    def test_damaged_image_allowance_requires_case_markers_and_exact_counts(self):
+        good = "\n".join((*runner.EXPECTED_DAMAGED_JPEG, "PASS import_rejects_damaged_jpeg", "STATE_EDGE_CASES_PASS"))
+        result = runner.Result(0, good)
+        self.assertFalse(runner.failures(result, "STATE_EDGE_CASES_PASS", damaged_image_test=True))
+        self.assertTrue(runner.failures(result, "STATE_EDGE_CASES_PASS"))
+        self.assertTrue(runner.failures(result, "OTHER_PASS", damaged_image_test=True))
+        missing_case = good.replace("PASS import_rejects_damaged_jpeg", "")
+        self.assertTrue(runner.failures(runner.Result(0, missing_case), "STATE_EDGE_CASES_PASS", damaged_image_test=True))
+        for extra in [*runner.EXPECTED_DAMAGED_JPEG, "SCRIPT ERROR: unexpected", "ERROR: another error"]:
+            with self.subTest(extra=extra):
+                self.assertTrue(runner.failures(runner.Result(0, good + "\n" + extra), "STATE_EDGE_CASES_PASS", damaged_image_test=True))
+
     def test_canonical_qa_and_isolated_project_do_not_change_source(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

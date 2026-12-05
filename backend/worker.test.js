@@ -179,29 +179,52 @@ test("evaluateModelResult enforces confidence, face, and no silent mapping", () 
   }).ok, true);
 
   assert.equal(evaluateModelResult({
-    species: "turtle", coat: "turtle", features: ["褐色背甲"], confidence: 0.69,
+    species: "turtle", coat: "turtle", features: ["褐色背甲"], confidence: 0.69, has_face: false,
   }).reason, "uncertain");
   assert.equal(CONFIDENCE_MIN, 0.7);
 
   assert.equal(evaluateModelResult({
-    species: "turtle", coat: "turtle", features: ["黑壳"], confidence: 1,
+    species: "turtle", coat: "turtle", features: ["黑壳"], confidence: 1, has_face: false,
   }).ok, true);
 
   assert.equal(evaluateModelResult({
-    species: "none", coat: "", features: [], confidence: 1,
+    species: "none", coat: "", features: [], confidence: 1, has_face: false,
   }).reason, "no_animal");
 
   assert.equal(evaluateModelResult({
-    species: "other", coat: "", features: ["仓鼠"], confidence: 0.9,
+    species: "other", coat: "", features: ["仓鼠"], confidence: 0.9, has_face: false,
   }).reason, "uncertain");
 
   assert.equal(evaluateModelResult({
-    species: "hamster", coat: "brown", features: ["圆耳"], confidence: 0.95,
+    species: "hamster", coat: "brown", features: ["圆耳"], confidence: 0.95, has_face: false,
   }).reason, "uncertain");
 
   assert.equal(evaluateModelResult({
     species: "cat", coat: "black", features: ["纯黑毛"], confidence: 1, has_face: true,
   }).reason, "face");
+});
+
+test("evaluateModelResult requires an explicit boolean face result", () => {
+  const valid = { species: "cat", coat: "black", features: ["纯黑毛"], confidence: 0.9 };
+  for (const has_face of [undefined, null, "false", "true", 0, 1, [], {}]) {
+    assert.deepEqual(evaluateModelResult({ ...valid, has_face }), { ok: false, reason: "parse" });
+  }
+  assert.deepEqual(evaluateModelResult([]), { ok: false, reason: "parse" });
+  assert.equal(evaluateModelResult({ ...valid, has_face: false }).ok, true);
+  assert.deepEqual(evaluateModelResult({ ...valid, has_face: true }), { ok: false, reason: "face" });
+});
+
+test("evaluateModelResult rejects invalid confidence instead of accepting or clamping it", () => {
+  const valid = { species: "cat", coat: "black", features: ["纯黑毛"], has_face: false };
+  for (const confidence of [undefined, null, "0.9", NaN, Infinity, -Infinity, -0.1, 1.01, 99]) {
+    assert.deepEqual(evaluateModelResult({ ...valid, confidence }), { ok: false, reason: "parse" });
+  }
+  for (const confidence of [0, 0.69]) {
+    assert.deepEqual(evaluateModelResult({ ...valid, confidence }), { ok: false, reason: "uncertain" });
+  }
+  for (const confidence of [0.7, 1]) {
+    assert.equal(evaluateModelResult({ ...valid, confidence }).confidence, confidence);
+  }
 });
 
 test("GET / still answers the health check", async () => {
@@ -265,6 +288,34 @@ function allowedPost(body, extraHeaders = {}) {
 function detailedJpegB64() {
   return Buffer.from(makeJpeg(320, 240, 20000)).toString("base64");
 }
+
+test("POST /recognize only publishes model results that pass the strict schema", async () => {
+  const valid = { species: "cat", coat: "black", features: ["纯黑毛"], confidence: 0.95, has_face: false };
+  const cases = [
+    { model: valid, ok: true },
+    { model: { ...valid, has_face: "false" }, reason: "parse" },
+    { model: { ...valid, has_face: undefined }, reason: "parse" },
+    { model: { ...valid, confidence: 99 }, reason: "parse" },
+    { model: { ...valid, has_face: true }, reason: "face" },
+  ];
+  for (const entry of cases) {
+    let called = 0;
+    const env = {
+      __limiter: createMemoryLimiter(),
+      AI: { run: async () => { called += 1; return { response: JSON.stringify(entry.model) }; } },
+    };
+    const response = await worker.fetch(allowedPost({ image: detailedJpegB64() }, { "CF-Connecting-IP": "198.51.100.99" }), env);
+    const body = await response.json();
+    assert.equal(called, 1);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), "https://yanmeng0113-ctrl.github.io");
+    if (entry.ok) {
+      assert.deepEqual(body, { ok: true, species: "cat", coat: "black", features: ["纯黑毛"], confidence: 0.95 });
+    } else {
+      assert.deepEqual(body, { ok: false, reason: entry.reason });
+    }
+  }
+});
 
 test("RecogLimiter enforces per-IP per-minute cap", async () => {
   const lim = createMemoryLimiter();

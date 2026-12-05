@@ -2,55 +2,72 @@
 
 实拍收服像素宠物：遇见 → 拍照收服 → 按花色匹配已有像素形象 → 喂养培养升级 → 学技能 → 打怪探索 → 二段进化。
 
-- **在线试玩（主入口）**：https://yanmeng0113-ctrl.github.io/pixel-partner-proto/  （bootfix：完整 Godot 启动壳）（Actions 从 GitHub Release `pages-web-build` 部署 Web 构建）
-- **当前线上包对应的仓库提交**：`6c17ab10c62791a0bf06686e3a83f2531cf2fac2`（Round3 PR #11；pck≈8.77MiB；wasm≈29.73MiB，仍超 CF Pages 约 25MiB 上限，未部署 pages.dev）
-- **引擎**：Godot 4.4.1（Web 导出，thread support off）
-- **许可**：见根目录 `LICENSE`（MIT）与 `docs/THIRD-PARTY.md`（Godot MIT、Noto CJK OFL 1.1、Built with Llama）
-- **设计基线**：GDD v3.2 冻结稿（框架案/完整包存于制作目录，未随仓发布）
+- **在线试玩（主入口）**：https://pixel-partner-proto.pages.dev/
+- **备用入口**：https://yanmeng0113-ctrl.github.io/pixel-partner-proto/
+- **识别接口**：https://pixel-partner-recognize.yanmeng0113.workers.dev/
+- **版本核对**：新构建的 `build-info.json` 记录源码提交、源码树、引擎/模板版本及文件摘要。旧包可能没有该文件；不能用仓库 HEAD 或 CI 绿灯推定现网版本。
+- **引擎**：Godot 4.4.1，Web 导出关闭线程，使用仓库内 megalean 模板。
+- **许可**：见 `LICENSE`（MIT）、`docs/THIRD-PARTY.md`（Godot MIT、字体 OFL 1.1、Built with Llama）。
+- **设计基线**：GDD v3.2 冻结稿；本轮不改变养成数值、生成方式或玩法范围。
 
 ## 仓库内容
 
 | 路径 | 内容 |
 |---|---|
-| `game/` | Godot 工程：脚本、Web 壳、`assets/`、`samples/`、简体子集字体 `NotoSansSC-Subset.otf` + OFL |
-| `backend/` | 识别 Worker、Durable Object 限流、单测。发布见 `docs/DEMO-FIXES-AND-DEPLOY.md` |
-| `docs/` | MANIFEST、样本致谢、`THIRD-PARTY.md`、竖屏方案、部署说明 |
-| `qa/` | `check-credits.js`、无头 `drive.js`、Godot 回归脚本 |
-| `.github/workflows/` | `ci.yml`（PR/`main`：`npm test` + `check-credits`）；`deploy-pages.yml`（同样门槛通过后才部署 Pages） |
+| `game/` | Godot 工程、Web 壳、像素/照片资源、简体子集字体及许可 |
+| `backend/` | 识别 Worker、Durable Object 限流和单测 |
+| `qa/` | 原生流程/存档/竖屏回归、上传竞态测试、构建与产物验证 |
+| `docs/` | 素材清单、致谢、竖屏边界、部署说明 |
+| `.github/workflows/` | PR 检查、指定提交的 Web 构建、发布前复验 |
 
-## 干净克隆如何取资源并导出
+## 本地验证
 
-1. `git clone https://github.com/yanmeng0113-ctrl/pixel-partner-proto.git && cd pixel-partner-proto`
-2. 安装 **Godot 4.4.1**（与现网一致）。仓库已含 `game/assets/`、`game/samples/` 图片与 `game/NotoSansSC-Subset.otf`。
-3. （可选）完整 Noto Sans CJK TTC 制作源：从 Release 标签 **`source-assets-fonts`** 下载，放到 `game/` 仅供本地裁剪；**不要**打进 `pages-web-build`（导出预设已排除 `*NotoSansCJK*`）。
-4. 用 Godot 打开 `game/`，按 Web 预设导出到例如 `../build/web/index.html`（先清空过期的 `build/web`）。thread support 保持关闭；自定义 HTML 壳为 `web_shell.html`。
-5. 将导出目录打成根目录为 `web/` 的 `build.zip`，上传到 Release `pages-web-build`，更新 `.github/workflows/deploy-pages.yml` 中的 sha256，再部署。细节：`docs/DEMO-FIXES-AND-DEPLOY.md`。
-
-本地门槛（与 CI / 发布 gate 相同）：
+以下命令均在仓库根目录执行，不请求生产 AI：
 
 ```bash
-cd backend && npm test
+npm --prefix backend test
+node --test qa/upload_bridge.test.js
 node qa/check-credits.js
 node qa/check-shell-source.js
-# 导出后：
-node qa/check-export-html.js build/web/index.html
+node qa/check-no-deprecated-apis.js
+python3 -B -m unittest discover -s qa -p 'test_*.py'
+python3 -B qa/run_godot_tests.py --log-dir ../pixel-partner-qa-logs
 ```
 
-## 素材纪律
+Godot runner 在 Linux x86_64 下载官方4.4.1并核验固定SHA512；可用 `--godot /absolute/path/to/Godot_v4.4.1` 复用该版本。测试使用临时工程及隔离存档，运行时错误、超时、非零退出或缺少完成标记都会失败。坏档负例的预期数据错误按测试逐条精确限定，不允许 SCRIPT ERROR。
 
-游戏内视觉全部走素材包：专属生成原画 → 品红色键去背 → sprite＋rects＋源文件留档。猫/狗花色用 Gate 0 对照包（BC/BD 系列），其余物种 PS 系列、二段进化 PE 系列、背景 BG 系列、图标 IC 系列，清单见 `docs/`。
+原生回归验证业务和控件几何；不能替代 WebGL 浏览器、手机相机、EXIF 方向、输入法键盘或安全区的实际验收。详见 `docs/MOBILE-PORTRAIT-PLAN.md`。
 
-## 已知边界（原型口径）
+## 构建和发布
 
-- 上传照片在本原型中为识别物种/花色后按花色**匹配已有像素形象**，原图进入玩家当前浏览器的本地档案；不是按这张照片即时生成独一无二的像素宠。
-- 识别走公开演示接口：Worker **自身不落盘保存照片**，但会把图像发给 Cloudflare Workers AI（**Built with Llama**）；客户端不放置共享密钥。全站共同日预算 **80** 次实际调模型（不调高）；接近用尽时 Worker 打 `recog_budget_warn` / `recog_budget_exhausted` 日志（免费 Workers 日志口径，无单独付费告警通道）。
-- Origin 白名单只拦浏览器跨站，不是鉴权。不同试玩 Origin（例如未来的 `*.pages.dev` 与 `github.io`）存档不互通，需用游戏内导出/导入迁移。
-- 一期只做二段进化；溪流湿地章节为二期。本构建为 Web 验证版。
-- 样本照片来自 Wikimedia Commons，见「样本致谢」与 `docs/CREDITS.md`。
+先完成并提交分支修改，再构建：
 
-## 体积 / 手机
+```bash
+python3 -B qa/web_build.py build --output ../pixel-partner-web-build --log-dir ../pixel-partner-web-build-logs
+python3 -B qa/web_build.py verify --directory ../pixel-partner-web-build/web --expected-source <完整源码提交SHA>
+```
 
-- 目标：`index.pck` ≤ 15 MiB。Round2 现网约 **8.77 MiB**。
-- `index.wasm` 官方模板约 **41.67 MiB**，超过 Cloudflare Pages 免费单文件约 25 MiB 上限；Round3 尝试自定义 `optimize=size` + `disable_3d` 模板 / `wasm-opt`。若仍超限，**不以原样部署 CF Pages**，继续以 github.io 为主入口。
-- 竖屏可玩（主页/收服入口已适配）；说明见 `docs/MOBILE-PORTRAIT-PLAN.md`。
-- 同一张照片（内容摘要+本机盐）只能收服一次；裁剪/另存可绕过，本批不处理。
+输出目录必须为空，`game/` 有未提交修改或新增文件时会拒绝构建，避免测了新代码却导出旧提交。构建从 `git archive HEAD` 取源码。输出包含 `web/`、`build.zip`、`build-receipt.json`；校验会拒绝源码提交不符、文件被改/增删、HTML声明大小不符或超限的产物。
+
+CI 会保存 `web-build-<提交SHA>` artifact；GitHub Pages 发布任务只使用同一工作流刚构建并验证的产物，不再下载固定旧 Release 包。仅 main 的 push 或 main 上的手动运行会发布备用站；PR 只检查和生成审阅产物。
+
+构建后还会从空目录加载实际导出 PCK，验证样本资源映射、上传照片及存档导入/重载/再导出，避免源工程能读原始图片、发布包却不能读的差异漏检。
+
+Cloudflare 主站继续通过现有授权发布流程，必须使用同一个已验证的 `web/`。两站上线后分别核对 `build-info.json`，再做浏览器与真机回归。具体步骤及 Worker 独立发布见 `docs/DEMO-FIXES-AND-DEPLOY.md`。
+
+## 已知边界
+
+- 上传照片经识别物种/花色后，**匹配已有像素形象**；不是即时生成独一无二的原画。压缩后的相遇照片保存在当前浏览器的本地游戏档案。
+- 识别失败不开放手选；临时服务错误可由用户主动重试当前图。人脸、无动物等明确拒绝仍要求换图。
+- Worker 自身不落盘保存照片，但图像会交给 Cloudflare Workers AI（Built with Llama）。客户端不放共享密钥。
+- Origin 白名单只拦浏览器跨站，不是鉴权。全站共同日预算保持80次实际模型调用，不因重试提高；不会自动重试消耗预算。
+- 不同 Origin 的浏览器档案不互通，换域名前使用游戏内导出/导入迁移。
+- 同一张照片只能收服一次；裁剪/另存另算，本批不改变该规则。
+- 一期仅二段进化，溪流湿地及后续玩法不在本轮。
+- 样本来自 Wikimedia Commons；游戏内署名和 `docs/CREDITS.md` 必须保留。
+
+## 体积与素材
+
+当前自定义模板的 WASM 约23.21MiB；新构建实际大小以 `build-info.json` 为准。构建门槛为单文件不超过25MiB、PCK不超过15MiB。完整 Noto Sans CJK 制作字体可从 Release `source-assets-fonts` 获取，但不打进 Web 包；仓库已含运行所需的子集字体和资源。
+
+视觉沿用现有素材包和清单，本轮没有更换角色原画、音效或美术风格。
