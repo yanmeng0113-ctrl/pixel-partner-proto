@@ -1,7 +1,7 @@
 extends Control
 
 ## 《像素拍档》主界面与全部流程（单场景，代码构建 UI）
-## deploy-stamp: 2026-12-05-import-overlay-unlock
+## deploy-stamp: 2026-12-05-import-html-entry
 ## 核心循环：遇见→拍照收服→匹配已有形象→喂养培养升级→学技能→打怪探索→二段进化＋生境委托
 
 const PET_DIR := "res://assets/pets/"
@@ -52,6 +52,7 @@ var bt_swap_layer: Control = null
 var _export_cb: JavaScriptObject = null
 var _import_cb: JavaScriptObject = null
 var _import_cancel_cb: JavaScriptObject = null
+var _import_busy_cb: JavaScriptObject = null
 var _import_ui_busy: bool = false
 
 const RECOG_URL_DEFAULT := "https://pixel-partner-recognize.yanmeng0113.workers.dev/recognize"
@@ -87,6 +88,7 @@ func _ready() -> void:
 	elif State.pets().is_empty():
 		toast("欢迎来到《像素拍档》！先去「收服新伙伴」，把现实里的小家伙变成像素拍档吧。", 6.0)
 	_build_settings()
+	_register_web_import_callbacks()
 	_request_persistent_storage()
 	_publish_qa_hook()
 	if not get_viewport().size_changed.is_connected(_on_viewport_size_changed):
@@ -2702,7 +2704,7 @@ func _build_settings() -> void:
 	panel.add_child(v)
 	v.add_child(lbl("设置 / 存档", 24, Color(1.0, 0.85, 0.4)))
 	v.add_child(lbl("许可：仓库 LICENSE（MIT）｜Godot MIT｜Noto CJK OFL 1.1｜Built with Llama。详见 docs/THIRD-PARTY.md。", 13, Color(0.7, 0.75, 0.85)))
-	v.add_child(lbl("导出含进度 JSON 与已上传照片；换域名前请先备份。Web 端会申请持久存储。", 14, Color(0.8, 0.85, 0.95)))
+	v.add_child(lbl("导出含进度 JSON 与已上传照片；换域名前请先备份。Web 端会申请持久存储。也可点页面左下角「导入存档」。", 14, Color(0.8, 0.85, 0.95)))
 	var exp_b := btn("导出存档包", 240)
 	exp_b.pressed.connect(_export_save_bundle)
 	v.add_child(exp_b)
@@ -2806,96 +2808,93 @@ func _export_save_bundle() -> void:
 		toast("已导出到 %s" % path, 3.5)
 
 func _js_flag_on(v: Variant) -> bool:
-	# Godot eval 常把 JS 值收成字符串；绝不用 bool(v)（bool("false")==true）
-	return str(v).strip_edges() == "1" or str(v).strip_edges().to_lower() == "ok"
+	# 绝不用 bool(v)（bool("false")==true）；只认明确哨兵
+	var s := str(v).strip_edges().to_lower()
+	return s == "1" or s == "ok"
+
+func _web_window():
+	if not OS.has_feature("web"):
+		return null
+	return JavaScriptBridge.get_interface("window")
+
+func _register_web_import_callbacks() -> void:
+	# 启动时常驻注册，供设置按钮与页面 HTML「导入存档」入口共用
+	if not OS.has_feature("web"):
+		return
+	var win = _web_window()
+	if win == null:
+		return
+	_import_cb = JavaScriptBridge.create_callback(_on_import_web_file)
+	_import_cancel_cb = JavaScriptBridge.create_callback(_on_import_web_cancel)
+	_import_busy_cb = JavaScriptBridge.create_callback(_on_import_busy_notify)
+	win.__pp_import_cb = _import_cb
+	win.__pp_import_cancel_cb = _import_cancel_cb
+	win.__pp_import_busy_cb = _import_busy_cb
+
+func _on_import_busy_notify(_args: Array = []) -> void:
+	_import_ui_busy = true
 
 func _web_import_overlay_open() -> bool:
-	if not OS.has_feature("web"):
+	var win = _web_window()
+	if win == null or win.__PP_importOverlayOpen == null:
 		return false
-	var v = JavaScriptBridge.eval(
-		"(function(){ try { if (window.__PP_importOverlayOpen) return window.__PP_importOverlayOpen(); var el=document.getElementById('pp-import-overlay'); return (el && el.classList.contains('open')) ? '1' : '0'; } catch(e) { return '0'; } })()",
-		true
-	)
+	# 禁止 eval 读 DOM；走页面 window 接口
+	var v = win.__PP_importOverlayOpen()
 	return str(v).strip_edges() == "1"
 
 func _web_import_is_active() -> bool:
-	if not OS.has_feature("web"):
+	var win = _web_window()
+	if win == null or win.__PP_importSaveActive == null:
 		return false
-	var v = JavaScriptBridge.eval(
-		"(function(){ try { if (!window.__PP_importSaveActive) return '0'; var r=window.__PP_importSaveActive(); return (r===true || r===1 || r==='1') ? '1' : '0'; } catch(e) { return '0'; } })()",
-		true
-	)
+	var v = win.__PP_importSaveActive()
 	return str(v).strip_edges() == "1"
 
 func _force_close_import_ui() -> void:
-	# 本地 busy 与 DOM 一并清掉；不依赖 cancel 回调是否触发
-	if OS.has_feature("web"):
-		JavaScriptBridge.eval(
-			"(function(){ try { if (window.__PP_cancelImportSave) window.__PP_cancelImportSave(); } catch(e) {} })();",
-			true
-		)
-	_clear_import_web_hooks()
+	_import_ui_busy = false
+	var win = _web_window()
+	if win != null and win.__PP_cancelImportSave != null:
+		# GDScript 方法调用语法，禁止 .call()（那是 Object.call）
+		win.__PP_cancelImportSave()
+	_register_web_import_callbacks()
 
 func _begin_web_import_overlay() -> bool:
-	# 优先 window 接口直接调，避免 eval 布尔误判；成功必须以 DOM open 为准
-	var win = JavaScriptBridge.get_interface("window")
+	var win = _web_window()
 	if win == null:
 		return false
-	win.__pp_import_cb = _import_cb
-	win.__pp_import_cancel_cb = _import_cancel_cb
-	var began := false
-	# JavaScriptObject 上的函数用 .call() 调用更稳
-	if win.__PP_beginImportSave != null:
-		var ret = win.__PP_beginImportSave.call()
-		began = _js_flag_on(ret) or _web_import_overlay_open()
-	if not began:
-		var ret2 = JavaScriptBridge.eval(
-			"(function(){ try { if (typeof window.__PP_beginImportSave !== 'function') return 'missing'; return String(window.__PP_beginImportSave()); } catch(e) { return 'err'; } })()",
-			true
-		)
-		began = _js_flag_on(ret2)
-	if not began:
+	_register_web_import_callbacks()
+	if win.__PP_beginImportSave == null:
 		return false
-	# 最终以 overlay 是否真有 open class 为准
+	# 与官方示例 window.alert("…") 相同：直接当方法调用，禁止 .call()
+	var ret = win.__PP_beginImportSave()
+	if _js_flag_on(ret):
+		return _web_import_overlay_open()
 	return _web_import_overlay_open()
 
 func _import_save_bundle() -> void:
 	if OS.has_feature("web"):
-		if _import_ui_busy:
+		if _import_ui_busy and _web_import_overlay_open():
 			return
-		# 不在 GDScript→eval 里对 display:none 的 input 做程序点击（Chrome 会丢掉用户手势）。
-		# 打开 web_shell 预置导入层，由用户点「选择文件」label 在真实手势内打开选择器。
+		# 打开 web_shell 预置导入层；页面另有 HTML「导入存档」入口（真实点击手势）
 		_import_ui_busy = true
-		_import_cb = JavaScriptBridge.create_callback(_on_import_web_file)
-		_import_cancel_cb = JavaScriptBridge.create_callback(_on_import_web_cancel)
-		var opened := false
-		# GDScript 无 try/finally：失败路径必须显式解锁，成功路径保留 busy 至回调
-		opened = _begin_web_import_overlay()
+		_register_web_import_callbacks()
+		var opened := _begin_web_import_overlay()
 		if not opened:
-			_force_close_import_ui()
-			toast("导入层未能打开，请硬刷新后再试。", 4.0)
+			_import_ui_busy = false
+			_register_web_import_callbacks()
+			toast("导入层未能打开，请改用左下角「导入存档」，或硬刷新后再试。", 4.5)
 			return
-		toast("请在弹出层选择存档包；取消后可继续关闭设置。", 3.5)
+		toast("请在弹出层选择存档包；也可使用左下角「导入存档」。", 3.5)
 	else:
 		toast("请在 Web 试玩页使用导入；桌面调试可把包放到 user:// 后手动处理。", 4.0)
 
 func _clear_import_web_hooks() -> void:
 	_import_ui_busy = false
-	_import_cb = null
-	_import_cancel_cb = null
-	if OS.has_feature("web"):
-		JavaScriptBridge.eval("""
-		(function(){
-			try { delete window.__pp_import_cb; } catch(e) { window.__pp_import_cb = null; }
-			try { delete window.__pp_import_cancel_cb; } catch(e) { window.__pp_import_cancel_cb = null; }
-		})();
-		""")
+	# 回调保持可用：重新挂到 window，供 HTML 入口再次导入
+	_register_web_import_callbacks()
 
 func _on_import_web_cancel(_args: Array = []) -> void:
 	_clear_import_web_hooks()
-	# 取消后设置窗必须仍可关：保持可见并置顶
-	if settings_layer:
-		settings_layer.visible = true
+	if settings_layer and settings_layer.visible:
 		move_child(settings_layer, get_child_count() - 1)
 		if toast_panel:
 			move_child(toast_panel, get_child_count() - 1)
@@ -2913,9 +2912,7 @@ func _on_import_web_file(args: Array) -> void:
 		return
 	if not State.import_bundle(parsed):
 		toast(State.save_error if State.save_error != "" else "导入失败。", 4.0)
-		# 失败不改原进度；设置窗保持可关
-		if settings_layer:
-			settings_layer.visible = true
+		if settings_layer and settings_layer.visible:
 			move_child(settings_layer, get_child_count() - 1)
 		return
 	if settings_layer:
