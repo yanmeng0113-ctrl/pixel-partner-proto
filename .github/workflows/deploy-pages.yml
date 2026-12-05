@@ -4,13 +4,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  release:
-    types: [published, released]
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -30,9 +26,11 @@ jobs:
         run: npm test
       - name: check sample credits
         run: node qa/check-credits.js
-      - name: verify Godot runner failure handling
-        run: python3 -B -m unittest discover -s qa -p 'test_godot_runner.py'
-      - name: Godot 4.4.1 isolated regressions and capture flow
+      - name: upload bridge concurrency regressions
+        run: node --test qa/upload_bridge.test.js
+      - name: verify regression and artifact failure handling
+        run: python3 -B -m unittest discover -s qa -p 'test_*.py'
+      - name: Godot 4.4.1 isolated gameplay and mobile regressions
         run: python3 -B qa/run_godot_tests.py --log-dir "$RUNNER_TEMP/godot-qa-logs"
       - name: check web shell source placeholders
         run: node qa/check-shell-source.js
@@ -46,18 +44,36 @@ jobs:
           set -e
           if [ "$code" -eq 2 ]; then echo "负例已正确拦截"; exit 0; fi
           echo "负例应失败(exit 2)，实际 $code"; exit 1
-      - name: retain Godot regression logs
+      - name: build Web from the exact tested commit
+        run: python3 -B qa/web_build.py build --output "$RUNNER_TEMP/pixel-web-build" --log-dir "$RUNNER_TEMP/web-build-logs"
+      - name: verify Web artifact source and all file hashes
+        run: python3 -B qa/web_build.py verify --directory "$RUNNER_TEMP/pixel-web-build/web" --expected-source "$GITHUB_SHA"
+      - name: retain the verified Web build
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-build-${{ github.sha }}
+          path: ${{ runner.temp }}/pixel-web-build/
+          retention-days: 7
+          if-no-files-found: error
+      - name: retain regression and export logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: godot-qa-deploy-gate
-          path: ${{ runner.temp }}/godot-qa-logs
+          path: |
+            ${{ runner.temp }}/godot-qa-logs
+            ${{ runner.temp }}/web-build-logs
           retention-days: 7
           if-no-files-found: ignore
 
   deploy:
     needs: gate
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -66,19 +82,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: Download web build package (GitHub Release)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: download this run's verified artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: web-build-${{ github.sha }}
+          path: web-build
+      - name: verify source and bytes again before publishing
         run: |
-          set -euo pipefail
-          gh release download pages-web-build --repo "${{ github.repository }}" --pattern build.zip
-          echo "daf6760eec735c83f75e2b863dfbcd23128f8b0942730af8e233df4c8afdaec0  build.zip" | sha256sum -c -
-          mkdir -p site unpack
-          unzip -q build.zip -d unpack
-          cp -r unpack/web/. site/
-          ls -la site/
-      - name: verify exported HTML boot structure
-        run: node qa/check-export-html.js site/index.html
+          python3 -B qa/web_build.py verify --directory web-build/web --expected-source "$GITHUB_SHA"
+          node qa/check-export-html.js web-build/web/index.html
       - name: Setup Pages
         uses: actions/configure-pages@v5
         with:
@@ -86,7 +98,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: web-build/web
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

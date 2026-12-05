@@ -40,7 +40,7 @@ func _run() -> void:
 	ok = _test_export_import() and ok
 	ok = _test_guide_evolve_deducts() and ok
 	ok = _test_battle_swap_keeps_hp_and_third_pet() and ok
-	ok = _test_recog_unavailable_no_handpick() and ok
+	ok = await _test_recog_unavailable_no_handpick() and ok
 	ok = _test_variant_float_preserved() and ok
 	ok = _test_save_keeps_old_on_rename_fail() and ok
 	_cleanup_user()
@@ -132,12 +132,17 @@ func _test_export_import() -> bool:
 	st.data = st.default_data()
 	var pet := _mk_pet("ex1", "dog", "golden")
 	pet["stage"] = 2
+	pet["photo_kind"] = "upload"
+	pet["photo"] = st.UPLOAD_DIR + "/ex1.jpg"
 	st.data["pets"] = [pet]
 	st.data["active_pet"] = "ex1"
 	st.data["inventory"]["evo_mat"] = 3
 	DirAccess.make_dir_recursive_absolute(st.UPLOAD_DIR)
+	var image := Image.create_empty(4, 4, false, Image.FORMAT_RGB8)
+	image.fill(Color.CORAL)
+	var photo_bytes := image.save_jpg_to_buffer(0.9)
 	var f := FileAccess.open(st.UPLOAD_DIR + "/ex1.jpg", FileAccess.WRITE)
-	f.store_buffer(PackedByteArray([1, 2, 3, 4]))
+	f.store_buffer(photo_bytes)
 	f.close()
 	var bundle: Dictionary = st.export_bundle()
 	var good := true
@@ -157,8 +162,9 @@ func _test_export_import() -> bool:
 	if st.pets().size() != 1 or int(st.active_pet()["stage"]) != 2:
 		print("FAIL import pets/stage")
 		good = false
-	if not FileAccess.file_exists(st.UPLOAD_DIR + "/ex1.jpg"):
-		print("FAIL import photo missing")
+	var restored_photo := String(st.active_pet().get("photo", ""))
+	if not FileAccess.file_exists(restored_photo) or FileAccess.get_file_as_bytes(restored_photo) != photo_bytes:
+		print("FAIL import photo reference/content")
 		good = false
 	if good:
 		print("PASS export_import")
@@ -260,31 +266,53 @@ func _test_battle_swap_keeps_hp_and_third_pet() -> bool:
 		failed += 1
 	return good
 
+func _capture_controls(node: Node, type_name: String) -> Array:
+	var found: Array = []
+	if node.is_queued_for_deletion():
+		return found
+	if node.is_class(type_name):
+		found.append(node)
+	for child in node.get_children():
+		found.append_array(_capture_controls(child, type_name))
+	return found
+
 func _test_recog_unavailable_no_handpick() -> bool:
-	var main = load("res://scripts/main.gd").new()
-	main.current_screen = "capture"
-	main.cap_stage = VBoxContainer.new()
-	main.add_child(main.cap_stage)
-	main.cap_unverified = true
-	main.cap_photo_tex = ImageTexture.new()
-	main.toast_panel = PanelContainer.new()
-	main.toast_label = Label.new()
-	main.add_child(main.toast_panel)
-	main.toast_panel.add_child(main.toast_label)
-	main._recog_unavailable("单元测试超时")
+	# Build the actual scene so capture body/actions and signal owners match production.
+	var packed := load("res://main.tscn") as PackedScene
+	var main: Node = packed.instantiate()
+	root.add_child(main)
+	await process_frame
+	main.show_screen("capture")
+	await process_frame
+	var pets_before: int = S().pets().size()
 	var good := true
-	if main.cap_unverified:
-		print("FAIL unavailable left unverified true")
-		good = false
-	if main.cap_photo_tex != null:
-		print("FAIL unavailable should clear photo")
-		good = false
-	main.cap_unverified = true
-	main._recog_unavailable("识别服务连接失败")
-	if main.cap_unverified:
-		print("FAIL connect fail left unverified")
-		good = false
-	main.free()
+	for why in ["单元测试超时", "识别服务连接失败"]:
+		main.cap_unverified = true
+		main.cap_from_upload = true
+		main.cap_upload_bytes = PackedByteArray()
+		main.cap_photo_tex = null
+		main._recog_unavailable(why)
+		await process_frame
+		await process_frame
+		if main.cap_unverified or main.cap_photo_tex != null or not main.cap_upload_bytes.is_empty():
+			print("FAIL unavailable must clear invalid upload state")
+			good = false
+		var source_available := false
+		var forbidden_control := false
+		for button in _capture_controls(main.cap_stage, "Button"):
+			if button.is_visible_in_tree() and button.text == "打开样本库" and not button.disabled:
+				source_available = true
+			if button.text == "确认无误 · 匹配已有形象" or button.text == "重试这张":
+				forbidden_control = true
+		if main.current_screen != "capture" or not source_available or forbidden_control or not _capture_controls(main.cap_stage, "ItemList").is_empty():
+			print("FAIL invalid-photo failure must show real source choice without confirmation, retry or handpick")
+			good = false
+		if S().pets().size() != pets_before:
+			print("FAIL unavailable must not create a pet")
+			good = false
+	main.queue_free()
+	await process_frame
+	await process_frame
 	if good:
 		print("PASS recog_unavailable_no_handpick")
 	else:

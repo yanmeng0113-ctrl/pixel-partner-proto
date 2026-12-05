@@ -40,6 +40,7 @@ var cap_unverified: bool = false
 var cap_recog_seq: int = 0
 var cap_recog_active_seq: int = 0
 var cap_recog_digest: String = ""
+var cap_retry_ready: bool = false
 var cap_session: int = 0
 var cap_match_session: int = 0
 var cap_upload_token: int = 0
@@ -473,8 +474,31 @@ func _apply_responsive_layout(portrait: bool) -> void:
 	if cap_choice_row and is_instance_valid(cap_choice_row):
 		cap_choice_row.vertical = portrait
 		cap_choice_row.add_theme_constant_override("separation", 12 if portrait else 16)
+	_apply_capture_layout()
+	_apply_battle_layout()
+	_apply_dex_layout()
 	if toast_panel:
 		toast_panel.offset_top = 96 if portrait else 112
+
+
+func _style_mobile_controls(parent: Node) -> void:
+	# Portrait scales 720 logical units to a 360 px window. Keep body text at
+	# least 14 px and interactive rows at least 44 px at that reference size.
+	if parent is Control and (parent is Label or parent is Button or parent is LineEdit or parent is ItemList):
+		if not parent.has_meta("layout_base_font"):
+			parent.set_meta("layout_base_font", parent.get_theme_font_size("font_size"))
+			parent.set_meta("layout_base_height", parent.custom_minimum_size.y)
+		if not parent.has_meta("layout_portrait") or bool(parent.get_meta("layout_portrait")) != _portrait_mode:
+			var base_font := int(parent.get_meta("layout_base_font"))
+			var font_size := maxi(28, int(round(base_font * 1.35))) if _portrait_mode else base_font
+			parent.add_theme_font_size_override("font_size", font_size)
+			if parent is Button or parent is LineEdit:
+				var base_height := float(parent.get_meta("layout_base_height"))
+				parent.custom_minimum_size.y = maxf(88.0, base_height) if _portrait_mode else base_height
+			parent.set_meta("layout_portrait", _portrait_mode)
+	for child in parent.get_children():
+		if not child.is_queued_for_deletion():
+			_style_mobile_controls(child)
 
 
 func _refresh_home() -> void:
@@ -536,6 +560,12 @@ func _stop_home_float() -> void:
 
 # ================= 收服 =================
 var cap_stage: VBoxContainer
+var cap_scroll: ScrollContainer
+var cap_body: VBoxContainer
+var cap_actions: VBoxContainer
+var cap_content_row: BoxContainer
+var cap_result_row: BoxContainer
+var cap_sample_grid: GridContainer
 var sample_entries: Array = []
 
 func _build_capture() -> void:
@@ -552,9 +582,66 @@ func _build_capture() -> void:
 	cap_stage.offset_right = -60
 	cap_stage.offset_top = 60
 	cap_stage.offset_bottom = -24
-	cap_stage.add_theme_constant_override("separation", 10)
+	cap_stage.add_theme_constant_override("separation", 12)
 	s.add_child(cap_stage)
+	cap_scroll = ScrollContainer.new()
+	cap_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	cap_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cap_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cap_stage.add_child(cap_scroll)
+	cap_body = VBoxContainer.new()
+	cap_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cap_body.add_theme_constant_override("separation", 12)
+	cap_scroll.add_child(cap_body)
+	cap_body.resized.connect(_cap_update_grid_columns)
+	cap_actions = VBoxContainer.new()
+	cap_actions.add_theme_constant_override("separation", 12)
+	cap_actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cap_stage.add_child(cap_actions)
 	_load_sample_index()
+
+
+func _apply_capture_layout() -> void:
+	if cap_stage == null:
+		return
+	cap_stage.offset_left = 24 if _portrait_mode else 60
+	cap_stage.offset_right = -24 if _portrait_mode else -60
+	cap_stage.offset_top = 112 if _portrait_mode else 60
+	cap_actions.visible = cap_actions.get_child_count() > 0
+	if cap_choice_row and is_instance_valid(cap_choice_row):
+		cap_choice_row.vertical = _portrait_mode
+	if cap_content_row and is_instance_valid(cap_content_row):
+		cap_content_row.vertical = _portrait_mode
+	if cap_photo_rect and is_instance_valid(cap_photo_rect):
+		cap_photo_rect.custom_minimum_size = Vector2(0, 260) if _portrait_mode else Vector2(430, 340)
+		cap_photo_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _portrait_mode else Control.SIZE_FILL
+	if cap_result_row and is_instance_valid(cap_result_row):
+		cap_result_row.vertical = _portrait_mode
+		for child in cap_result_row.get_children():
+			child.custom_minimum_size = Vector2(0, 235) if _portrait_mode else Vector2(340, 235)
+			child.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_mobile_controls(screens["capture"])
+	call_deferred("_cap_update_grid_columns")
+
+
+func _cap_update_grid_columns() -> void:
+	if cap_sample_grid == null or not is_instance_valid(cap_sample_grid):
+		return
+	# Children have no fixed width, so the old grid cannot force its scroll
+	# viewport wider during a rotation. Height still reserves usable thumbnails.
+	var width := maxf(cap_scroll.size.x - cap_scroll.get_v_scroll_bar().get_combined_minimum_size().x, 1.0)
+	var preferred := 280.0 if _portrait_mode else 210.0
+	cap_sample_grid.columns = clampi(int(floor((width + 10.0) / (preferred + 10.0))), 1, 5)
+	for child in cap_sample_grid.get_children():
+		child.custom_minimum_size = Vector2(0, 180 if _portrait_mode else 150)
+
+
+func _cap_action_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cap_actions.add_child(row)
+	return row
 
 func _load_sample_index() -> void:
 	sample_entries.clear()
@@ -573,8 +660,19 @@ func _refresh_capture() -> void:
 	_cap_show_source_choice()
 
 func _cap_clear() -> void:
-	for ch in cap_stage.get_children():
-		ch.queue_free()
+	for container in [cap_body, cap_actions]:
+		for child in container.get_children():
+			container.remove_child(child)
+			child.queue_free()
+	cap_choice_row = null
+	cap_content_row = null
+	cap_result_row = null
+	cap_sample_grid = null
+	cap_photo_rect = null
+	cap_scroll.scroll_vertical = 0
+	# Builders add their controls synchronously after clearing. Style and size
+	# the completed tree once, including recognition/retry pages.
+	call_deferred("_apply_capture_layout")
 
 func _cap_abort_session(reset_ui: bool = true) -> void:
 	# 统一作废：临时照片、识别 HTTP、匹配动画、上传回调
@@ -582,12 +680,14 @@ func _cap_abort_session(reset_ui: bool = true) -> void:
 	cap_match_session += 1
 	cap_upload_token += 1
 	cap_recog_active_seq = -1
+	cap_retry_ready = false
 	cap_finalize_busy = false
 	cap_keep_btn = null
 	if cap_match_tween and is_instance_valid(cap_match_tween):
 		cap_match_tween.kill()
 	cap_match_tween = null
 	if cap_http:
+		cap_http.cancel_request()
 		cap_http.queue_free()
 		cap_http = null
 	_web_clear_upload_cb()
@@ -610,13 +710,13 @@ func _cap_abort_session(reset_ui: bool = true) -> void:
 
 func _cap_show_source_choice() -> void:
 	_cap_clear()
-	cap_stage.add_child(lbl("遇见 · 拍照收服", 26, Color(1.0, 0.85, 0.4)))
-	cap_stage.add_child(lbl("把现实里的小动物拍下来，确认物种与花色后，将按花色匹配已有像素形象；相遇照片（压缩后）进入本地档案。同一张照片只能收服一次（裁剪/另存另算，本批不处理）。演示用完样本请重置存档。", 16, Color(0.8, 0.85, 0.95)))
+	cap_body.add_child(lbl("遇见 · 拍照收服", 26, Color(1.0, 0.85, 0.4)))
+	cap_body.add_child(lbl("把现实里的小动物拍下来，确认物种与花色后，将按花色匹配已有像素形象；相遇照片（压缩后）进入本地档案。同一张照片只能收服一次（裁剪/另存另算，本批不处理）。演示用完样本请重置存档。", 16, Color(0.8, 0.85, 0.95)))
 	cap_choice_row = BoxContainer.new()
 	cap_choice_row.vertical = _portrait_mode
 	cap_choice_row.add_theme_constant_override("separation", 12 if _portrait_mode else 16)
 	cap_choice_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cap_stage.add_child(cap_choice_row)
+	cap_body.add_child(cap_choice_row)
 	var p1 := panel_box(cap_choice_row, Vector2.ZERO, Vector2(380, 220))
 	p1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var v1 := VBoxContainer.new()
@@ -639,11 +739,11 @@ func _cap_show_source_choice() -> void:
 	v2.add_child(bb2)
 	var notice := lbl(UPLOAD_NOTICE, 14, Color(1.0, 0.88, 0.6))
 	notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cap_stage.add_child(notice)
-	var credit_row := HBoxContainer.new()
+	cap_body.add_child(notice)
+	var credit_row := VBoxContainer.new()
 	credit_row.add_theme_constant_override("separation", 12)
 	credit_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cap_stage.add_child(credit_row)
+	cap_body.add_child(credit_row)
 	var credit_l := lbl("样本照片来自 Wikimedia Commons（CC BY / BY-SA / 公有领域）。", 14, Color(0.75, 0.8, 0.9))
 	credit_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	credit_row.add_child(credit_l)
@@ -653,38 +753,24 @@ func _cap_show_source_choice() -> void:
 
 func _cap_show_samples() -> void:
 	_cap_clear()
-	cap_stage.add_child(lbl("样本照片库（点选一张）", 24, Color(1.0, 0.85, 0.4)))
-	cap_stage.add_child(lbl("这些照片来自 Wikimedia Commons，作者与许可见「样本致谢」。", 15, Color(0.75, 0.8, 0.9)))
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cap_stage.add_child(scroll)
-	var grid := GridContainer.new()
-	grid.columns = 2 if _portrait_mode else 5
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(grid)
+	cap_body.add_child(lbl("样本照片库（点选一张）", 24, Color(1.0, 0.85, 0.4)))
+	cap_body.add_child(lbl("这些照片来自 Wikimedia Commons，作者与许可见「样本致谢」。", 15, Color(0.75, 0.8, 0.9)))
+	cap_sample_grid = GridContainer.new()
+	cap_sample_grid.add_theme_constant_override("h_separation", 10)
+	cap_sample_grid.add_theme_constant_override("v_separation", 10)
+	cap_sample_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cap_body.add_child(cap_sample_grid)
 	for e in sample_entries:
 		var tb := TextureButton.new()
 		tb.texture_normal = load("res://samples/" + String(e["file"]))
-		tb.custom_minimum_size = Vector2(280, 180) if _portrait_mode else Vector2(210, 150)
+		tb.custom_minimum_size = Vector2(0, 180 if _portrait_mode else 150)
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tb.ignore_texture_size = true
 		tb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_COVERED
 		var entry: Dictionary = e
 		tb.pressed.connect(func() -> void: _cap_pick_sample(entry))
-		grid.add_child(tb)
-	# 为底栏预留固定高度，让滚动区停在按钮上方，避免挡住最后一行缩略图
-	var footer := Control.new()
-	footer.custom_minimum_size = Vector2(0, 56)
-	footer.size_flags_vertical = Control.SIZE_SHRINK_END
-	footer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cap_stage.add_child(footer)
-	var back_row := HBoxContainer.new()
-	back_row.add_theme_constant_override("separation", 12)
-	back_row.set_anchors_preset(Control.PRESET_FULL_RECT)
-	footer.add_child(back_row)
+		cap_sample_grid.add_child(tb)
+	var back_row := _cap_action_row()
 	var back := btn("← 返回", 140)
 	back.pressed.connect(_cap_show_source_choice)
 	back_row.add_child(back)
@@ -702,6 +788,7 @@ func _cap_pick_sample(entry: Dictionary) -> void:
 		cap_http.queue_free()
 		cap_http = null
 	cap_recog_active_seq = -1
+	cap_retry_ready = false
 	cap_upload_bytes = PackedByteArray()
 	cap_from_upload = false
 	cap_unverified = false
@@ -730,49 +817,81 @@ func _web_clear_upload_cb() -> void:
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval("""
 		(function(){
+			var task = window.__pp_upload_task;
+			if (task) {
+				task.cancelled = true;
+				if (task.input) task.input.remove();
+				if (window.__pp_upload_task === task) delete window.__pp_upload_task;
+			} else {
+				var old = document.getElementById('pp_file_input');
+				if (old) old.remove();
+			}
 			try { delete window.__pp_upload_cb; } catch(e) { window.__pp_upload_cb = null; }
-			var old = document.getElementById('pp_file_input');
-			if (old) old.remove();
 		})();
 		""")
 	_upload_cb = null
 
 func _web_pick_file() -> void:
-	_web_clear_upload_cb()
-	cap_upload_token += 1
+	_cap_abort_session(false)
 	var upload_tok := cap_upload_token
 	_upload_cb = JavaScriptBridge.create_callback(func(args: Array) -> void:
-		if upload_tok != cap_upload_token:
+		if upload_tok != cap_upload_token or current_screen != "capture":
 			return
 		_on_web_file(args))
 	var win = JavaScriptBridge.get_interface("window")
 	win.__pp_upload_cb = _upload_cb
 	JavaScriptBridge.eval("""
 	(function(){
-		var old = document.getElementById('pp_file_input');
-		if (old) old.remove();
+		// 每次选择独占回调和 input；异步完成不能借用下一次选择的全局回调。
+		var callback = window.__pp_upload_cb;
 		var i = document.createElement('input');
+		var generation = (window.__pp_upload_generation || 0) + 1;
+		window.__pp_upload_generation = generation;
+		var task = { input: i, callback: callback, generation: generation, cancelled: false, started: false };
+		window.__pp_upload_task = task;
+		function ownsTask() {
+			return !task.cancelled && window.__pp_upload_task === task && window.__pp_upload_generation === generation;
+		}
+		function cleanup() {
+			task.cancelled = true;
+			i.remove();
+			if (window.__pp_upload_task === task) {
+				delete window.__pp_upload_task;
+				if (window.__pp_upload_cb === callback) delete window.__pp_upload_cb;
+			}
+		}
+		function finish(value) {
+			if (!ownsTask()) { cleanup(); return; }
+			try { if (callback) callback(value); } finally { cleanup(); }
+		}
 		i.type = 'file'; i.id = 'pp_file_input';
 		i.accept = 'image/jpeg,image/png,image/webp,image/*';
 		i.setAttribute('capture', 'environment');
 		i.style.display = 'none';
+		i.oncancel = cleanup;
 		i.onchange = async function(){
+			if (!ownsTask() || task.started) return;
 			var f = i.files && i.files[0];
-			if(!f){
-				try { delete window.__pp_upload_cb; } catch(e) { window.__pp_upload_cb = null; }
-				return;
-			}
+			if (!f) { cleanup(); return; }
+			task.started = true;
 			var name = (f.name||'').toLowerCase();
 			var type = (f.type||'').toLowerCase();
 			if (type.indexOf('heic')>=0 || type.indexOf('heif')>=0 || name.endsWith('.heic') || name.endsWith('.heif')) {
-				if (window.__pp_upload_cb) window.__pp_upload_cb('__ERR_HEIC__');
-				try { delete window.__pp_upload_cb; } catch(e) { window.__pp_upload_cb = null; }
+				finish('__ERR_HEIC__');
 				return;
 			}
 			async function ppEncodeOriented(file) {
 				var maxSide = 1280;
+				var bmp;
 				try {
-					var bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+					bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+				} catch (e1) {
+					if (!ownsTask()) return '';
+					try { bmp = await createImageBitmap(file); }
+					catch (e2) { throw new Error('decode_fallback_disabled'); }
+				}
+				try {
+					if (!ownsTask()) return '';
 					var sc = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
 					var w = Math.max(1, Math.round(bmp.width * sc));
 					var h = Math.max(1, Math.round(bmp.height * sc));
@@ -780,32 +899,17 @@ func _web_pick_file() -> void:
 					canvas.width = w; canvas.height = h;
 					var ctx = canvas.getContext('2d');
 					ctx.drawImage(bmp, 0, 0, w, h);
-					if (bmp.close) bmp.close();
 					return canvas.toDataURL('image/jpeg', 0.85).split(',')[1] || '';
-				} catch (e1) {
-					try {
-						var bmp2 = await createImageBitmap(file);
-						var sc2 = Math.min(1, maxSide / Math.max(bmp2.width, bmp2.height));
-						var w2 = Math.max(1, Math.round(bmp2.width * sc2));
-						var h2 = Math.max(1, Math.round(bmp2.height * sc2));
-						var c2 = document.createElement('canvas');
-						c2.width = w2; c2.height = h2;
-						c2.getContext('2d').drawImage(bmp2, 0, 0, w2, h2);
-						if (bmp2.close) bmp2.close();
-						return c2.toDataURL('image/jpeg', 0.85).split(',')[1] || '';
-					} catch (e2) {
-						// 不再把未校正方向的原文件交给游戏（EXIF 兜底缺口）
-						throw new Error('decode_fallback_disabled');
-					}
+				} finally {
+					if (bmp && bmp.close) bmp.close();
 				}
 			}
 			try {
 				var b64 = await ppEncodeOriented(f);
-				if (window.__pp_upload_cb) window.__pp_upload_cb(b64);
+				finish(b64);
 			} catch (err) {
-				if (window.__pp_upload_cb) window.__pp_upload_cb('__ERR_DECODE__');
+				finish('__ERR_DECODE__');
 			}
-			try { delete window.__pp_upload_cb; } catch(e) { window.__pp_upload_cb = null; }
 		};
 		document.body.appendChild(i);
 		i.click();
@@ -814,10 +918,8 @@ func _web_pick_file() -> void:
 	toast("请先阅读上传说明，并选一张没有人物面孔的宠物照片。", 3.5)
 
 func _on_web_file(args: Array) -> void:
-	_web_clear_upload_cb()
-	# 新上传开启会话，丢弃样本路径残留
-	cap_session += 1
-	cap_match_session += 1
+	# 新上传开启会话，作废上一张照片的识别、回调和已确认字段。
+	_cap_abort_session(false)
 	if args.is_empty():
 		return
 	var b64 := String(args[0])
@@ -837,10 +939,11 @@ func _on_web_file(args: Array) -> void:
 	elif img.load_webp_from_buffer(cap_upload_bytes) == OK:
 		err = OK
 	if err != OK:
+		cap_upload_bytes = PackedByteArray()
 		toast("这张图片读不出来，换一张试试。", 3.5)
 		return
 	cap_from_upload = true
-	cap_unverified = false
+	cap_unverified = true
 	cap_photo_ref = ""
 	cap_photo_tex = ImageTexture.create_from_image(img)
 	cap_recog_features = []
@@ -868,9 +971,10 @@ func _digest_bytes(buf: PackedByteArray) -> String:
 	return "%d_%d" % [buf.size(), acc]
 
 func _cap_recognize(img: Image) -> void:
+	_cap_reset_recognition_result()
 	_cap_clear()
-	cap_stage.add_child(lbl("正在识别这张照片…", 24, Color(1.0, 0.85, 0.4)))
-	cap_stage.add_child(lbl("照片正在发往公开演示识别接口（Workers AI），用于识别物种与花色；Worker 自身不落盘。确认后按花色匹配已有形象，不会按这张照片即时生成新形象。", 15, Color(0.8, 0.85, 0.95)))
+	cap_body.add_child(lbl("正在识别这张照片…", 24, Color(1.0, 0.85, 0.4)))
+	cap_body.add_child(lbl("照片正在发往公开演示识别接口（Workers AI），用于识别物种与花色；Worker 自身不落盘。确认后按花色匹配已有形象，不会按这张照片即时生成新形象。", 15, Color(0.8, 0.85, 0.95)))
 	var small: Image = img.duplicate()
 	var max_side := 768.0
 	var sc := minf(1.0, max_side / float(maxi(small.get_width(), small.get_height())))
@@ -880,6 +984,7 @@ func _cap_recognize(img: Image) -> void:
 	var payload := JSON.stringify({"image": Marshalls.raw_to_base64(jpg)})
 	# 作废旧请求：新会话绑定序号与照片摘要；旧回调不得写结果或释放新 HTTPRequest
 	if cap_http:
+		cap_http.cancel_request()
 		cap_http.queue_free()
 		cap_http = null
 	cap_recog_seq += 1
@@ -892,9 +997,47 @@ func _cap_recognize(img: Image) -> void:
 	add_child(cap_http)
 	cap_http.request_completed.connect(func(result: int, code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
 		_on_recog_done(seq, digest, result, code, headers, body))
-	var url := _recog_endpoint()
-	if cap_http.request(url, ["Content-Type: application/json"], HTTPClient.METHOD_POST, payload) != OK:
+	if _send_recognition_request(payload) != OK:
 		_recog_unavailable("识别服务连接失败")
+
+func _send_recognition_request(payload: String) -> Error:
+	# 唯一网络边界；离线回归只替换这一步，其余重试和回调使用真实流程。
+	return cap_http.request(_recog_endpoint(), ["Content-Type: application/json"], HTTPClient.METHOD_POST, payload)
+
+func _cap_reset_recognition_result() -> void:
+	cap_retry_ready = false
+	cap_unverified = true
+	cap_species = ""
+	cap_coat = ""
+	cap_ai_species = ""
+	cap_ai_coat = ""
+	cap_manual_corrected = false
+	cap_photo_hash = ""
+	cap_recog_features = []
+	cap_recog_label = ""
+	cap_recog_confidence = -1.0
+
+func _recog_success_valid(parsed: Dictionary) -> bool:
+	if typeof(parsed.get("ok")) != TYPE_BOOL or not parsed["ok"]:
+		return false
+	var species = parsed.get("species")
+	var coat = parsed.get("coat")
+	var confidence = parsed.get("confidence")
+	if typeof(species) != TYPE_STRING or not GameData.COATS.has(species) or typeof(coat) != TYPE_STRING:
+		return false
+	if typeof(confidence) != TYPE_FLOAT and typeof(confidence) != TYPE_INT:
+		return false
+	if not is_finite(float(confidence)) or float(confidence) < 0.7 or float(confidence) > 1.0:
+		return false
+	if typeof(parsed.get("features")) != TYPE_ARRAY:
+		return false
+	for feature in parsed["features"]:
+		if typeof(feature) != TYPE_STRING:
+			return false
+	for entry in GameData.COATS[species]:
+		if String(entry["slug"]) == coat:
+			return true
+	return false
 
 func _on_recog_done(seq: int, digest: String, result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	# 旧回调：不碰当前 HTTPRequest，不写确认页
@@ -902,15 +1045,19 @@ func _on_recog_done(seq: int, digest: String, result: int, code: int, _headers: 
 		return
 	if current_screen != "capture":
 		return
+	# 一个请求只能消费一次；失败页或成功页不能再被同一次请求的迟到消息改写。
+	cap_recog_active_seq = -1
 	if cap_http:
 		cap_http.queue_free()
 		cap_http = null
 	if result != HTTPRequest.RESULT_SUCCESS:
 		_recog_unavailable("识别服务暂时不可用或已超时")
 		return
-	var parsed = JSON.parse_string(body.get_string_from_utf8())
-	if code == 200 and typeof(parsed) == TYPE_DICTIONARY and bool(parsed.get("ok", false)):
-		if seq != cap_recog_active_seq or current_screen != "capture":
+	var parser := JSON.new()
+	var parsed = parser.data if parser.parse(body.get_string_from_utf8()) == OK else null
+	if code == 200 and typeof(parsed) == TYPE_DICTIONARY and parsed.get("ok") == true:
+		if not _recog_success_valid(parsed):
+			_recog_unavailable("识别结果格式异常")
 			return
 		cap_species = String(parsed["species"])
 		cap_coat = String(parsed["coat"])
@@ -919,9 +1066,8 @@ func _on_recog_done(seq: int, digest: String, result: int, code: int, _headers: 
 			var fs := String(f)
 			if _feature_usable(fs):
 				cap_recog_features.append(fs)
-		cap_recog_confidence = -1.0
-		if parsed.has("confidence") and (typeof(parsed["confidence"]) == TYPE_FLOAT or typeof(parsed["confidence"]) == TYPE_INT):
-			cap_recog_confidence = clampf(float(parsed["confidence"]), 0.0, 1.0)
+		cap_recog_confidence = float(parsed["confidence"])
+		cap_retry_ready = false
 		cap_unverified = false
 		cap_ai_species = cap_species
 		cap_ai_coat = cap_coat
@@ -931,8 +1077,8 @@ func _on_recog_done(seq: int, digest: String, result: int, code: int, _headers: 
 		return
 	# 非 200 也先解析正文 reason；明确拒绝走 abort，不可达/未知走 unavailable（不开手选）
 	var reason := ""
-	if typeof(parsed) == TYPE_DICTIONARY:
-		reason = String(parsed.get("reason", ""))
+	if typeof(parsed) == TYPE_DICTIONARY and typeof(parsed.get("reason")) == TYPE_STRING:
+		reason = parsed["reason"]
 	if reason == "no_animal":
 		_recog_abort("没有在这张照片里认出小动物，请换一张照片")
 	elif reason == "uncertain":
@@ -952,35 +1098,59 @@ func _on_recog_done(seq: int, digest: String, result: int, code: int, _headers: 
 
 func _recog_abort(why: String) -> void:
 	# 明确拒绝（人脸、未认出动物、限流等）：丢弃该照片，不进确认页、不能手选收服
-	if cap_http:
-		cap_http.queue_free()
-		cap_http = null
-	cap_photo_tex = null
-	cap_photo_ref = ""
-	cap_upload_bytes = PackedByteArray()
-	cap_from_upload = false
-	cap_unverified = false
-	cap_recog_features = []
-	cap_recog_label = ""
-	cap_recog_confidence = -1.0
+	_cap_abort_session(false)
 	toast(why, 4.5)
 	_cap_show_source_choice()
 
 func _recog_unavailable(why: String) -> void:
-	# 不可达/超时/连接失败：不开手选，提示用样本库并回来源选择
+	# 暂时故障只保留当前内存中的压缩照片；用户主动重试成功后才能收服。
 	if cap_http:
+		cap_http.cancel_request()
 		cap_http.queue_free()
 		cap_http = null
-	cap_unverified = false
-	cap_photo_tex = null
-	cap_photo_ref = ""
-	cap_upload_bytes = PackedByteArray()
-	cap_from_upload = false
-	cap_recog_features = []
-	cap_recog_label = ""
-	cap_recog_confidence = -1.0
-	toast("识别暂不可用，请用样本库（%s）" % why, 4.5)
-	_cap_show_source_choice()
+	cap_recog_active_seq = -1
+	_cap_reset_recognition_result()
+	if not cap_from_upload or cap_upload_bytes.is_empty() or cap_photo_tex == null:
+		_recog_abort(why)
+		return
+	cap_retry_ready = true
+	_cap_clear()
+	cap_body.add_child(lbl(why + "，还没有完成识别。", 24, Color(1.0, 0.85, 0.4)))
+	cap_body.add_child(lbl("这张压缩照片暂时保留在当前页面内存中。点「重试这张」会再次发送到识别接口；识别成功前不能收服。换一张或返回会清除这张临时照片。", 16, Color(0.8, 0.85, 0.95)))
+	var preview := TextureRect.new()
+	preview.texture = cap_photo_tex
+	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	preview.custom_minimum_size = Vector2(0, 180)
+	preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cap_body.add_child(preview)
+	var retry_session := cap_session
+	var retry_seq := cap_recog_seq
+	var retry := btn("重试这张")
+	retry.pressed.connect(func() -> void:
+		if retry_session == cap_session and retry_seq == cap_recog_seq:
+			_cap_retry_recognition())
+	cap_actions.add_child(retry)
+	var change := btn("换一张")
+	change.pressed.connect(func() -> void:
+		if retry_session == cap_session and retry_seq == cap_recog_seq and cap_retry_ready:
+			_cap_abort_session(true))
+	cap_actions.add_child(change)
+	var back := btn("返回")
+	back.pressed.connect(func() -> void:
+		if retry_session == cap_session and retry_seq == cap_recog_seq and cap_retry_ready:
+			show_screen("home"))
+	cap_actions.add_child(back)
+
+func _cap_retry_recognition() -> void:
+	if current_screen != "capture" or not cap_retry_ready or not cap_from_upload:
+		return
+	cap_retry_ready = false
+	var img := Image.new()
+	if img.load_jpg_from_buffer(cap_upload_bytes) != OK and img.load_png_from_buffer(cap_upload_bytes) != OK and img.load_webp_from_buffer(cap_upload_bytes) != OK:
+		_recog_abort("这张临时照片已无法读取，请重新选图")
+		return
+	_cap_recognize(img)
 
 func _has_cjk(t: String) -> bool:
 	for i in t.length():
@@ -1012,18 +1182,18 @@ func _cap_show_confirm() -> void:
 		_recog_unavailable("照片尚未识别成功")
 		return
 	_cap_clear()
-	cap_stage.add_child(lbl("识别与关键特征确认", 24, Color(1.0, 0.85, 0.4)))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cap_stage.add_child(row)
+	cap_body.add_child(lbl("识别与关键特征确认", 24, Color(1.0, 0.85, 0.4)))
+	cap_content_row = BoxContainer.new()
+	cap_content_row.vertical = _portrait_mode
+	cap_content_row.add_theme_constant_override("separation", 16)
+	cap_body.add_child(cap_content_row)
 	cap_photo_rect = TextureRect.new()
 	cap_photo_rect.texture = cap_photo_tex
 	cap_photo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	cap_photo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	cap_photo_rect.custom_minimum_size = Vector2(430, 340)
-	row.add_child(cap_photo_rect)
-	var p := panel_box(row, Vector2.ZERO, Vector2(560, 340))
+	cap_content_row.add_child(cap_photo_rect)
+	var p := panel_box(cap_content_row, Vector2.ZERO, Vector2(560, 340))
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var v := VBoxContainer.new()
 	p.add_child(v)
@@ -1031,6 +1201,7 @@ func _cap_show_confirm() -> void:
 		v.add_child(lbl(cap_recog_label if cap_recog_label != "" else "识别结果（物种已锁定，可修正花色）：", 16, Color(0.85, 0.9, 1.0)))
 	else:
 		v.add_child(lbl("识别结果（样本物种与花色固定）：", 16, Color(0.85, 0.9, 1.0)))
+	v.add_child(lbl("物种：" + String(GameData.SPECIES[cap_species]["name"]), 20))
 	cap_sp_opt = ItemList.new()
 	cap_sp_opt.select_mode = ItemList.SELECT_SINGLE
 	cap_sp_opt.custom_minimum_size = Vector2(0, 120)
@@ -1044,12 +1215,18 @@ func _cap_show_confirm() -> void:
 	# 物种来自样本或成功识别；信号也不能反写权威状态。
 	cap_sp_opt.item_selected.connect(func(_i: int) -> void:
 		_cap_select_choice(cap_sp_opt, cap_species))
+	# Keep the authoritative locked list for the existing selection guards, but
+	# present a readable value instead of a disabled species menu.
+	cap_sp_opt.visible = false
 	v.add_child(cap_sp_opt)
 	cap_coat_opt = ItemList.new()
 	cap_coat_opt.select_mode = ItemList.SELECT_SINGLE
 	cap_coat_opt.custom_minimum_size = Vector2(0, 120)
 	cap_coat_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cap_coat_opt.visible = cap_from_upload
 	v.add_child(cap_coat_opt)
+	if not cap_from_upload:
+		v.add_child(lbl("花色：" + String(GameData.coat_info(cap_species, cap_coat)["name"]), 20))
 	# 上传识别成功：锁定物种只改花色；样本库：物种花色都固定。识别不可用不开手选（走样本库）。
 	_cap_set_choice_locked(cap_sp_opt, true)
 	v.add_child(lbl("物种已由识别/样本锁定；上传图仅可改花色。", 14, Color(0.75, 0.8, 0.9)))
@@ -1065,7 +1242,9 @@ func _cap_show_confirm() -> void:
 		var lic := String(cred.get("license", "")).strip_edges() if not cred.is_empty() else ""
 		if lic != "":
 			credit_line += "  ·  " + lic
-		var credit_row := HBoxContainer.new()
+		# Attribution must keep its own line; a long author name cannot compete
+		# with the source link for the last pixels of the confirmation panel.
+		var credit_row := VBoxContainer.new()
 		credit_row.add_theme_constant_override("separation", 8)
 		var credit_l := lbl(credit_line, 14, Color(0.75, 0.8, 0.9))
 		credit_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1074,10 +1253,9 @@ func _cap_show_confirm() -> void:
 		if source_url != "":
 			credit_row.add_child(_credit_link_button("来源", source_url, 80))
 		v.add_child(credit_row)
-	var brow := HBoxContainer.new()
-	brow.add_theme_constant_override("separation", 12)
-	cap_stage.add_child(brow)
+	var brow := _cap_action_row()
 	var ok := btn("确认无误 · 匹配已有形象", 260)
+	ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ok.pressed.connect(_cap_start_ritual)
 	brow.add_child(ok)
 	var back := btn("换一张", 140)
@@ -1086,7 +1264,7 @@ func _cap_show_confirm() -> void:
 	if cap_from_upload:
 		var notice := lbl(UPLOAD_NOTICE, 14, Color(1.0, 0.88, 0.6))
 		notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cap_stage.add_child(notice)
+		cap_body.add_child(notice)
 
 func _cap_rebuild_coats() -> void:
 	cap_coat_opt.clear()
@@ -1160,12 +1338,12 @@ func _cap_start_ritual() -> void:
 		cap_match_tween.kill()
 	cap_match_session += 1
 	var match_sess := cap_match_session
-	cap_stage.add_child(lbl("匹配已有形象", 26, Color(1.0, 0.85, 0.4)))
-	cap_stage.add_child(lbl("正在按花色匹配已有像素形象……", 16, Color(0.8, 0.85, 0.95)))
+	cap_body.add_child(lbl("匹配已有形象", 26, Color(1.0, 0.85, 0.4)))
+	cap_body.add_child(lbl("正在按花色匹配已有像素形象……", 16, Color(0.8, 0.85, 0.95)))
 	var stars := HBoxContainer.new()
 	stars.alignment = BoxContainer.ALIGNMENT_CENTER
 	stars.add_theme_constant_override("separation", 18)
-	cap_stage.add_child(stars)
+	cap_body.add_child(stars)
 	for i in 5:
 		var tr := TextureRect.new()
 		tr.texture = icon_tex("IC-07")
@@ -1181,8 +1359,8 @@ func _cap_start_ritual() -> void:
 	bar.min_value = 0
 	bar.max_value = 100
 	bar.value = 0
-	bar.custom_minimum_size = Vector2(600, 26)
-	cap_stage.add_child(bar)
+	bar.custom_minimum_size = Vector2(0, 26)
+	cap_body.add_child(bar)
 	cap_match_tween = create_tween()
 	cap_match_tween.tween_property(bar, "value", 100.0, 1.6)
 	cap_match_tween.tween_callback(func() -> void:
@@ -1298,22 +1476,23 @@ func _cap_show_result() -> void:
 		"odd_skill_locked": variant,  # 奇遇技展示但未开放，不占技能槽
 	}
 	var st := GameData.stats_of(pet)
-	cap_stage.add_child(lbl("已匹配已有形象！", 26, Color(1.0, 0.85, 0.4)))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	cap_stage.add_child(row)
+	cap_body.add_child(lbl("已匹配已有形象！", 26, Color(1.0, 0.85, 0.4)))
+	cap_result_row = BoxContainer.new()
+	cap_result_row.vertical = _portrait_mode
+	cap_result_row.add_theme_constant_override("separation", 16)
+	cap_body.add_child(cap_result_row)
 	var photo_tr := TextureRect.new()
 	photo_tr.texture = cap_photo_tex
 	photo_tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	photo_tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	photo_tr.custom_minimum_size = Vector2(340, 235)
-	row.add_child(photo_tr)
+	cap_result_row.add_child(photo_tr)
 	var spr := TextureRect.new()
 	spr.texture = load_tex(PET_DIR + String(coat["pack"]) + ".png")
 	spr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	spr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	spr.custom_minimum_size = Vector2(340, 235)
-	row.add_child(spr)
+	cap_result_row.add_child(spr)
 	var stars_txt := ""
 	if variant:
 		stars_txt = "变异个体 · 专属标识（S 级邂逅）· 浮动顶格 1.30 · 领悟奇遇技「%s」（效果后续开放·不占技能位）" % String(sp["odd_skill"])
@@ -1325,29 +1504,31 @@ func _cap_show_result() -> void:
 		String(sp["name"]), String(coat["name"]), ("S 级邂逅" if variant else String(sp["tier"]) + " 级物种"),
 		float(st["power"]), float(st["str"]), float(st["agi"]), float(st["con"]), float(st["spr"]), int(st["hp"]), stars_txt], 17)
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cap_stage.add_child(info)
-	var name_row := HBoxContainer.new()
-	name_row.add_theme_constant_override("separation", 10)
-	cap_stage.add_child(name_row)
+	cap_body.add_child(info)
+	var name_row := VBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 8)
+	cap_actions.add_child(name_row)
 	var name_lbl := lbl("给它起个名字：", 18)
-	name_lbl.custom_minimum_size.x = 150
-	name_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	name_row.add_child(name_lbl)
 	var name_edit := LineEdit.new()
 	name_edit.text = String(sp["name"]) + "·" + String(coat["name"]).substr(0, 2)
-	name_edit.custom_minimum_size.x = 260
+	name_edit.custom_minimum_size = Vector2(0, 48)
+	name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_row.add_child(name_edit)
+	var action_row := _cap_action_row()
 	var keep := btn("收下它", 160)
+	keep.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cap_keep_btn = keep
 	keep.pressed.connect(func() -> void:
 		if cap_finalize_busy or keep.disabled:
 			return
 		pet["name"] = _sanitize_pet_name(name_edit.text, String(sp["name"]))
 		_cap_finalize(pet))
-	name_row.add_child(keep)
+	action_row.add_child(keep)
 	var drop := btn("放弃", 120)
+	drop.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	drop.pressed.connect(func() -> void: _cap_abort_session(true))
-	name_row.add_child(drop)
+	action_row.add_child(drop)
 
 func _cap_finalize(pet: Dictionary) -> void:
 	if cap_finalize_busy:
@@ -1763,6 +1944,10 @@ var bt_timer: Timer
 var bt_log_lines: Array = []
 var bt_auto_paused: bool = false
 var _bt_log_scroll_gen: int = 0
+var bt_layout: VBoxContainer
+var bt_enemy_info: VBoxContainer
+var bt_pet_info: VBoxContainer
+var bt_actions_grid: GridContainer
 
 func _build_battle() -> void:
 	var s := make_screen()
@@ -1780,10 +1965,12 @@ func _build_battle() -> void:
 	v.offset_bottom = -16
 	v.add_theme_constant_override("separation", 8)
 	s.add_child(v)
+	bt_layout = v
 	# 敌方
 	var erow := HBoxContainer.new()
 	v.add_child(erow)
 	var einfo := VBoxContainer.new()
+	bt_enemy_info = einfo
 	einfo.custom_minimum_size.x = 460
 	erow.add_child(einfo)
 	bt_enemy_name = lbl("", 19, Color(1.0, 0.8, 0.7))
@@ -1809,6 +1996,7 @@ func _build_battle() -> void:
 	bt_pet_tex.custom_minimum_size = Vector2(300, 210)
 	prow.add_child(bt_pet_tex)
 	var pinfo := VBoxContainer.new()
+	bt_pet_info = pinfo
 	pinfo.custom_minimum_size.x = 460
 	prow.add_child(pinfo)
 	bt_pet_name = lbl("", 19, Color(0.8, 1.0, 0.85))
@@ -1834,35 +2022,66 @@ func _build_battle() -> void:
 	bt_log.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bt_log.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	bt_log_scroll.add_child(bt_log)
-	# 操作行与结束按钮预留固定底部空间，避免「返回探索」压在日志上
-	var orow := HBoxContainer.new()
-	orow.add_theme_constant_override("separation", 12)
+	# Actions reserve their own bottom area. The terminal action replaces this
+	# grid instead of becoming a fifth button beyond the right edge.
+	var orow := GridContainer.new()
+	bt_actions_grid = orow
+	orow.columns = 4
+	orow.add_theme_constant_override("h_separation", 12)
+	orow.add_theme_constant_override("v_separation", 12)
 	orow.custom_minimum_size.y = 48
 	orow.size_flags_vertical = Control.SIZE_SHRINK_END
 	orow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(orow)
 	bt_aid_btn = btn("援护技（伙伴协助/治疗）", 300)
+	bt_aid_btn.tooltip_text = "伙伴协助 / 治疗"
+	bt_aid_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bt_aid_btn.pressed.connect(_battle_aid)
 	orow.add_child(bt_aid_btn)
 	bt_swap_btn = btn("替换伙伴", 160)
+	bt_swap_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bt_swap_btn.pressed.connect(_battle_swap_menu)
 	orow.add_child(bt_swap_btn)
 	bt_flee_btn = btn("撤退", 120)
+	bt_flee_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bt_flee_btn.pressed.connect(_battle_flee)
 	orow.add_child(bt_flee_btn)
 	bt_pause_btn = btn("暂停自动", 160)
+	bt_pause_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bt_pause_btn.pressed.connect(_battle_toggle_pause)
 	orow.add_child(bt_pause_btn)
 	bt_end_btn = btn("返回探索", 160)
+	bt_end_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bt_end_btn.visible = false
 	bt_end_btn.pressed.connect(func() -> void:
 		bt_end_btn.visible = false
 		show_screen("explore"))
-	orow.add_child(bt_end_btn)
+	v.add_child(bt_end_btn)
 	bt_timer = Timer.new()
 	bt_timer.wait_time = 2.4
 	bt_timer.timeout.connect(_battle_round)
 	add_child(bt_timer)
+
+
+func _apply_battle_layout() -> void:
+	if bt_layout == null:
+		return
+	bt_layout.offset_left = 24 if _portrait_mode else 40
+	bt_layout.offset_right = -24 if _portrait_mode else -40
+	bt_enemy_info.custom_minimum_size.x = 0 if _portrait_mode else 460
+	bt_pet_info.custom_minimum_size.x = 0 if _portrait_mode else 460
+	bt_enemy_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bt_pet_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for texture in [bt_enemy_tex, bt_pet_tex]:
+		texture.custom_minimum_size = Vector2(220, 180) if _portrait_mode else Vector2(300, 210)
+	for hp in [bt_enemy_hp, bt_pet_hp]:
+		hp.custom_minimum_size = Vector2(0, 24) if _portrait_mode else Vector2(420, 22)
+	bt_actions_grid.columns = 2 if _portrait_mode else 4
+	bt_aid_btn.custom_minimum_size.x = 0 if _portrait_mode else 300
+	var aid_cd := int(battle.get("aid_cd", 0))
+	bt_aid_btn.text = "援护技（冷却 %d）" % aid_cd if aid_cd > 0 else ("援护技（治疗）" if _portrait_mode else "援护技（伙伴协助/治疗）")
+	_style_mobile_controls(screens["battle"])
+	_battle_fit_log()
 
 func _mk_combatant(pet: Dictionary, is_enemy: bool, lv: int, floatval: float) -> Dictionary:
 	var tmp := pet.duplicate(true)
@@ -1956,7 +2175,7 @@ func _battle_sync_ui() -> void:
 	call_deferred("_battle_scroll_log")
 	var over: bool = bool(battle.get("over", false))
 	bt_aid_btn.disabled = int(battle.get("aid_cd", 0)) > 0 or over
-	bt_aid_btn.text = "援护技（冷却 %d）" % int(battle["aid_cd"]) if int(battle.get("aid_cd", 0)) > 0 else "援护技（伙伴协助/治疗）"
+	bt_aid_btn.text = "援护技（冷却 %d）" % int(battle["aid_cd"]) if int(battle.get("aid_cd", 0)) > 0 else ("援护技（治疗）" if _portrait_mode else "援护技（伙伴协助/治疗）")
 	var swap_cd := int(battle.get("swap_cd", 0))
 	if bt_swap_btn:
 		bt_swap_btn.disabled = over or battle["partners"].is_empty() or swap_cd > 0
@@ -1965,6 +2184,8 @@ func _battle_sync_ui() -> void:
 	if bt_pause_btn:
 		bt_pause_btn.disabled = over
 		bt_pause_btn.text = "继续自动" if bt_auto_paused and not over else "暂停自动"
+	bt_actions_grid.visible = not over
+	bt_end_btn.visible = over
 
 func _blog(line: String) -> void:
 	bt_log_lines.append(line)
@@ -1972,9 +2193,9 @@ func _blog(line: String) -> void:
 func _battle_fit_log() -> void:
 	if bt_log == null or bt_log_scroll == null:
 		return
-	var w := bt_log_scroll.size.x
-	if w > 1.0:
-		bt_log.custom_minimum_size.x = w
+	# Let ScrollContainer allocate the wrapping label's current width. Saving
+	# yesterday's width as a minimum prevents the parent shrinking on rotation.
+	bt_log.custom_minimum_size.x = 0
 
 func _battle_scroll_log() -> void:
 	# 等文本布局完成后再滚到底；只 deferred 一次时 max_value 往往还是旧值
@@ -2324,6 +2545,8 @@ func _battle_lose() -> void:
 
 # ================= 图鉴 =================
 var dex_body: VBoxContainer
+var dex_scroll: ScrollContainer
+var dex_grids: Array[GridContainer] = []
 
 func _build_dex() -> void:
 	var s := make_screen()
@@ -2334,6 +2557,7 @@ func _build_dex() -> void:
 	back.pressed.connect(func() -> void: show_screen("home"))
 	s.add_child(back)
 	var scroll := ScrollContainer.new()
+	dex_scroll = scroll
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
 	scroll.offset_left = 40
@@ -2345,12 +2569,36 @@ func _build_dex() -> void:
 	dex_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	dex_body.add_theme_constant_override("separation", 8)
 	scroll.add_child(dex_body)
+	scroll.resized.connect(_update_dex_columns)
+
+
+func _apply_dex_layout() -> void:
+	if dex_scroll == null:
+		return
+	dex_scroll.offset_left = 24 if _portrait_mode else 40
+	dex_scroll.offset_right = -24 if _portrait_mode else -40
+	dex_scroll.offset_top = 112 if _portrait_mode else 56
+	_style_mobile_controls(screens["dex"])
+	call_deferred("_update_dex_columns")
+
+
+func _update_dex_columns() -> void:
+	if dex_scroll == null:
+		return
+	var width := maxf(dex_scroll.size.x - dex_scroll.get_v_scroll_bar().get_combined_minimum_size().x, 1.0)
+	var preferred := 280.0 if _portrait_mode else 240.0
+	var columns := clampi(int(floor((width + 12.0) / (preferred + 12.0))), 1, 4)
+	for grid in dex_grids:
+		if is_instance_valid(grid):
+			grid.columns = columns
 
 func _refresh_dex() -> void:
 	if dex_body == null:
 		return
 	for ch in dex_body.get_children():
+		dex_body.remove_child(ch)
 		ch.queue_free()
+	dex_grids.clear()
 	dex_body.add_child(lbl("图鉴 · 身边册（按梯度陈列、花色分格、变异专区）", 22, Color(1.0, 0.85, 0.4)))
 	var dex: Dictionary = State.data.get("dex", {})
 	var got := 0
@@ -2359,7 +2607,7 @@ func _refresh_dex() -> void:
 		var sp: Dictionary = GameData.SPECIES[sid]
 		dex_body.add_child(lbl("%s（%s 级）" % [String(sp["name"]), String(sp["tier"])], 18, Color(0.95, 0.96, 1.0)))
 		var grid := GridContainer.new()
-		grid.columns = 4
+		dex_grids.append(grid)
 		grid.add_theme_constant_override("h_separation", 12)
 		grid.add_theme_constant_override("v_separation", 6)
 		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2373,7 +2621,7 @@ func _refresh_dex() -> void:
 			else:
 				cell = lbl("%s（未收服）" % String(c["name"]), 16, Color(0.85, 0.88, 0.95))
 			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			cell.custom_minimum_size = Vector2(240, 0)
+			cell.custom_minimum_size = Vector2.ZERO
 			grid.add_child(cell)
 		dex_body.add_child(grid)
 	dex_body.add_child(lbl("已点亮 %d / %d 格" % [got, total], 17, Color(1.0, 0.9, 0.55)))
@@ -2393,6 +2641,7 @@ func _refresh_dex() -> void:
 		dex_body.add_child(lbl("%s · %s Lv%d · 相遇 %s · 出战 %d 场" % [
 			pet_display_name(p), String(GameData.SPECIES[p["species"]]["name"]), int(p["level"]),
 			String(p.get("met_date", "")), int(p.get("battles", 0))], 16, Color(0.9, 0.93, 1.0)))
+	_apply_dex_layout()
 
 # ================= 生境委托 =================
 var com_body: VBoxContainer

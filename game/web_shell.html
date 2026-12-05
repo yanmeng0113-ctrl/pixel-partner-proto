@@ -115,12 +115,11 @@ $GODOT_HEAD_INCLUDE
 	<div id="status-notice"></div>
 </div>
 <div id="pp-boot">
-	<h1>《像素拍档》加载中</h1>
-	<p>建议在 Wi‑Fi 下打开。首次约需下载数十 MB 游戏包，请耐心等待。</p>
+	<h1 id="pp-title">《像素拍档》加载中</h1>
+	<p id="pp-download-hint">建议在 Wi‑Fi 下打开。首次约需下载数十 MB 游戏包，请耐心等待。</p>
 	<div id="pp-bar"><i id="pp-bar-fill"></i></div>
-	<div id="pp-status">准备中…</div>
+	<div id="pp-status" role="status" aria-live="polite">准备中…</div>
 	<p id="pp-gl" class="pp-warn" hidden>当前环境缺少 WebGL2，无法运行本游戏（这是浏览器/环境限制，不是资源下载失败）。请换用较新的 Chrome / Safari / Edge，或在支持 WebGL2 的设备上打开。</p>
-	<p id="pp-fail" class="pp-err" hidden></p>
 </div>
 <script src="$GODOT_URL"></script>
 <script>
@@ -135,7 +134,9 @@ const engine = new Engine(GODOT_CONFIG);
 	const boot = document.getElementById('pp-boot');
 	const fill = document.getElementById('pp-bar-fill');
 	const statusEl = document.getElementById('pp-status');
-	const failEl = document.getElementById('pp-fail');
+	const titleEl = document.getElementById('pp-title');
+	const downloadHint = document.getElementById('pp-download-hint');
+	const progressBar = document.getElementById('pp-bar');
 	const glEl = document.getElementById('pp-gl');
 
 	let initializing = true;
@@ -148,10 +149,9 @@ const engine = new Engine(GODOT_CONFIG);
 		if (statusEl) statusEl.textContent = text;
 		if (isError) {
 			bootFailed = true;
-			if (failEl) {
-				failEl.hidden = false;
-				failEl.textContent = text;
-			}
+			if (titleEl) titleEl.textContent = '暂时无法启动《像素拍档》';
+			if (downloadHint) downloadHint.hidden = true;
+			if (progressBar) progressBar.hidden = true;
 			if (statusEl) statusEl.classList.add('pp-err');
 		}
 	}
@@ -198,8 +198,13 @@ const engine = new Engine(GODOT_CONFIG);
 		} else {
 			msg = '启动失败：未知错误。';
 		}
-		setStatusNotice(msg);
-		setStatusMode('notice');
+		// The custom boot layer owns the failure message; keep one visible copy.
+		if (boot) {
+			statusOverlay.style.display = 'none';
+		} else {
+			setStatusNotice(msg);
+			setStatusMode('notice');
+		}
 		initializing = false;
 		setBootStatus(msg, true);
 	}
@@ -242,7 +247,7 @@ const engine = new Engine(GODOT_CONFIG);
 			});
 		} else {
 			const missingMsg = isWebGL
-				? '环境缺少 WebGL2，无法启动游戏。\n' + missing.join('\n')
+				? '当前浏览器环境不支持 WebGL2。'
 				: '启动所需能力缺失：\n' + missing.join('\n');
 			displayFailureNotice(missingMsg);
 		}

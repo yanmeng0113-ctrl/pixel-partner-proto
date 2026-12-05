@@ -1,82 +1,84 @@
-# 演示包修复：现状与再次发布步骤
+# 构建、验收与发布
 
-## 现状（截至 2026-12-05 launchfix）
+## 入口与版本
 
-- 试玩页（GitHub Pages）：https://yanmeng0113-ctrl.github.io/pixel-partner-proto/
-- Cloudflare Pages（免费）：目标 `https://pixel-partner-proto.pages.dev`（`index.wasm` 已压到 < 25 MiB）
-- 识别 Worker：https://pixel-partner-recognize.yanmeng0113.workers.dev
-- 竖屏：已移除 `#pp-rotate` 拦截；主页/收服入口可竖屏点击（见 `docs/MOBILE-PORTRAIT-PLAN.md`）
-- 自定义模板：`game/export_templates/web_release_nothreads_megalean.zip`（module 精简 + `disable_advanced_gui` + `wasm-opt -Oz`）
+- 主入口：https://pixel-partner-proto.pages.dev/
+- 备用入口：https://yanmeng0113-ctrl.github.io/pixel-partner-proto/
+- 识别Worker：https://pixel-partner-recognize.yanmeng0113.workers.dev/
 
----
-## wasm 压缩尝试（Round3）
+以下为本分支的发布流程。**仓库合并、GitHub Pages发布和Cloudflare主站更新是不同状态**，必须以实际部署回执与线上产物判断完成，不以PR或CI状态替代。
 
-目标：`index.wasm` 原始体积 < 25 MiB，以便免费 Cloudflare Pages 单文件限制。
+新Web包的 `build-info.json` 包含源码SHA、源码树、构建UTC时间、引擎版本、自定义模板SHA256、各文件大小与SHA256。旧包可能没有该文件；请查部署记录与原始文件指纹，不猜版本。
 
-已试（Godot 4.4.1 源码 + emscripten 3.1.64，均 `threads=no`）：
+## 1. 构建指定提交
 
-| 手段 | 约略结果 |
-|---|---|
-| 官方模板 | ≈ 41.67 MiB |
-| `optimize=size disable_3d=yes production=yes` | ≈ 34 MiB |
-| + 关 glTF/basis/多玩家/XR 等模块 + fallback 文本服务器 | ≈ 29.7–31 MiB |
-| 对上述产物 `wasm-opt -Oz`（开 EH 等特性） | 最优 ≈ **27.57 MiB** |
-| `lto=full` + `disable_advanced_gui` | 链接阶段 SIGKILL（内存不足），未产出 |
-
-结论：仍 **高于 25 MiB**。按计划 **不** 原样部署 Cloudflare Pages，**不** 改用付费对象存储；主入口保持 github.io。自定义模板 zip 在 `game/export_templates/web_release_nothreads_ultralean.zip`（约 30 MiB wasm，较官方更小）。CJK 改用 fallback 文本服务器 + 子集字体，需人工回归字形。
-
-## 1. 识别 Worker
-
-源码：`backend/worker.js`，配置：`backend/wrangler.toml`。不要把密钥写入仓库或游戏导出。
+在干净分支完成修改与提交，执行README列出的回归，然后运行：
 
 ```bash
-cd backend
-# 可选：仅供 curl / wrangler 调试的无 Origin 调用；不要写进 Godot 导出
-# npx wrangler secret put RECOG_DEV_KEY
-npx wrangler deploy
-# 需保留 Workers AI 绑定 name=AI，以及 SQLite Durable Object 绑定
-# name=RECOG_LIMITER / class_name=RecogLimiterDO（见 wrangler.toml 的 new_sqlite_classes 迁移）
-# 不再使用 RATE_KV：免费版 KV 每天约 1000 次写入，先前「每请求写 2 次、被拒也写、失败后退化成内存计数」的方案在免费版会失效。
+python3 -B qa/web_build.py build --output ../pixel-partner-web-build --log-dir ../pixel-partner-web-build-logs
+python3 -B qa/web_build.py verify --directory ../pixel-partner-web-build/web --expected-source <完整提交SHA>
 ```
 
-发布后请确认：
+- 构建先拒绝 `game/` 中未提交的修改或新增文件，再从 `git archive HEAD` 解出独立工程，避免工作树测试与导出版本错位。
+- 官方Godot固定4.4.1并校验下载SHA512；模板使用该提交内的 `game/export_templates/web_release_nothreads_megalean.zip`。
+- 引擎导入/导出有超时和错误检查；导出HTML必须通过启动结构检查。
+- 实际导出PCK在空目录中运行存档烟测，验证样本导入纹理引用与上传照片读写；原始JPG不能从源码目录混入测试。
+- 产物目录必须是新目录或空目录，避免混入上次输出。
+- 输出 `web/`、根目录为web/的 `build.zip`、`build-receipt.json`。receipt记录ZIP与manifest摘要。
+- verify拒绝提交不符、缺失/额外/被修改文件、HTML中的PCK/WASM大小不符及超限产物。每个文件最多25MiB，PCK最多15MiB。
 
-- `GET https://pixel-partner-recognize.yanmeng0113.workers.dev/` 仍返回 `pixel-partner-recognize ok`
-- 来自 `https://yanmeng0113-ctrl.github.io` 的 `POST /recognize` 可以通过 CORS
-- 其他 Origin 的浏览器预检 / POST 为 403
-- 纯色、过小图在进模型前返回 `{"ok":false,"reason":"no_animal"}`
-- `confidence < 0.7`、清单外动物返回 `uncertain`；可辨人脸返回 `face`
+原Round3超过25MiB的WASM实验记录已经不代表当前模板；当前megalean WASM约23.21MiB，实际产物以manifest为准，不再依据旧体积结论选择托管平台。
 
-### Origin 白名单不是鉴权
+## 2. CI 与 GitHub Pages 备用站
 
-允许的 Origin 只用于拦住**浏览器跨站**请求（CORS）。这不是身份认证：`curl` 等非浏览器客户端可以伪造 `Origin` 头，仍可能通过。可选的 `RECOG_DEV_KEY` 只给无 Origin 的调试调用，不要写进游戏导出，也不要把白名单说成「安全鉴权」。
+`ci.yml` 在PR中运行后端、上传桥接、门禁自测、原生Godot回归、HTML/致谢/API检查，并从受测提交实际导出Web。它保留名为 `web-build-<SHA>` 的artifact与日志。PR运行只生成审阅产物。
 
-### 限流（按 Workers 免费版设计）
+`deploy-pages.yml` 在main push或手动运行时执行同样门槛。通过后：
 
-Cloudflare 账号按 standard / 未读到付费计划处理，不用需付费的 WAF Rate Limiting。
+1. gate从该工作流的受测提交构建产物。
+2. deploy下载**同一工作流**的 `web-build-<SHA>`。
+3. 发布前再次核验 `source_sha == GITHUB_SHA`、完整文件摘要和HTML结构。
+4. 只在main分支将web/上传至GitHub Pages。
 
-计数存在一个 SQLite Durable Object 里（免费版可用；免费额度包括每天 10 万次 DO 请求、10 万行写入等，日切 UTC 00:00 / 北京时间 08:00）。不写 Workers KV，因此不受免费版约 1000 次/天的 KV 写入上限影响。
+不再从固定 `pages-web-build` Release下载旧ZIP，也不再依赖人工修改工作流内的固定摘要。旧Release可保留为历史证据；发布Release本身不会自动部署旧标签。
 
-- 单 IP：每分钟 8 次、每天 40 次。IPv6 按 `/64` 聚合。所有通过来源检查的 `POST /recognize` 都计数（含预检拒绝）。
-- 全站共同日预算：每天 80 次实际调用 Workers AI。预检拒绝不计入该预算。超限返回 429 / `budget`。
-- Durable Object 不可用或未绑定时**拒绝请求**，不再退化为单实例内存计数。
+## 3. Cloudflare 主站使用同一产物
 
-Workers 自带的 Rate Limiting binding 周期只有 10 或 60 秒，且按机房近似计数，无法单独落实严格的全站日预算，因此本方案以 Durable Object 为准。
+Cloudflare项目为 `pixel-partner-proto`，production branch为main。继续使用现有授权的Cloudflare发布工具，不将账号凭证写入前端、仓库或Web包。
 
-本地校验（不调用模型、不需要 Cloudflare 登录）：
+1. 从获准发布的工作流取得 `web-build-<SHA>`，保留完整artifact和回执。
+2. 对其中web/执行上述verify，expected-source必须是获准的完整SHA。
+3. 用现有授权工具把**这个web/目录**上传到Cloudflare项目；部署元数据commit_hash填写同一SHA。
+4. 记录Cloudflare deployment ID、完成状态及生产别名。
+5. 分别读取两站的build-info.json，确认source_sha、source_tree、template_sha256与文件摘要一致；抽查核心PCK/WASM实际响应摘要。
+6. 从实际主入口与备用入口完成启动、收服、刷新读档和竖屏回归。版本不同则不能宣布双站发布完成。
+
+不要仅复制manifest给旧包“改版本”；manifest和游戏产物必须来自同一次构建。自动校验用于拦错包，不代替浏览器/真机验收。GitHub Pages成功也不代表Cloudflare已更新。
+
+## 4. 识别Worker独立发布
+
+源码：`backend/worker.js`、`backend/logic.js`；配置：`backend/wrangler.toml`。前端发布不会自动更新Worker。需要发布后端变更时，使用既有授权流程，并保留部署版本回执。
+
+本地测试不调模型：
 
 ```bash
-cd backend && npm test
+npm --prefix backend test
 ```
 
-## 2. Godot HTML5 导出与 Pages
+现有配置和边界必须保留：
 
-只改源码不会更新试玩页。当前流水线从 GitHub Release 拉包：
+- Workers AI绑定AI；SQLite Durable Object绑定RECOG_LIMITER / RecogLimiterDO。
+- 单IP每分钟8次、每天40次；IPv6按/64聚合。
+- 全站每天80次实际模型调用，预检拒绝不占模型预算。超限返回429/budget。
+- Limiter不可用时失败关闭，不退回单实例内存计数。
+- Origin白名单只是浏览器跨站约束，不是鉴权。生产允许两个既有试玩Origin；调试密钥只能在服务端。
+- 返回结果必须满足明确boolean的has_face和0至1有限number的confidence；错误类型或缺失字段返回parse，不静默当作没有人脸。
+- 明确可辨人脸、无动物/清单外动物继续拒绝。客户端临时失败重试由用户主动触发，不自动消耗预算。
 
-1. 用 Godot **4.4.1** 打开 `game/`（Web 预设已关闭 thread support）。
-2. 按现有 Web 预设导出到 `../build/web/index.html`（导出目录可按本机习惯调整，不要把密钥或 `.env` 打进包）。样本致谢在 `game/scripts/main.gd` 与 `game/samples/credits.json`，导出后会出现在试玩页的「样本致谢」。
-3. 将导出的 `web/` 打成 `build.zip`（压缩包根目录为 `web/`）。
-4. 把 `build.zip` 上传到本仓库 GitHub Release 标签 `pages-web-build`（可用 `gh release upload pages-web-build build.zip --clobber`，若标签不存在则先 `gh release create`）。
-5. 把 `.github/workflows/deploy-pages.yml` 里的 sha256 改成新包的值，推到 `main`（或手动 `workflow_dispatch`）以部署 Pages。
+上线核对健康GET、两个官方Origin的CORS与非法Origin拒绝，确认AI/DO绑定仍在。真实识别准确率和拍照方向需要独立的少量实际样本验收；本地mock通过不能替代这些结论。
 
-未完成上述步骤时，https://yanmeng0113-ctrl.github.io/pixel-partner-proto/ 仍是旧构建。
+## 5. 存档与手机验收
+
+不同域名的浏览器本地档案不互通，迁移前导出备份。导入按独立照片文件和最终JSON提交完成事务；失败必须保留旧JSON、旧内存和旧照片。有效图片、字段类型和最终宠物ID唯一性都应验证。
+
+布局与业务回归使用隔离的原生Godot4.4.1。测试验证关键按钮在视口/裁剪区内，并测试旋转重排；仍须在支持WebGL2的真实浏览器检查相机、竖拍方向、软键盘、安全区和存储持久化。详见 `MOBILE-PORTRAIT-PLAN.md`。

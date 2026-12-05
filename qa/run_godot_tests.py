@@ -39,11 +39,19 @@ TESTS = {
     "round1_trust_test": "ROUND1_TRUST_PASS",
     "bootfix_capture_import_test": "BOOTFIX_CAPTURE_IMPORT_PASS",
     "sample_capture_flow_test": "SAMPLE_CAPTURE_FLOW_PASS",
+    "import_transaction_test": "IMPORT_TRANSACTION_PASS",
+    "state_edge_cases_test": "STATE_EDGE_CASES_PASS",
+    "mobile_layout_test": "MOBILE_LAYOUT_PASS",
+    "recognition_retry_test": "RECOGNITION_RETRY_PASS",
 }
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 SCRIPT_ERROR = re.compile(r"SCRIPT ERROR:|\b(?:Parse|Parser|Compile) Error:", re.IGNORECASE)
 FAIL_MARKER = re.compile(r"^(?:FAIL(?:\s|$)|[A-Z][A-Z0-9_]*_FAIL(?:\s|$))")
 EXPECTED_CORRUPT_JSON = "ERROR: Parse JSON failed. Error at line 0: Expected key"
+EXPECTED_DAMAGED_JPEG = (
+    'ERROR: Condition "err" is true. Returning: Ref<Image>()',
+    'ERROR: Condition "image.is_null()" is true. Returning: ERR_PARSE_ERROR',
+)
 
 
 @dataclass
@@ -76,7 +84,7 @@ def run_process(command: list[str], cwd: Path, env: dict[str, str], timeout: flo
         return Result(process.returncode, output, timed_out)
 
 
-def failures(result: Result, marker: str | None = None, *, corrupt_save_test: bool = False) -> list[str]:
+def failures(result: Result, marker: str | None = None, *, corrupt_save_test: bool = False, damaged_image_test: bool = False) -> list[str]:
     lines = [ANSI.sub("", line).strip() for line in result.output.splitlines()]
     problems = []
     if result.timed_out:
@@ -88,6 +96,11 @@ def failures(result: Result, marker: str | None = None, *, corrupt_save_test: bo
     allowed_json_errors = (
         1 if corrupt_save_test and "PASS corrupt_backup" in lines and "SAVE_HARDENING_PASS" in lines else 0
     )
+    allowed_image_errors = (
+        dict.fromkeys(EXPECTED_DAMAGED_JPEG, 1)
+        if damaged_image_test and marker == "STATE_EDGE_CASES_PASS"
+        and "PASS import_rejects_damaged_jpeg" in lines and "STATE_EDGE_CASES_PASS" in lines else {}
+    )
     for line in lines:
         if SCRIPT_ERROR.search(line) or FAIL_MARKER.match(line):
             problems.append(line)
@@ -96,6 +109,10 @@ def failures(result: Result, marker: str | None = None, *, corrupt_save_test: bo
             # SCRIPT ERROR, a GDScript parse/compile error, another error, or a second occurrence.
             if line == EXPECTED_CORRUPT_JSON and allowed_json_errors:
                 allowed_json_errors -= 1
+            elif allowed_image_errors.get(line, 0):
+                # One deliberately truncated JPEG exercises the real decoder. Only
+                # its two exact native errors are allowed, once each, in this test.
+                allowed_image_errors[line] -= 1
             else:
                 problems.append(line)
     return list(dict.fromkeys(problems))
@@ -197,7 +214,10 @@ def main() -> int:
                     [str(binary), "--headless", "--path", str(target), "--script", f"res://qa/{name}.gd"],
                     target, isolated_env(case / "user"), args.timeout, logs / f"{name}.log",
                 )
-                errors = failures(result, TESTS[name], corrupt_save_test=(name == "save_hardening_test"))
+                errors = failures(
+                    result, TESTS[name], corrupt_save_test=(name == "save_hardening_test"),
+                    damaged_image_test=(name == "state_edge_cases_test"),
+                )
                 summary["tests"].append({"name": name, "exit_code": result.returncode, "timed_out": result.timed_out, "passed": not errors, "errors": errors})
                 print(f"{'FAIL' if errors else 'PASS'} {name}", flush=True)
                 if errors:

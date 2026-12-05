@@ -6,6 +6,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   backend-and-credits:
     runs-on: ubuntu-latest
@@ -20,9 +23,11 @@ jobs:
         run: npm test
       - name: check sample credits
         run: node qa/check-credits.js
-      - name: verify Godot runner failure handling
-        run: python3 -B -m unittest discover -s qa -p 'test_godot_runner.py'
-      - name: Godot 4.4.1 isolated regressions and capture flow
+      - name: upload bridge concurrency regressions
+        run: node --test qa/upload_bridge.test.js
+      - name: verify regression and artifact failure handling
+        run: python3 -B -m unittest discover -s qa -p 'test_*.py'
+      - name: Godot 4.4.1 isolated gameplay and mobile regressions
         run: python3 -B qa/run_godot_tests.py --log-dir "$RUNNER_TEMP/godot-qa-logs"
       - name: check web shell source placeholders
         run: node qa/check-shell-source.js
@@ -36,11 +41,24 @@ jobs:
           set -e
           if [ "$code" -eq 2 ]; then echo "负例已正确拦截"; exit 0; fi
           echo "负例应失败(exit 2)，实际 $code"; exit 1
-      - name: retain Godot regression logs
+      - name: build Web from the exact tested commit
+        run: python3 -B qa/web_build.py build --output "$RUNNER_TEMP/pixel-web-build" --log-dir "$RUNNER_TEMP/web-build-logs"
+      - name: verify Web artifact source and all file hashes
+        run: python3 -B qa/web_build.py verify --directory "$RUNNER_TEMP/pixel-web-build/web" --expected-source "$GITHUB_SHA"
+      - name: retain reviewable Web artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-build-${{ github.sha }}
+          path: ${{ runner.temp }}/pixel-web-build/
+          retention-days: 7
+          if-no-files-found: error
+      - name: retain regression and export logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: godot-qa-ci
-          path: ${{ runner.temp }}/godot-qa-logs
+          path: |
+            ${{ runner.temp }}/godot-qa-logs
+            ${{ runner.temp }}/web-build-logs
           retention-days: 7
           if-no-files-found: ignore
