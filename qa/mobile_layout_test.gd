@@ -1,0 +1,235 @@
+extends SceneTree
+
+# Native geometry regression with the production scene, font and textures.
+# Run through qa/run_godot_tests.py (isolated user directory); this is not an iPhone/WebGL test.
+const CONFIRM_TEXT := "确认无误 · 匹配已有形象"
+const SAMPLE_FILE := "sample_cat_tabby_01.jpg"
+const LOGICAL_SIZES := [Vector2i(1280, 720), Vector2i(720, 1280), Vector2i(720, 960), Vector2i(540, 960), Vector2i(1280, 600), Vector2i(960, 540)]
+
+var main: Control
+var failures := 0
+var finished := false
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func S() -> Node:
+	return root.get_node("State")
+
+func _check(ok: bool, message: String) -> bool:
+	if not ok:
+		failures += 1
+		print("FAIL ", message)
+	return ok
+
+func _settle() -> void:
+	for frame in range(6):
+		await process_frame
+
+func _nodes(parent: Node, type: String) -> Array:
+	var result: Array = []
+	if not is_instance_valid(parent) or parent.is_queued_for_deletion():
+		return result
+	if parent.is_class(type) and (not parent is CanvasItem or parent.is_visible_in_tree()):
+		result.append(parent)
+	for child in parent.get_children():
+		result.append_array(_nodes(child, type))
+	return result
+
+func _button(parent: Node, text: String) -> Button:
+	for candidate in _nodes(parent, "Button"):
+		if candidate.text == text:
+			return candidate
+	return null
+
+func _inside(control: Control, area: Rect2, label: String) -> void:
+	if not _check(is_instance_valid(control), label + ": control missing"):
+		return
+	area = area.intersection(root.get_visible_rect())
+	var actual := control.get_global_rect()
+	_check(control.is_visible_in_tree() and actual.size.x > 0 and actual.size.y > 0 and area.grow(1.0).encloses(actual), label + ": actual=" + str(actual) + " area=" + str(area))
+
+func _on_screen(control: Control, label: String) -> void:
+	_inside(control, root.get_visible_rect(), label)
+
+func _fits_width(control: Control, area: Rect2, label: String) -> void:
+	area = area.intersection(root.get_visible_rect())
+	var actual := control.get_global_rect()
+	_check(actual.position.x >= area.position.x - 1.0 and actual.end.x <= area.end.x + 1.0, label + ": horizontal bounds=" + str(actual) + " area=" + str(area))
+
+func _resize(logical_size: Vector2i) -> void:
+	# Disable display scaling only for this test: assertions use actual logical Control bounds,
+	# including shorter/narrower canvases than the two production scale presets.
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	root.size = logical_size
+	await _settle()
+	_check(root.get_visible_rect().size.is_equal_approx(Vector2(logical_size)) and main.size.is_equal_approx(Vector2(logical_size)), "test viewport must really be " + str(logical_size))
+
+func _open_sample() -> void:
+	main.show_screen("capture")
+	main._cap_pick_sample({"file": SAMPLE_FILE, "species": "cat", "coat": "tabby"})
+	await _settle()
+
+func _capture_state() -> String:
+	return JSON.stringify({
+		"data": S().data, "species": main.cap_species, "coat": main.cap_coat,
+		"corrected": main.cap_manual_corrected, "photo": main.cap_photo_ref,
+		"bytes_hash": hash(main.cap_upload_bytes), "session": main.cap_session,
+		"match": main.cap_match_session, "upload_token": main.cap_upload_token,
+		"recognition": main.cap_recog_seq, "active_recognition": main.cap_recog_active_seq,
+	})
+
+func _check_confirm(label: String) -> void:
+	_on_screen(_button(main.cap_stage, CONFIRM_TEXT), label + " confirm")
+	_on_screen(_button(main.cap_stage, "换一张"), label + " change-photo")
+	_fits_width(main.cap_photo_rect, main.cap_stage.get_global_rect(), label + " photo")
+	_fits_width(main.cap_sp_opt, main.cap_stage.get_global_rect(), label + " species")
+	_fits_width(main.cap_coat_opt, main.cap_stage.get_global_rect(), label + " coat")
+
+func _check_result(label: String) -> void:
+	var edits := _nodes(main.cap_stage, "LineEdit")
+	if _check(edits.size() == 1, label + " exactly one name input"):
+		_on_screen(edits[0], label + " name")
+	_on_screen(_button(main.cap_stage, "收下它"), label + " keep")
+	_on_screen(_button(main.cap_stage, "放弃"), label + " abandon")
+	for picture in _nodes(main.cap_stage, "TextureRect"):
+		_fits_width(picture, main.cap_stage.get_global_rect(), label + " result photo/art")
+
+func _check_care(label: String) -> void:
+	main.show_screen("petcare")
+	await _settle()
+	var scroll: ScrollContainer = main.care_scroll
+	_check(scroll.get_global_rect().position.y >= main.care_hero.get_global_rect().end.y, label + " care content must not overlap the fixed header")
+	var found := 0
+	for button in _nodes(main.care_body, "Button"):
+		if button.text.begins_with("学「"):
+			found += 1
+			_fits_width(button, scroll.get_global_rect(), label + " " + button.text)
+			scroll.ensure_control_visible(button)
+			await _settle()
+			_inside(button, scroll.get_global_rect(), label + " reachable " + button.text)
+	_check(found == 5, label + " must check all five learnable skills")
+	var first := _button(main.care_body, "学「猛咬」")
+	var last := _button(main.care_body, "学「铁壁」")
+	if root.size.x <= 720 and first and last:
+		_check(last.position.y > first.position.y, label + " skills must wrap on a narrow canvas")
+
+func _check_dex(label: String) -> void:
+	main.show_screen("dex")
+	await _settle()
+	var scroll: ScrollContainer = main.dex_body.get_parent()
+	var grids := 0
+	for child in main.dex_body.get_children():
+		if child is GridContainer:
+			grids += 1
+			_fits_width(child, scroll.get_global_rect(), label + " dex grid")
+			for cell in child.get_children():
+				_fits_width(cell, scroll.get_global_rect(), label + " dex cell")
+			if root.size.x == 1280:
+				_check(child.columns == 4, label + " desktop retains four dex columns")
+			if root.size.x <= 720:
+				_check(child.columns <= 2, label + " narrow dex uses at most two columns")
+	_check(grids > 0, label + " dex must contain grids")
+
+func _check_battle(label: String) -> void:
+	main._start_battle("park")
+	main.bt_timer.stop()
+	await _settle()
+	for button in [main.bt_aid_btn, main.bt_swap_btn, main.bt_flee_btn, main.bt_pause_btn]:
+		_on_screen(button, label + " active battle " + button.text)
+	_fits_width(main.bt_pet_tex.get_parent(), root.get_visible_rect(), label + " player row")
+	_fits_width(main.bt_enemy_tex.get_parent(), root.get_visible_rect(), label + " enemy row")
+	main._battle_lose()
+	await _settle()
+	_on_screen(main.bt_end_btn, label + " battle ended return")
+	for button in [main.bt_aid_btn, main.bt_swap_btn, main.bt_flee_btn, main.bt_pause_btn]:
+		_on_screen(button, label + " ended battle " + button.text)
+	main.bt_end_btn.pressed.emit()
+	_check(main.current_screen == "explore", label + " battle return action remains connected")
+
+func _rotation_preserves_confirmation() -> void:
+	await _resize(Vector2i(1280, 720))
+	await _open_sample()
+	# Simulate the already successful recognition boundary only; no external upload/request.
+	main.cap_from_upload = true
+	main.cap_ai_species = "cat"
+	main.cap_ai_coat = "tabby"
+	main.cap_unverified = false
+	main.cap_upload_bytes = FileAccess.get_file_as_bytes("res://samples/" + SAMPLE_FILE)
+	main._cap_show_confirm()
+	await _settle()
+	var choice: ItemList = main.cap_coat_opt
+	for index in choice.item_count:
+		if String(choice.get_item_metadata(index)) == "black":
+			choice.item_selected.emit(index)
+	var before := _capture_state()
+	var list_id := choice.get_instance_id()
+	var confirm := _button(main.cap_stage, CONFIRM_TEXT)
+	var button_id := confirm.get_instance_id()
+	for logical_size in [Vector2i(720, 1280), Vector2i(1280, 720), Vector2i(720, 960)]:
+		await _resize(logical_size)
+		_check_confirm("rotate " + str(logical_size))
+		_check(main.cap_coat_opt.get_instance_id() == list_id and _button(main.cap_stage, CONFIRM_TEXT).get_instance_id() == button_id, "rotation must keep original controls and signal connections")
+		_check(main.cap_photo_rect.get_parent().vertical == (logical_size.y > logical_size.x), "confirmation row must reflow for current orientation")
+		_check(main.cap_species == "cat" and main.cap_coat == "black" and main.cap_manual_corrected, "rotation preserves manually corrected coat")
+		_check(_capture_state() == before and main.cap_http == null and main.cap_match_tween == null, "rotation must not change save/session/recognition or start matching")
+		var chosen: PackedInt32Array = main.cap_coat_opt.get_selected_items()
+		_check(chosen.size() == 1 and String(main.cap_coat_opt.get_item_metadata(chosen[0])) == "black", "rotation preserves visible coat selection")
+	print("PASS rotation_preserves_confirmation_state")
+
+func _rotation_preserves_result() -> void:
+	await _resize(Vector2i(1280, 720))
+	await _open_sample()
+	main._cap_show_result()
+	await _settle()
+	var edit: LineEdit = _nodes(main.cap_stage, "LineEdit")[0]
+	edit.text = "保留名字"
+	var edit_id := edit.get_instance_id()
+	var before := _capture_state()
+	for logical_size in [Vector2i(720, 1280), Vector2i(1280, 720)]:
+		await _resize(logical_size)
+		_check_result("rotate result " + str(logical_size))
+		_check(is_instance_valid(edit) and edit.get_instance_id() == edit_id and edit.text == "保留名字", "rotation preserves in-progress name editing")
+		_check(_capture_state() == before, "rotation must not allocate another pet or alter result state")
+	print("PASS rotation_preserves_result_state")
+
+func _run() -> void:
+	create_timer(40.0).timeout.connect(func() -> void:
+		if not finished:
+			print("FAIL mobile layout watchdog timeout")
+			quit(1))
+	S().data = S().default_data()
+	var pet: Dictionary = S()._default_pet_template("layout_pet")
+	pet["species"] = "cat"
+	pet["coat"] = "black"
+	pet["name"] = "布局测试伙伴"
+	S().data["pets"] = [pet]
+	S().data["active_pet"] = "layout_pet"
+	var scene := load("res://main.tscn") as PackedScene
+	main = scene.instantiate()
+	root.add_child(main)
+	await _settle()
+	_check(main.theme != null and main.theme.default_font != null and main.theme.default_font.resource_path == "res://NotoSansSC-Subset.otf", "geometry must use the production Chinese font")
+	for logical_size in LOGICAL_SIZES:
+		await _resize(logical_size)
+		var label := str(logical_size)
+		await _open_sample()
+		_check_confirm(label)
+		main._cap_show_result()
+		await _settle()
+		_check_result(label)
+		await _check_care(label)
+		await _check_dex(label)
+		await _check_battle(label)
+		print("CHECKED logical viewport ", logical_size)
+	await _rotation_preserves_confirmation()
+	await _rotation_preserves_result()
+	finished = true
+	main.queue_free()
+	await _settle()
+	if failures == 0:
+		print("MOBILE_LAYOUT_PASS")
+		quit(0)
+	else:
+		print("MOBILE_LAYOUT_FAIL count=", failures)
+		quit(1)

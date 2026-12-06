@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<!-- deploy-stamp:2026-12-06-iphone-confirm -->
+<!-- deploy-stamp:2026-12-06-capture-save-mobile -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
 <title>$GODOT_PROJECT_NAME</title>
@@ -408,6 +408,20 @@ const engine = new Engine(GODOT_CONFIG);
 
 	let active = false;
 	let settled = false;
+	let generation = 0;
+	let readSerial = 0;
+	let reader = null;
+	// Full JSON including base64 photos, matching the GDScript import entry.
+	const MAX_IMPORT_BUNDLE_BYTES = 128 * 1024 * 1024;
+
+	function abortRead() {
+		readSerial += 1;
+		const old = reader;
+		reader = null;
+		if (!old) return;
+		old.onload = null; old.onerror = null; old.onabort = null;
+		try { if (old.readyState === 1) old.abort(); } catch (e) {}
+	}
 
 	function blurImportFocus() {
 		try {
@@ -426,16 +440,20 @@ const engine = new Engine(GODOT_CONFIG);
 		try { input.value = ''; } catch (e) {}
 	}
 
-	function finish(kind, payload) {
-		if (settled) return;
+	function finish(kind, payload, expectedGeneration = generation) {
+		if (expectedGeneration !== generation || !active || settled) return;
 		settled = true;
 		active = false;
+		abortRead();
 		hideOverlayChrome();
 		// 信箱：Godot Timer 轮询读取；禁止调用 create_callback 对象
 		try {
 			if (kind === 'ok') {
 				window.__pp_import_event = 'ok';
 				window.__pp_import_payload = (payload == null) ? '' : String(payload);
+			} else if (kind === 'error') {
+				window.__pp_import_event = 'error';
+				window.__pp_import_payload = String(payload || '存档文件读取失败，请重新选择。');
 			} else {
 				window.__pp_import_event = 'cancel';
 				window.__pp_import_payload = '';
@@ -445,6 +463,9 @@ const engine = new Engine(GODOT_CONFIG);
 	}
 
 	function acceptJsonFile(f) {
+		if (!active || settled) return;
+		const ownGeneration = generation;
+		abortRead();
 		if (!f) {
 			finish('cancel');
 			return;
@@ -453,13 +474,25 @@ const engine = new Engine(GODOT_CONFIG);
 		const type = String(f.type || '').toLowerCase();
 		const okType = !type || type.indexOf('json') >= 0 || type === 'text/plain' || type === 'application/octet-stream';
 		if (!okType && !name.endsWith('.json')) {
-			finish('cancel');
+			finish('error', '请选择之前导出的 JSON 存档包。', ownGeneration);
+			return;
+		}
+		if (!Number.isFinite(f.size) || f.size < 0 || f.size > MAX_IMPORT_BUNDLE_BYTES) {
+			finish('error', '存档包超过 128 MiB 或文件大小无效，原进度未改动。', ownGeneration);
 			return;
 		}
 		const r = new FileReader();
-		r.onload = function () { finish('ok', r.result); };
-		r.onerror = function () { finish('cancel'); };
-		r.readAsText(f);
+		reader = r;
+		const ownRead = readSerial;
+		function isCurrentRead() {
+			return active && !settled && generation === ownGeneration && readSerial === ownRead && reader === r;
+		}
+		r.onload = function () { if (isCurrentRead()) finish('ok', r.result, ownGeneration); };
+		r.onerror = function () { if (isCurrentRead()) finish('error', '存档文件读取失败，请重新选择。', ownGeneration); };
+		r.onabort = function () { if (isCurrentRead()) finish('cancel', '', ownGeneration); };
+		try { r.readAsText(f); } catch (e) {
+			if (isCurrentRead()) finish('error', '存档文件读取失败，请重新选择。', ownGeneration);
+		}
 	}
 
 	window.__pp_import_event = '';
@@ -469,6 +502,8 @@ const engine = new Engine(GODOT_CONFIG);
 	window.__PP_beginImportSave = function () {
 		if (!overlay || !input || !cancelBtn) return 'missing';
 		if (!window.__PP_importReady) return 'not_ready';
+		generation += 1;
+		abortRead();
 		settled = false;
 		active = true;
 		try { input.value = ''; } catch (e) {}
@@ -488,6 +523,8 @@ const engine = new Engine(GODOT_CONFIG);
 		}
 		settled = true;
 		active = false;
+		generation += 1;
+		abortRead();
 		hideOverlayChrome();
 		return 'idle';
 	};

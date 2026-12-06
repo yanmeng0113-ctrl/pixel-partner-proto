@@ -5,6 +5,7 @@ extends Node
 
 const SAVE_PATH := "user://save.json"
 const SAVE_TMP_PATH := "user://save.json.tmp"
+const SAVE_BAK_PATH := "user://save.json.bak"
 const UPLOAD_DIR := "user://uploads"
 const SAVE_VERSION := 1
 const EXPORT_FORMAT := "pixel-partner-save"
@@ -15,6 +16,7 @@ var data: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 var load_warning: String = ""
 var save_error: String = ""
+var _recovery_backup_pending: bool = false
 
 signal state_changed
 
@@ -41,26 +43,77 @@ func default_data() -> Dictionary:
 func load_game() -> void:
 	load_warning = ""
 	save_error = ""
-	if not FileAccess.file_exists(SAVE_PATH):
+	_recovery_backup_pending = false
+	# 平台不支持覆盖 rename 时，旧档会暂时保留为 .bak。替换/恢复中断仍能在下次启动读回。
+	var source_path := SAVE_PATH
+	var recovering_backup := not FileAccess.file_exists(SAVE_PATH) and FileAccess.file_exists(SAVE_BAK_PATH)
+	if recovering_backup:
+		source_path = SAVE_BAK_PATH
+	if not FileAccess.file_exists(source_path):
 		data = default_data()
 		return
-	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	var f := FileAccess.open(source_path, FileAccess.READ)
 	if f == null:
+		if recovering_backup:
+			_use_defaults_preserving_recovery("备份存档暂时无法读取。")
+			return
 		_fail_load_with_backup("存档无法打开，已尝试备份原文件并使用默认进度。")
 		return
 	var parsed = JSON.parse_string(f.get_as_text())
 	f.close()
 	if typeof(parsed) != TYPE_DICTIONARY:
+		if recovering_backup:
+			_use_defaults_preserving_recovery("备份存档无法解析。")
+			return
 		_fail_load_with_backup("存档已损坏，已备份原文件并使用默认进度。")
+		return
+	if not _json_tree_valid(parsed) or not _save_schema_valid(parsed):
+		if recovering_backup:
+			_use_defaults_preserving_recovery("备份存档字段类型无效。")
+		else:
+			_fail_load_with_backup("存档字段类型无效，已备份原文件并使用默认进度。")
 		return
 	data = migrate_save(parsed)
 	var warn := _sanitize_pets()
 	_sanitize_active_pet()
 	_sanitize_commission()
-	if warn != "":
+	if recovering_backup:
+		if save_game():
+			load_warning = "上次保存中断，已从备份恢复原进度。" + warn
+		else:
+			load_warning = "已从备份读取原进度，但仍无法写入存档，请先导出备份。" + warn
+	elif warn != "":
 		load_warning = warn
 		# 清洗后立刻落盘，避免下次启动反复报坏条目
 		save_game()
+
+func _use_defaults_preserving_recovery(reason: String) -> void:
+	data = default_data()
+	_recovery_backup_pending = true
+	if _archive_recovery_backup():
+		load_warning = reason + "原始备份已单独保留，当前使用默认进度；可导入已导出的存档包。"
+	else:
+		load_warning = reason + "原始备份仍保留，暂缓自动保存；可重试保存或导出当前进度。"
+
+func _archive_recovery_backup() -> bool:
+	if not _recovery_backup_pending:
+		return true
+	if not FileAccess.file_exists(SAVE_BAK_PATH):
+		_recovery_backup_pending = false
+		return true
+	# Move rather than read/rewrite: even an unreadable file keeps all its original bytes.
+	# Recovery archives are never reused as the rolling save.json.bak destination.
+	var stamp := Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "-")
+	var prefix := "save-recovery-" + stamp
+	var name := prefix + ".json"
+	var suffix := 1
+	while FileAccess.file_exists("user://" + name) or DirAccess.dir_exists_absolute("user://" + name):
+		name = prefix + "-" + str(suffix) + ".json"
+		suffix += 1
+	if _rename_save_file("save.json.bak", name) != OK:
+		return false
+	_recovery_backup_pending = false
+	return true
 
 func migrate_save(old_data: Dictionary) -> Dictionary:
 	# 版本链：以默认结构为底深合并，再按旧 version 逐步抬到 SAVE_VERSION。
@@ -304,20 +357,19 @@ func _sanitize_commission() -> void:
 func save_game() -> bool:
 	# 先写临时文件；覆盖前先备份旧档，确认新档就位后再清理备份。
 	save_error = ""
-	var f := FileAccess.open(SAVE_TMP_PATH, FileAccess.WRITE)
-	if f == null:
-		save_error = "无法写入临时存档，请重试或导出备份。"
+	if not _archive_recovery_backup():
+		save_error = "无法单独保留原始备份，本次未写入默认进度。请重试保存，原文件未改动。"
 		emit_signal("state_changed")
 		return false
-	f.store_string(JSON.stringify(data))
-	f.flush()
-	f.close()
+	if not _write_bytes_checked(SAVE_TMP_PATH, JSON.stringify(data).to_utf8_buffer()):
+		save_error = "临时存档未完整写入，原进度未替换。请重试或导出备份。"
+		emit_signal("state_changed")
+		return false
 	var da := DirAccess.open("user://")
 	if da == null:
 		save_error = "无法访问存档目录，请重试或导出备份。"
 		emit_signal("state_changed")
 		return false
-	var bak_name := "save.json.bak"
 	var had_old := FileAccess.file_exists(SAVE_PATH)
 	if had_old:
 		# 备份旧档（覆盖写）
@@ -326,41 +378,117 @@ func save_game() -> bool:
 			save_error = "无法读取旧存档做备份，已中止替换以保护进度。"
 			emit_signal("state_changed")
 			return false
-		var raw := src.get_buffer(src.get_length())
+		var old_size := src.get_length()
+		var raw := src.get_buffer(old_size)
+		var read_error := src.get_error()
 		src.close()
-		var bak := FileAccess.open("user://" + bak_name, FileAccess.WRITE)
-		if bak == null:
-			save_error = "无法备份旧存档，已中止替换以保护进度。"
+		if read_error != OK or raw.size() != old_size:
+			save_error = "旧存档未完整读取，已中止替换以保护进度。"
 			emit_signal("state_changed")
 			return false
-		bak.store_buffer(raw)
-		bak.flush()
-		bak.close()
-	var renamed := da.rename("save.json.tmp", "save.json")
+		if not _write_bytes_checked(SAVE_BAK_PATH, raw):
+			save_error = "旧存档备份未完整写入，已中止替换以保护进度。"
+			emit_signal("state_changed")
+			return false
+	var renamed := _rename_save_file("save.json.tmp", "save.json")
+	if renamed != OK and had_old:
+		# 不能覆盖时移动旧档，不删除旧档再尝试写回。每一步失败仍保留完整旧文件。
+		# 刚写好的备份可以移除：此时旧文件仍在 SAVE_PATH，只有 rename 成功才改变其位置。
+		if da.remove("save.json.bak") != OK or _rename_save_file("save.json", "save.json.bak") != OK:
+			save_error = "无法安全替换存档，旧进度仍保留。请重试或导出备份。"
+			emit_signal("state_changed")
+			return false
+		renamed = _rename_save_file("save.json.tmp", "save.json")
+		if renamed != OK:
+			# 恢复也是 rename，不用可能再次短写的覆盖写。即使恢复失败，load_game 仍会读取 .bak。
+			var restored := _rename_save_file("save.json.bak", "save.json")
+			save_error = "存档替换失败，旧进度已恢复，请重试。" if restored == OK else "存档替换失败，旧进度保留在备份中；请导出备份或重新打开游戏。"
+			emit_signal("state_changed")
+			return false
 	if renamed != OK:
-		# 部分平台 rename 不能覆盖：仅在已有备份后才删除旧档再改名
-		if had_old:
-			da.remove("save.json")
-		renamed = da.rename("save.json.tmp", "save.json")
-	if renamed != OK:
-		# 尝试从备份恢复旧档
-		if had_old and FileAccess.file_exists("user://" + bak_name):
-			var br := FileAccess.open("user://" + bak_name, FileAccess.READ)
-			if br:
-				var restored := br.get_buffer(br.get_length())
-				br.close()
-				var wf := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-				if wf:
-					wf.store_buffer(restored)
-					wf.close()
-		save_error = "存档替换失败，已尝试恢复旧档。请重试或导出备份。"
+		save_error = "存档替换失败，原进度未改动。请重试或导出备份。"
 		emit_signal("state_changed")
 		return false
 	# 新档就位后再删备份
-	if FileAccess.file_exists("user://" + bak_name):
-		da.remove(bak_name)
+	if FileAccess.file_exists(SAVE_BAK_PATH):
+		da.remove("save.json.bak")
 	emit_signal("state_changed")
 	return true
+
+func _write_bytes_checked(path: String, raw: PackedByteArray) -> bool:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_buffer(raw)
+	f.flush()
+	var write_error := f.get_error()
+	var complete := f.get_length() == raw.size()
+	f.close()
+	return write_error == OK and complete
+
+func _rename_save_file(from_name: String, to_name: String) -> int:
+	var da := DirAccess.open("user://")
+	return da.rename(from_name, to_name) if da != null else ERR_CANT_OPEN
+
+func commit_transaction(candidate: Dictionary) -> bool:
+	# 所有业务字段先在副本修改，只保存一次；失败不暴露候选状态，也不再次保存而吞掉错误。
+	# Web 上这是引擎文件系统中的提交，不把同步返回值冒充浏览器 IndexedDB 持久化确认。
+	var previous: Dictionary = data
+	var signals_were_blocked := is_blocking_signals()
+	set_block_signals(true)
+	data = candidate.duplicate(true)
+	var saved := save_game()
+	if not saved:
+		var reason := save_error
+		data = previous
+		save_error = reason if reason != "" else "保存失败，原进度未改动，请重试。"
+	set_block_signals(signals_were_blocked)
+	if not signals_were_blocked:
+		emit_signal("state_changed")
+	return saved
+
+func commit_pet_update(pet: Dictionary, inventory_delta: Dictionary = {}) -> bool:
+	var candidate := data.duplicate(true)
+	var found := false
+	for i in candidate["pets"].size():
+		if String(candidate["pets"][i]["id"]) == String(pet.get("id", "")):
+			candidate["pets"][i] = pet.duplicate(true)
+			found = true
+			break
+	if not found:
+		save_error = "伙伴记录已变化，请返回小屋后重试。"
+		return false
+	for key in inventory_delta:
+		var amount := int(candidate["inventory"].get(key, 0)) + int(inventory_delta[key])
+		if amount < 0:
+			save_error = "资源不足，本次操作未扣除任何物品。"
+			return false
+		candidate["inventory"][key] = amount
+	return commit_transaction(candidate)
+
+func commit_capture(pet: Dictionary) -> bool:
+	var candidate := data.duplicate(true)
+	var captured := pet.duplicate(true)
+	var is_first: bool = candidate["pets"].is_empty()
+	if not get_pet(String(captured.get("id", ""))).is_empty():
+		save_error = "伙伴编号已存在，请重新选择照片。"
+		return false
+	if is_first and not bool(candidate.get("guide_done", false)):
+		candidate["inventory"]["evo_mat"] = int(candidate["inventory"].get("evo_mat", 0)) + 20
+		captured["guide_evo"] = true
+		candidate["guide_done"] = true
+	candidate["pets"].append(captured)
+	var captured_id := String(captured["id"])
+	if captured_id.begins_with("pet_") and captured_id.substr(4).is_valid_int():
+		candidate["next_pet_seq"] = maxi(int(candidate.get("next_pet_seq", 1)), int(captured_id.substr(4)) + 1)
+	candidate["active_pet"] = captured["id"]
+	candidate["captures"] = int(candidate["captures"]) + 1
+	candidate["dex"][String(captured["species"]) + ":" + String(captured["coat"])] = true
+	var commission := _commission_snapshot(candidate.get("commission", {}))
+	if _matches_commission(captured, commission):
+		commission["done"] = true
+	candidate["commission"] = commission
+	return commit_transaction(candidate)
 
 func device_salt() -> String:
 	# 本机固定盐：重置存档不清除，用于同一照片稳定资质
@@ -466,7 +594,94 @@ func export_bundle() -> Dictionary:
 		"uploads": uploads,
 	}
 
+func _json_tree_valid(value: Variant, depth: int = 0) -> bool:
+	# Reject object Variants, non-finite numbers and cyclic/excessively nested input before
+	# duplicate(), migration or a cast can raise a script error with candidate data installed.
+	if depth > 64:
+		return false
+	match typeof(value):
+		TYPE_NIL, TYPE_BOOL, TYPE_INT, TYPE_STRING:
+			return true
+		TYPE_FLOAT:
+			return is_finite(value)
+		TYPE_ARRAY:
+			for item in value:
+				if not _json_tree_valid(item, depth + 1):
+					return false
+			return true
+		TYPE_DICTIONARY:
+			for key in value:
+				if typeof(key) != TYPE_STRING or not _json_tree_valid(value[key], depth + 1):
+					return false
+			return true
+		_:
+			return false
+
+func _safe_save_number(value: Variant) -> bool:
+	if typeof(value) != TYPE_INT and typeof(value) != TYPE_FLOAT:
+		return false
+	# JSON/Web round trips use doubles. Keep all numbers later cast to int within the
+	# exactly representable range instead of accepting overflow-sized counters.
+	return is_finite(float(value)) and absf(float(value)) <= 9007199254740991.0
+
+func _fields_match_schema(values: Dictionary, schema: Dictionary, legacy_bool_fields: Array = []) -> bool:
+	for key in schema:
+		if not values.has(key):
+			continue  # Missing legacy fields are supplied by migration.
+		var expected := typeof(schema[key])
+		if expected == TYPE_INT or expected == TYPE_FLOAT:
+			if not _safe_save_number(values[key]):
+				return false
+		elif expected == TYPE_BOOL and legacy_bool_fields.has(key):
+			# These fields already migrate through _as_bool. Preserve its legacy scalar
+			# forms while rejecting containers and unsafe numbers before any cast.
+			var actual := typeof(values[key])
+			if actual != TYPE_BOOL and actual != TYPE_STRING and not _safe_save_number(values[key]):
+				return false
+		elif typeof(values[key]) != expected:
+			return false
+	return true
+
+func _save_schema_valid(save: Dictionary) -> bool:
+	var defaults := default_data()
+	if not _fields_match_schema(save, defaults):
+		return false
+	if not _fields_match_schema(save.get("inventory", {}), defaults["inventory"]) or not _fields_match_schema(save.get("pity", {}), defaults["pity"]):
+		return false
+	if not _fields_match_schema(save.get("commission", {}), {"date": "", "idx": 0, "next_idx": 0, "done": false, "claimed": false}, ["done", "claimed"]):
+		return false
+	for flag in save.get("dex", {}).values():
+		if typeof(flag) != TYPE_BOOL:
+			return false
+	var pet_schema := _default_pet_template()
+	for pet in save.get("pets", []):
+		if typeof(pet) != TYPE_DICTIONARY or not _fields_match_schema(pet, pet_schema, ["manual_corrected", "unverified", "odd_skill_locked", "voucher", "guide_evo"]):
+			return false
+		if not _fields_match_schema(pet.get("tendency", {}), pet_schema["tendency"]):
+			return false
+		for skill in pet.get("skills", []):
+			if typeof(skill) != TYPE_STRING:
+				return false
+	return true
+
+func _import_schema_valid(bundle: Dictionary) -> bool:
+	if not _json_tree_valid(bundle):
+		return false
+	if not _fields_match_schema(bundle, {"format": "", "version": 1, "exported_at": "", "save": {}, "uploads": {}}):
+		return false
+	if typeof(bundle.get("save")) != TYPE_DICTIONARY or not _save_schema_valid(bundle["save"]):
+		return false
+	for name in bundle.get("uploads", {}):
+		if name == "" or name.get_file() != name or name.contains("..") or typeof(bundle["uploads"][name]) != TYPE_STRING:
+			return false
+	return true
+
 func import_bundle(bundle: Dictionary) -> bool:
+	# Validate every known field and the complete JSON tree before touching data or photos.
+	# Unknown JSON-compatible fields remain allowed for forward-compatible metadata.
+	if not _import_schema_valid(bundle):
+		save_error = "存档包包含不支持的数据或错误字段类型，已取消导入，原进度与照片未改动。"
+		return false
 	if String(bundle.get("format", "")) != EXPORT_FORMAT:
 		save_error = "不是《像素拍档》存档包。"
 		return false
@@ -476,7 +691,7 @@ func import_bundle(bundle: Dictionary) -> bool:
 		return false
 	# 先在副本上校验，不改当前内存/磁盘
 	var candidate := migrate_save((save_part as Dictionary).duplicate(true))
-	var old_data: Dictionary = data.duplicate(true)
+	var old_data: Dictionary = data
 	data = candidate
 	if not _inventory_types_valid(data.get("inventory", {})):
 		data = old_data
@@ -490,79 +705,75 @@ func import_bundle(bundle: Dictionary) -> bool:
 	# 恢复当前内存，等照片暂存与 JSON 都成功后再切换
 	data = old_data
 	var ups = bundle.get("uploads", {})
-	var staging := UPLOAD_DIR + "/_import_staging"
-	DirAccess.make_dir_recursive_absolute(staging)
-	# 清空暂存目录
-	var st_dir := DirAccess.open(staging)
-	if st_dir:
-		st_dir.list_dir_begin()
-		var fn := st_dir.get_next()
-		while fn != "":
-			if fn != "." and fn != ".." and not st_dir.current_is_dir():
-				st_dir.remove(fn)
-			fn = st_dir.get_next()
-		st_dir.list_dir_end()
-	var written: Array = []
-	if typeof(ups) == TYPE_DICTIONARY:
-		for k in ups.keys():
-			var b64 := String(ups[k])
-			var raw := Marshalls.base64_to_raw(b64)
-			var safe := String(k).get_file()
-			if safe == "" or safe.contains(".."):
-				continue
-			if raw.is_empty():
-				_import_cleanup_staging(staging)
-				save_error = "存档包中的照片「%s」无法解码，已取消导入。" % safe
-				return false
-			var path := staging + "/" + safe
-			var f := FileAccess.open(path, FileAccess.WRITE)
-			if f == null:
-				_import_cleanup_staging(staging)
-				save_error = "无法写入暂存照片「%s」，已取消导入，原进度与原照片未改动。" % safe
-				return false
-			f.store_buffer(raw)
-			f.close()
-			written.append(safe)
-	# 提交：先把暂存照片拷到正式目录（覆盖同名），再切换内存并保存
-	DirAccess.make_dir_recursive_absolute(UPLOAD_DIR)
-	for safe in written:
-		var from_path: String = staging + "/" + safe
-		var to_path: String = UPLOAD_DIR + "/" + safe
-		var raw2 := FileAccess.get_file_as_bytes(from_path)
-		var out := FileAccess.open(to_path, FileAccess.WRITE)
-		if out == null:
-			_import_cleanup_staging(staging)
-			data = old_data
-			save_error = "无法写入照片「%s」，已取消导入并恢复原进度。" % safe
-			return false
-		out.store_buffer(raw2)
-		out.close()
-	data = staged
-	if not save_game():
-		# JSON 失败：恢复旧内存；照片可能已部分覆盖——尽力从旧档无法回滚二进制时至少恢复进度语义并提示
-		data = old_data
-		_import_cleanup_staging(staging)
-		save_error = "进度文件无法写入，导入已取消。若照片已被部分覆盖，请用备份包重试；当前内存已恢复为导入前进度。"
-		# 尝试把旧进度重新落盘
-		save_game()
+	if typeof(ups) != TYPE_DICTIONARY:
+		save_error = "存档包照片列表无效，已取消导入。"
 		return false
-	_import_cleanup_staging(staging)
-	if warn != "":
-		load_warning = warn
-	save_error = ""
+	# 新照片只写到尚未使用的路径。同名但内容不同则改新档引用，绝不覆盖旧照片。
+	# JSON 是唯一提交点；提交前中断最多留下未引用的新文件，不会改变旧档引用的照片。
+	var created_photos: Array = []
+	var photo_paths: Dictionary = {}
+	for k in ups.keys():
+		var safe := String(k).get_file()
+		if safe == "" or safe != String(k) or safe.contains("..") or typeof(ups[k]) != TYPE_STRING:
+			discard_uncommitted_photos(created_photos)
+			save_error = "存档包包含无效照片条目，已取消导入。"
+			return false
+		var raw := Marshalls.base64_to_raw(String(ups[k]))
+		if raw.is_empty():
+			discard_uncommitted_photos(created_photos)
+			save_error = "存档包中的照片「%s」无法解码，已取消导入。" % safe
+			return false
+		var path := store_photo_without_overwrite(safe, raw, created_photos)
+		if path == "":
+			discard_uncommitted_photos(created_photos)
+			return false
+		photo_paths[UPLOAD_DIR + "/" + safe] = path
+	for pet in staged["pets"]:
+		var old_path := String(pet.get("photo", ""))
+		if photo_paths.has(old_path):
+			pet["photo"] = photo_paths[old_path]
+	if not commit_transaction(staged):
+		discard_uncommitted_photos(created_photos)
+		return false
+	load_warning = warn
 	return true
 
-func _import_cleanup_staging(staging: String) -> void:
-	var d := DirAccess.open(staging)
-	if d == null:
-		return
-	d.list_dir_begin()
-	var fn := d.get_next()
-	while fn != "":
-		if fn != "." and fn != ".." and not d.current_is_dir():
-			d.remove(fn)
-		fn = d.get_next()
-	d.list_dir_end()
+func store_photo_without_overwrite(filename: String, raw: PackedByteArray, created_photos: Array) -> String:
+	if filename == "" or filename.get_file() != filename or filename.contains("..") or raw.is_empty():
+		save_error = "照片内容或文件名无效，原进度未改动。"
+		return ""
+	if DirAccess.make_dir_recursive_absolute(UPLOAD_DIR) != OK:
+		save_error = "无法创建照片目录，原进度与原照片未改动。"
+		return ""
+	var path := UPLOAD_DIR + "/" + filename
+	var suffix := 0
+	var digest := ""
+	while FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path):
+		if FileAccess.file_exists(path) and FileAccess.get_file_as_bytes(path) == raw:
+			return path
+		if digest == "":
+			var hash_ctx := HashingContext.new()
+			hash_ctx.start(HashingContext.HASH_SHA256)
+			hash_ctx.update(raw)
+			digest = hash_ctx.finish().hex_encode().substr(0, 16)
+		var extension := filename.get_extension()
+		var ending := ("." + extension) if extension != "" else ""
+		var numbered := ("-" + str(suffix)) if suffix > 0 else ""
+		path = UPLOAD_DIR + "/" + filename.get_basename() + "-" + digest + numbered + ending
+		suffix += 1
+	# 路径已经确认不存在，因此仅删除本轮新建文件即可回滚，不涉及旧照片。
+	created_photos.append(path)
+	if not _write_photo_file(path, raw):
+		save_error = "照片「%s」未完整写入，原进度与原照片未改动，请重试。" % filename
+		return ""
+	return path
+
+func _write_photo_file(path: String, raw: PackedByteArray) -> bool:
+	return _write_bytes_checked(path, raw)
+
+func discard_uncommitted_photos(created_photos: Array) -> void:
+	for path in created_photos:
+		DirAccess.remove_absolute(String(path))
 
 func _sanitize_inventory_types() -> void:
 	var inv = data.get("inventory", {})
@@ -692,22 +903,29 @@ func tomorrow_str() -> String:
 	return "%04d-%02d-%02d" % [d["year"], d["month"], d["day"]]
 
 func ensure_commission() -> Dictionary:
-	var c: Dictionary = data.get("commission", {})
+	var previous: Dictionary = data.get("commission", {})
+	var c := _commission_snapshot(previous)
+	if c != previous:
+		data["commission"] = c
+		save_game()
+	return c
+
+func _commission_snapshot(previous: Dictionary) -> Dictionary:
+	var c: Dictionary = previous.duplicate(true)
 	if c.get("date", "") != today_str():
 		var idx: int = commission_idx_for_date(today_str())
 		var next_idx: int = commission_idx_for_date(tomorrow_str())
 		c = {"date": today_str(), "idx": idx, "next_idx": next_idx, "done": false, "claimed": false}
-		data["commission"] = c
-		save_game()
 	elif not c.has("next_idx"):
 		c["next_idx"] = commission_idx_for_date(tomorrow_str())
-		data["commission"] = c
 	return c
 
 func commission_matches(pet: Dictionary) -> bool:
+	return _matches_commission(pet, ensure_commission())
+
+func _matches_commission(pet: Dictionary, c: Dictionary) -> bool:
 	if bool(pet.get("unverified", false)):
 		return false
-	var c := ensure_commission()
 	if c.get("done", false):
 		return false
 	var def: Dictionary = GameData.COMMISSIONS[int(c["idx"])]

@@ -4,8 +4,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  release:
-    types: [published, released]
 
 permissions:
   contents: read
@@ -18,8 +16,9 @@ concurrency:
 
 jobs:
   gate:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,8 +29,10 @@ jobs:
         run: npm test
       - name: check sample credits
         run: node qa/check-credits.js
-      - name: verify Godot runner failure handling
-        run: python3 -B -m unittest discover -s qa -p 'test_godot_runner.py'
+      - name: verify regression runner and artifact guards
+        run: python3 -B -m unittest discover -s qa -p 'test_*.py'
+      - name: upload and import session regressions
+        run: node --test qa/web_session_test.cjs
       - name: Godot 4.4.1 isolated regressions and capture flow
         run: python3 -B qa/run_godot_tests.py --log-dir "$RUNNER_TEMP/godot-qa-logs"
       - name: check web shell source placeholders
@@ -50,12 +51,25 @@ jobs:
           set -e
           if [ "$code" -eq 2 ]; then echo "负例已正确拦截"; exit 0; fi
           echo "负例应失败(exit 2)，实际 $code"; exit 1
-      - name: retain Godot regression logs
+      - name: build Web from this main commit
+        run: python3 -B qa/web_build.py build --output "$RUNNER_TEMP/web-build" --log-dir "$RUNNER_TEMP/web-build-logs"
+      - name: verify Web source and file fingerprints
+        run: python3 -B qa/web_build.py verify --directory "$RUNNER_TEMP/web-build/web" --expected-source "$(git rev-parse HEAD)" --expected-tree "$(git rev-parse HEAD^{tree})"
+      - name: retain verified Web package
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-build-${{ github.sha }}
+          path: ${{ runner.temp }}/web-build
+          retention-days: 7
+          if-no-files-found: error
+      - name: retain regression and build logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: godot-qa-deploy-gate
-          path: ${{ runner.temp }}/godot-qa-logs
+          path: |
+            ${{ runner.temp }}/godot-qa-logs
+            ${{ runner.temp }}/web-build-logs
           retention-days: 7
           if-no-files-found: ignore
 
@@ -69,19 +83,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: Download web build package (GitHub Release)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          gh release download pages-web-build --repo "${{ github.repository }}" --pattern build.zip
-          echo "6d616403f8f9309bbaed4330a0213b800f7e45b9bc49bb815ebe8ee74daafed2  build.zip" | sha256sum -c -
-          mkdir -p site unpack
-          unzip -q build.zip -d unpack
-          cp -r unpack/web/. site/
-          ls -la site/
+      - name: download the package built by this run
+        uses: actions/download-artifact@v4
+        with:
+          name: web-build-${{ github.sha }}
+          path: ${{ runner.temp }}/web-build
+      - name: verify the tested source and all deployed bytes
+        run: python3 -B qa/web_build.py verify --directory "$RUNNER_TEMP/web-build/web" --expected-source "$(git rev-parse HEAD)" --expected-tree "$(git rev-parse HEAD^{tree})"
       - name: verify exported HTML boot structure
-        run: node qa/check-export-html.js site/index.html
+        run: node qa/check-export-html.js "$RUNNER_TEMP/web-build/web/index.html"
       - name: Setup Pages
         uses: actions/configure-pages@v5
         with:
@@ -89,7 +99,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: ${{ runner.temp }}/web-build/web
 
   deploy:
     needs: package
@@ -98,6 +108,19 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: refuse an outdated main commit before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EXPECTED_SOURCE: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main"
+          current_main="$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha')"
+          if [ "$current_main" != "$EXPECTED_SOURCE" ]; then
+            echo "::error::Refusing stale deployment: this run is $EXPECTED_SOURCE but main is $current_main."
+            exit 1
+          fi
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

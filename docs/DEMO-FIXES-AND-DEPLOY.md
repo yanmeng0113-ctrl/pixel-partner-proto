@@ -1,15 +1,15 @@
 # 演示包修复：现状与再次发布步骤
 
-## 现状（截至 2026-12-05 launchfix）
+## 构建与入口（2026-12-06 修复分支）
 
 - 试玩页（GitHub Pages）：https://yanmeng0113-ctrl.github.io/pixel-partner-proto/
-- Cloudflare Pages（免费）：目标 `https://pixel-partner-proto.pages.dev`（`index.wasm` 已压到 < 25 MiB）
+- Cloudflare Pages（主入口）：https://pixel-partner-proto.pages.dev/
 - 识别 Worker：https://pixel-partner-recognize.yanmeng0113.workers.dev
 - 竖屏：已移除 `#pp-rotate` 拦截；主页/收服入口可竖屏点击（见 `docs/MOBILE-PORTRAIT-PLAN.md`）
 - 自定义模板：`game/export_templates/web_release_nothreads_megalean.zip`（module 精简 + `disable_advanced_gui` + `wasm-opt -Oz`）
 
 ---
-## wasm 压缩尝试（Round3）
+## 历史压缩记录（Round3，非当前导出配置）
 
 目标：`index.wasm` 原始体积 < 25 MiB，以便免费 Cloudflare Pages 单文件限制。
 
@@ -23,7 +23,7 @@
 | 对上述产物 `wasm-opt -Oz`（开 EH 等特性） | 最优 ≈ **27.57 MiB** |
 | `lto=full` + `disable_advanced_gui` | 链接阶段 SIGKILL（内存不足），未产出 |
 
-结论：仍 **高于 25 MiB**。按计划 **不** 原样部署 Cloudflare Pages，**不** 改用付费对象存储；主入口保持 github.io。自定义模板 zip 在 `game/export_templates/web_release_nothreads_ultralean.zip`（约 30 MiB wasm，较官方更小）。CJK 改用 fallback 文本服务器 + 子集字体，需人工回归字形。
+当时结果仍 **高于 25 MiB**，因此那一版没有原样部署 Cloudflare Pages。当前 Web 预设已切换到 `web_release_nothreads_megalean.zip`，以实际构建清单和 25 MiB 文件门槛为准。CJK 使用 fallback 文本服务器 + 子集字体，仍需真机复测字形。
 
 ## 1. 识别 Worker
 
@@ -71,12 +71,25 @@ cd backend && npm test
 
 ## 2. Godot HTML5 导出与 Pages
 
-只改源码不会更新试玩页。当前流水线从 GitHub Release 拉包：
+这轮修复移除了固定下载 `pages-web-build/build.zip` 的旧流程。新的发布链路为：
 
-1. 用 Godot **4.4.1** 打开 `game/`（Web 预设已关闭 thread support）。
-2. 按现有 Web 预设导出到 `../build/web/index.html`（导出目录可按本机习惯调整，不要把密钥或 `.env` 打进包）。样本致谢在 `game/scripts/main.gd` 与 `game/samples/credits.json`，导出后会出现在试玩页的「样本致谢」。
-3. 将导出的 `web/` 打成 `build.zip`（压缩包根目录为 `web/`）。
-4. 把 `build.zip` 上传到本仓库 GitHub Release 标签 `pages-web-build`（可用 `gh release upload pages-web-build build.zip --clobber`，若标签不存在则先 `gh release create`）。
-5. 把 `.github/workflows/deploy-pages.yml` 里的 sha256 改成新包的值，推到 `main`（或手动 `workflow_dispatch`）以部署 Pages。
+1. 对当前提交运行后端、上传/导入异步会话、Godot 存档与布局回归，以及启动壳检查。测试脚本错误即使进程返回 0 或输出 PASS，也会导致门槛失败。
+2. `qa/web_build.py` 通过 `git archive HEAD game` 导出已提交的工程，在隔离目录导入资源并使用固定版本 Godot **4.4.1** 和仓库内 megalean 模板构建。`game/` 有未提交改动时拒绝构建，防止测试了工作树却发布旧 HEAD。
+3. 从空目录加载实际导出的 `index.pck`，验证样本纹理可通过资源重映射读取，上传照片导入、保存、重载及 JSON 导出再导入能保留内容。该原生测试不验证浏览器 WebGL 或 IndexedDB 落盘完成。
+4. 生成 `build-info.json`，记录源码提交与源码树、引擎版本、模板哈希和每个文件的大小/SHA256；同时检查 HTML 声明的 PCK/WASM 大小、单文件体积和文件清单。篡改字节、旧提交、缺文件、多文件、符号链接都会被拦截。
+5. PR CI 上传 `web-build-<commit>` 供审核。只有 `main` 的部署工作流会把**本次运行**的同一份构建下载、再次校验，并通过独立 job 发布至 GitHub Pages。最终发布步骤会重新读取远端 `main`，拒绝已落后于当前分支的旧运行；只重跑 deploy job 也会检查。发布旧 Release 不再触发部署。
 
-未完成上述步骤时，https://yanmeng0113-ctrl.github.io/pixel-partner-proto/ 仍是旧构建。
+以上保护从新版工作流生效起适用。GitHub 重跑历史运行会使用历史 YAML，不要重跑本修复之前仍下载固定 Release 的旧部署工作流。
+
+本地构建（输出目录必须为空）：
+
+```bash
+python3 -B qa/web_build.py build --output /tmp/pixel-partner-build --log-dir /tmp/pixel-partner-build-logs
+python3 -B qa/web_build.py verify --directory /tmp/pixel-partner-build/web --expected-source "$(git rev-parse HEAD)" --expected-tree "$(git rev-parse HEAD^{tree})"
+```
+
+已有正确版本的引擎时，构建命令可追加 `--godot /absolute/path/to/godot`。Linux 自动下载会校验仓库固定的官方 SHA512。
+
+Cloudflare Pages 需要部署上述同一份 `web/`。本仓库的 GitHub Pages workflow 不会自动更新 Cloudflare。不要把“GitHub Pages 部署成功”当作“两站同时更新”。
+
+发布后分别请求两个站点的 `build-info.json`，比较 `source_sha`、`source_tree` 及文件哈希，并核对实际 HTML 的 `deploy-stamp`。本修复分支的 stamp 是 `2026-12-06-capture-save-mobile`；在实际发布与线上核对完成前，不应宣称站点已换包。浏览器复测先硬刷新或清缓存，避免旧启动壳与新 PCK 混用。
