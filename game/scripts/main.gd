@@ -1,7 +1,7 @@
 extends Control
 
 ## 《像素拍档》主界面与全部流程（单场景，代码构建 UI）
-## deploy-stamp: 2026-12-05-import-eval-picker
+## deploy-stamp: 2026-12-06-iphone-confirm
 ## 核心循环：遇见→拍照收服→匹配已有形象→喂养培养升级→学技能→打怪探索→二段进化＋生境委托
 
 const PET_DIR := "res://assets/pets/"
@@ -486,6 +486,12 @@ func _apply_responsive_layout(portrait: bool) -> void:
 		cap_choice_row.add_theme_constant_override("separation", 12 if portrait else 16)
 	if toast_panel:
 		toast_panel.offset_top = 96 if portrait else 112
+	if cap_stage and is_instance_valid(cap_stage):
+		# 竖屏给底部操作钮留空，避免被系统栏 / HTML 导入钮视觉挤兑
+		cap_stage.offset_left = 28 if portrait else 60
+		cap_stage.offset_right = -28 if portrait else -60
+		cap_stage.offset_top = 56 if portrait else 60
+		cap_stage.offset_bottom = -72 if portrait else -24
 
 
 func _refresh_home() -> void:
@@ -1023,28 +1029,57 @@ func _cap_show_confirm() -> void:
 		_recog_unavailable("照片尚未识别成功")
 		return
 	_cap_clear()
-	cap_stage.add_child(lbl("识别与关键特征确认", 24, Color(1.0, 0.85, 0.4)))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cap_stage.add_child(row)
+	cap_stage.add_child(lbl("识别与关键特征确认", 22 if _portrait_mode else 24, Color(1.0, 0.85, 0.4)))
+
+	# 可滚动内容 + 底部固定操作行：竖屏避免确认钮被挤出画布
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	cap_stage.add_child(scroll)
+	var body := VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 10)
+	scroll.add_child(body)
+	# 给 Scroll 内 VBox 明确宽度，避免 Label 自动换行收成一字竖排；勿绑 resized（易布局死循环）
+	body.custom_minimum_size.x = 600.0 if _portrait_mode else 1100.0
+
+	var row: BoxContainer
+	if _portrait_mode:
+		row = VBoxContainer.new()
+	else:
+		row = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12 if _portrait_mode else 16)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(row)
+
 	cap_photo_rect = TextureRect.new()
 	cap_photo_rect.texture = cap_photo_tex
 	cap_photo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	cap_photo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	cap_photo_rect.custom_minimum_size = Vector2(430, 340)
+	if _portrait_mode:
+		cap_photo_rect.custom_minimum_size = Vector2(0, 200)
+		cap_photo_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	else:
+		cap_photo_rect.custom_minimum_size = Vector2(430, 340)
 	row.add_child(cap_photo_rect)
-	var p := panel_box(row, Vector2.ZERO, Vector2(560, 340))
+
+	var panel_size := Vector2(0, 0) if _portrait_mode else Vector2(560, 340)
+	var p := panel_box(row, Vector2.ZERO, panel_size)
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _portrait_mode:
+		p.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		p.custom_minimum_size = Vector2(0, 0)
 	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	p.add_child(v)
 	if cap_from_upload:
-		v.add_child(lbl(cap_recog_label if cap_recog_label != "" else "识别结果（物种已锁定，可修正花色）：", 16, Color(0.85, 0.9, 1.0)))
+		v.add_child(lbl(cap_recog_label if cap_recog_label != "" else "识别结果（物种已锁定，可修正花色）：", 15 if _portrait_mode else 16, Color(0.85, 0.9, 1.0)))
 	else:
-		v.add_child(lbl("识别结果（样本物种与花色固定）：", 16, Color(0.85, 0.9, 1.0)))
+		v.add_child(lbl("识别结果（样本物种与花色固定）：", 15 if _portrait_mode else 16, Color(0.85, 0.9, 1.0)))
 	cap_sp_opt = ItemList.new()
 	cap_sp_opt.select_mode = ItemList.SELECT_SINGLE
-	cap_sp_opt.custom_minimum_size = Vector2(0, 120)
+	cap_sp_opt.custom_minimum_size = Vector2(0, 84 if _portrait_mode else 120)
 	cap_sp_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for sid in GameData.SPECIES.keys():
 		cap_sp_opt.add_item(String(GameData.SPECIES[sid]["name"]))
@@ -1058,46 +1093,56 @@ func _cap_show_confirm() -> void:
 	v.add_child(cap_sp_opt)
 	cap_coat_opt = ItemList.new()
 	cap_coat_opt.select_mode = ItemList.SELECT_SINGLE
-	cap_coat_opt.custom_minimum_size = Vector2(0, 120)
+	cap_coat_opt.custom_minimum_size = Vector2(0, 84 if _portrait_mode else 120)
 	cap_coat_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(cap_coat_opt)
 	# 上传识别成功：锁定物种只改花色；样本库：物种花色都固定。识别不可用不开手选（走样本库）。
 	_cap_set_choice_locked(cap_sp_opt, true)
-	v.add_child(lbl("物种已由识别/样本锁定；上传图仅可改花色。", 14, Color(0.75, 0.8, 0.9)))
-	cap_feat_label = lbl("", 16, Color(0.85, 0.9, 1.0))
+	var lock_l := lbl("物种已由识别/样本锁定；上传图仅可改花色。", 13 if _portrait_mode else 14, Color(0.75, 0.8, 0.9))
+	lock_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(lock_l)
+	cap_feat_label = lbl("", 15 if _portrait_mode else 16, Color(0.85, 0.9, 1.0))
+	cap_feat_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(cap_feat_label)
 	_cap_rebuild_coats()
 	_cap_update_features()
 	if cap_from_upload and not cap_unverified and cap_recog_confidence >= 0.0:
-		v.add_child(lbl("识别把握：%d%%" % int(round(cap_recog_confidence * 100.0)), 15, Color(0.75, 0.8, 0.9)))
+		v.add_child(lbl("识别把握：%d%%" % int(round(cap_recog_confidence * 100.0)), 14 if _portrait_mode else 15, Color(0.75, 0.8, 0.9)))
 	if not cap_from_upload:
 		var cred := _credit_for_sample_file(cap_photo_ref.get_file())
 		var credit_line := "署名：" + _credit_author_text(cred)
 		var lic := String(cred.get("license", "")).strip_edges() if not cred.is_empty() else ""
 		if lic != "":
 			credit_line += "  ·  " + lic
-		var credit_row := HBoxContainer.new()
-		credit_row.add_theme_constant_override("separation", 8)
-		var credit_l := lbl(credit_line, 14, Color(0.75, 0.8, 0.9))
+		# 竖屏侧栏过窄时禁止把署名丢进无宽度的 HBox（会一字竖排）
+		var credit_l := lbl(credit_line, 13 if _portrait_mode else 14, Color(0.75, 0.8, 0.9))
 		credit_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		credit_row.add_child(credit_l)
+		v.add_child(credit_l)
 		var source_url := String(cred.get("source", "")).strip_edges() if not cred.is_empty() else ""
 		if source_url != "":
-			credit_row.add_child(_credit_link_button("来源", source_url, 80))
-		v.add_child(credit_row)
+			var src_row := HBoxContainer.new()
+			src_row.add_child(_credit_link_button("来源", source_url, 80))
+			v.add_child(src_row)
+
 	var brow := HBoxContainer.new()
 	brow.add_theme_constant_override("separation", 12)
+	brow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cap_stage.add_child(brow)
-	var ok := btn("确认无误 · 匹配已有形象", 260)
+	var ok := btn("确认无误 · 匹配已有形象", 0 if _portrait_mode else 260)
+	if _portrait_mode:
+		ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ok.custom_minimum_size = Vector2(0, 52)
 	ok.pressed.connect(_cap_start_ritual)
 	brow.add_child(ok)
-	var back := btn("换一张", 140)
+	var back := btn("换一张", 100 if _portrait_mode else 140)
+	if _portrait_mode:
+		back.custom_minimum_size = Vector2(100, 52)
 	back.pressed.connect(_cap_show_source_choice)
 	brow.add_child(back)
 	if cap_from_upload:
-		var notice := lbl(UPLOAD_NOTICE, 14, Color(1.0, 0.88, 0.6))
+		var notice := lbl(UPLOAD_NOTICE, 13 if _portrait_mode else 14, Color(1.0, 0.88, 0.6))
 		notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cap_stage.add_child(notice)
+		body.add_child(notice)
 
 func _cap_rebuild_coats() -> void:
 	cap_coat_opt.clear()
