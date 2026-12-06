@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<!-- deploy-stamp:2026-12-05-pck-trim -->
+<!-- deploy-stamp:2026-12-06-iphone-confirm -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
 <title>$GODOT_PROJECT_NAME</title>
@@ -174,9 +174,12 @@ body {
 }
 
 #pp-import-entry {
+	/* 避开竖屏确认页左下「确认无误」；仍保留入口，不删 */
 	position: fixed;
-	left: 12px;
-	bottom: 12px;
+	right: max(12px, env(safe-area-inset-right, 0px));
+	bottom: max(12px, env(safe-area-inset-bottom, 0px));
+	left: auto;
+	top: auto;
 	z-index: 40;
 	appearance: none;
 	border: 1px solid #3a4b6a;
