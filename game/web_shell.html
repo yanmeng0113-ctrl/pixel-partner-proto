@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<!-- deploy-stamp:2026-12-06-capture-save-mobile -->
+<!-- deploy-stamp:2026-12-07-iphone-readable-picker -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
 <title>$GODOT_PROJECT_NAME</title>
@@ -99,6 +99,65 @@ body {
 /* portrait layout is implemented in-game; no input-blocking rotate overlay */
 .pp-warn { color: #ffb4a0; }
 .pp-err { color: #ff8a80; font-weight: 600; }
+
+#pp-photo-overlay {
+	display: none;
+	position: fixed;
+	inset: 0;
+	z-index: 10060;
+	align-items: flex-start;
+	justify-content: center;
+	background: rgba(8, 12, 22, 0.78);
+	padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+	box-sizing: border-box;
+	overflow-y: auto;
+	touch-action: pan-y;
+	pointer-events: auto;
+}
+#pp-photo-overlay.open { display: flex; }
+#pp-photo-card {
+	/* Auto margins center short cards but never put tall content above the scroll origin. */
+	margin: auto 0;
+	width: min(420px, 100%);
+	box-sizing: border-box;
+	background: #182236;
+	border: 1px solid #3a4b6a;
+	border-radius: 14px;
+	padding: 20px;
+	box-shadow: 0 12px 40px rgba(0,0,0,.45);
+}
+#pp-photo-card h2 { margin: 0 0 12px; font-size: 20px; color: #ffd27a; }
+#pp-photo-card p { margin: 10px 0 14px; font-size: 14px; line-height: 1.5; }
+#pp-photo-label { display: block; margin: 14px 0 8px; font-size: 16px; font-weight: 600; }
+#pp_file_input {
+	/* Keep the actual file control visible and tappable; no synthetic click is needed. */
+	display: block;
+	width: 100%;
+	min-height: 48px;
+	box-sizing: border-box;
+	border: 1px solid #6aa8ff;
+	border-radius: 8px;
+	background: #22314b;
+	color: #e8ecf5;
+	font: inherit;
+	font-size: 16px;
+	padding: 8px;
+	cursor: pointer;
+}
+#pp_file_input:focus-visible { outline: 2px solid #ffd27a; outline-offset: 3px; }
+#pp-photo-status { color: #b9c8e1; }
+#pp-photo-cancel {
+	width: 100%;
+	min-height: 44px;
+	appearance: none;
+	border: 1px solid #52647e;
+	border-radius: 8px;
+	background: #2a354d;
+	color: #e8ecf5;
+	font: inherit;
+	font-size: 16px;
+	cursor: pointer;
+}
 
 #pp-import-overlay {
 	display: none;
@@ -223,6 +282,17 @@ $GODOT_HEAD_INCLUDE
 	<div id="pp-status">准备中…</div>
 	<p id="pp-gl" class="pp-warn" hidden>当前环境缺少 WebGL2，无法运行本游戏（这是浏览器/环境限制，不是资源下载失败）。请换用较新的 Chrome / Safari / Edge，或在支持 WebGL2 的设备上打开。</p>
 	<p id="pp-fail" class="pp-err" hidden></p>
+</div>
+
+<div id="pp-photo-overlay" aria-hidden="true">
+	<div id="pp-photo-card" role="dialog" aria-modal="true" aria-labelledby="pp-photo-title">
+		<h2 id="pp-photo-title">上传我的照片</h2>
+		<p id="pp-photo-help">点下面的文件选择框，从相册选照片或拍照。请使用不含人物面孔、你有权上传的宠物照片，支持 JPEG、PNG、WebP；HEIC 会先尝试由浏览器读取。</p>
+		<label id="pp-photo-label" for="pp_file_input">选择照片或拍照</label>
+		<div id="pp-photo-input-slot"></div>
+		<p id="pp-photo-status" role="status" aria-live="polite"></p>
+		<button type="button" id="pp-photo-cancel">取消 · 返回游戏</button>
+	</div>
 </div>
 
 <div id="pp-import-overlay" aria-hidden="true">

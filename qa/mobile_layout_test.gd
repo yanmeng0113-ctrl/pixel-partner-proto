@@ -1,10 +1,11 @@
 extends SceneTree
 
-# Native geometry regression with the production scene, font and textures.
+# Native geometry and rendered-scale regression with the production scene, font and textures.
 # Run through qa/run_godot_tests.py (isolated user directory); this is not an iPhone/WebGL test.
 const CONFIRM_TEXT := "确认无误 · 匹配已有形象"
 const SAMPLE_FILE := "sample_cat_tabby_01.jpg"
 const LOGICAL_SIZES := [Vector2i(1280, 720), Vector2i(720, 1280), Vector2i(720, 960), Vector2i(540, 960), Vector2i(1280, 600), Vector2i(960, 540)]
+const CSS_SIZES := [Vector2i(390, 844), Vector2i(375, 667), Vector2i(430, 932), Vector2i(320, 568), Vector2i(390, 600)]
 
 var main: Control
 var failures := 0
@@ -83,8 +84,106 @@ func _check_confirm(label: String) -> void:
 	_on_screen(_button(main.cap_stage, CONFIRM_TEXT), label + " confirm")
 	_on_screen(_button(main.cap_stage, "换一张"), label + " change-photo")
 	_fits_width(main.cap_photo_rect, main.cap_stage.get_global_rect(), label + " photo")
-	_fits_width(main.cap_sp_opt, main.cap_stage.get_global_rect(), label + " species")
-	_fits_width(main.cap_coat_opt, main.cap_stage.get_global_rect(), label + " coat")
+	_fits_width(main.cap_summary_label, main.cap_stage.get_global_rect(), label + " species/coat summary")
+	_check(not main.cap_sp_opt.is_visible_in_tree(), label + " locked species must be a summary, not a list")
+	if main.cap_coat_opt.is_visible_in_tree():
+		_fits_width(main.cap_coat_opt, main.cap_stage.get_global_rect(), label + " coat")
+	if not main.cap_from_upload:
+		_check(not main.cap_coat_opt.is_visible_in_tree() and not main.cap_coat_toggle.is_visible_in_tree(), label + " locked sample must not show editable coat controls")
+	_check(main.cap_photo_rect.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_CENTERED, label + " photo must remain whole, not cropped into a strip")
+	_check(main.cap_stage.get_global_rect().position.y >= main.cap_home_back.get_global_rect().end.y, label + " confirmation must start below the back button")
+
+func _css_scale() -> float:
+	var stretch := root.get_stretch_transform().get_scale()
+	return minf(stretch.x, stretch.y)
+
+func _css_rect(control: Control) -> Rect2:
+	return root.get_stretch_transform() * control.get_global_rect()
+
+func _check_css_button(button: Button, label: String) -> void:
+	_on_screen(button, label)
+	var actual := _css_rect(button)
+	_check(actual.size.y >= 43.9, label + ": touch target CSS height=" + str(actual.size.y))
+	_check(button.get_theme_font_size("font_size") * _css_scale() >= 15.9, label + ": readable button font after scaling")
+	_check(button.size.x + 1.0 >= button.get_minimum_size().x, label + ": button text must fit without clipping")
+
+func _resize_css(css_size: Vector2i) -> void:
+	# Keep the real production canvas_items/expand transform; window pixels stand in for CSS
+	# pixels here. This validates the logical-to-display conversion, not a browser or device DPR.
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	root.size = css_size
+	await _settle()
+	var rendered := root.get_stretch_transform() * main.get_global_rect()
+	_check(rendered.size.is_equal_approx(Vector2(css_size)), "scaled canvas must fill the simulated CSS window " + str(css_size) + ": " + str(rendered))
+	_check(_css_scale() < 0.8, "CSS regression must really downscale, not silently use logical bounds")
+
+func _check_scaled_confirmation(label: String) -> void:
+	_check_confirm(label)
+	_check_css_button(main.cap_confirm_ok, label + " primary")
+	_check_css_button(main.cap_confirm_back, label + " change-photo")
+	_check_css_button(main.cap_home_back, label + " home")
+	var scale := _css_scale()
+	_check(main.cap_feat_label.get_theme_font_size("font_size") * scale >= 15.9, label + ": body must render at least 16 CSS px")
+	_check(main.cap_summary_label.get_theme_font_size("font_size") * scale >= 19.9, label + ": summary must render at least 20 CSS px")
+	for text_label in main.cap_confirm_labels:
+		_check(text_label.get_theme_font_size("font_size") * scale >= 13.9, label + ": caption/privacy/credit must render at least 14 CSS px: " + text_label.text.substr(0, 20))
+	var actions := _css_rect(main.cap_confirm_actions)
+	_check(actions.end.y <= root.size.y - 71.0, label + ": keep CSS space below controls for HTML import entry")
+	if main._portrait_mode:
+		var texture: Texture2D = main.cap_photo_rect.texture
+		var photo := _css_rect(main.cap_photo_rect)
+		var image_scale := minf(photo.size.x / texture.get_width(), photo.size.y / texture.get_height())
+		_check(texture.get_height() * image_scale >= 139.0, label + ": full cat photo must not become a short banner")
+	print("CSS_CONFIRM ", label, " logical=", root.get_visible_rect().size, " scale=", scale,
+		" body_px=", main.cap_feat_label.get_theme_font_size("font_size") * scale,
+		" button_px=", _css_rect(main.cap_confirm_ok).size.y, " photo=", _css_rect(main.cap_photo_rect).size)
+
+func _scaled_confirmation_readability() -> void:
+	for css_size in CSS_SIZES:
+		await _resize_css(css_size)
+		main.show_screen("capture")
+		# The exact cat/coat shown in IMG_0663, rather than a synthetic text-only fixture.
+		main._cap_pick_sample({"file": "sample_cat_calico_01.jpg", "species": "cat", "coat": "calico"})
+		await _settle()
+		var before := _capture_state()
+		var summary_id: int = main.cap_summary_label.get_instance_id()
+		for display_size in [css_size, Vector2i(css_size.y, css_size.x), css_size]:
+			await _resize_css(display_size)
+			_check_scaled_confirmation(str(display_size))
+			_check(main.cap_summary_label.text == "猫 · 三花", "screenshot sample must show the selected species and coat clearly")
+			_check(main.cap_summary_label.get_instance_id() == summary_id and _capture_state() == before, "CSS rotation must not recreate controls or change capture state")
+		# Only uploads expose coat correction; species stays read-only, including forged signals.
+		main.cap_from_upload = true
+		main.cap_ai_species = "cat"
+		main.cap_ai_coat = "calico"
+		main.cap_unverified = false
+		main.cap_upload_bytes = FileAccess.get_file_as_bytes("res://samples/sample_cat_calico_01.jpg")
+		main._cap_show_confirm()
+		await _settle()
+		_check_scaled_confirmation("upload " + str(css_size))
+		main.cap_confirm_scroll.ensure_control_visible(main.cap_coat_toggle)
+		await _settle()
+		_inside(main.cap_coat_toggle, main.cap_confirm_scroll.get_global_rect(), "coat edit entry is reachable")
+		_check_css_button(main.cap_coat_toggle, "coat edit entry")
+		main.cap_coat_toggle.pressed.emit()
+		await _settle()
+		_check(main.cap_coat_opt.is_visible_in_tree(), "coat correction button opens the existing list")
+		_inside(main.cap_coat_opt, main.cap_confirm_scroll.get_global_rect(), "expanded coat options are reachable")
+		var item_height: float = main.cap_coat_opt.get_item_rect(0).size.y * _css_scale()
+		_check(item_height >= 43.9, "coat option rows must be touch sized in CSS, actual=" + str(item_height))
+		for index in main.cap_sp_opt.item_count:
+			if String(main.cap_sp_opt.get_item_metadata(index)) == "dog":
+				main.cap_sp_opt.item_selected.emit(index)
+		_check(main.cap_species == "cat", "visible coat editor must not unlock species")
+		for index in main.cap_coat_opt.item_count:
+			if String(main.cap_coat_opt.get_item_metadata(index)) == "black":
+				main.cap_coat_opt.item_selected.emit(index)
+		await _settle()
+		_check(main.cap_coat == "black" and main.cap_summary_label.text == "猫 · 纯黑", "coat correction updates the readable summary")
+		_check(not main.cap_coat_opt.is_visible_in_tree(), "choosing a coat returns to the concise summary")
+		_check_css_button(main.cap_confirm_ok, "corrected upload primary")
+	print("PASS scaled_confirmation_readability")
 
 func _check_result(label: String) -> void:
 	var edits := _nodes(main.cap_stage, "LineEdit")
@@ -224,6 +323,7 @@ func _run() -> void:
 		print("CHECKED logical viewport ", logical_size)
 	await _rotation_preserves_confirmation()
 	await _rotation_preserves_result()
+	await _scaled_confirmation_readability()
 	finished = true
 	main.queue_free()
 	await _settle()

@@ -92,4 +92,4 @@ python3 -B qa/web_build.py verify --directory /tmp/pixel-partner-build/web --exp
 
 Cloudflare Pages 需要部署上述同一份 `web/`。本仓库的 GitHub Pages workflow 不会自动更新 Cloudflare。不要把“GitHub Pages 部署成功”当作“两站同时更新”。
 
-发布后分别请求两个站点的 `build-info.json`，比较 `source_sha`、`source_tree` 及文件哈希，并核对实际 HTML 的 `deploy-stamp`。本修复分支的 stamp 是 `2026-12-06-capture-save-mobile`；在实际发布与线上核对完成前，不应宣称站点已换包。浏览器复测先硬刷新或清缓存，避免旧启动壳与新 PCK 混用。
+发布后分别请求两个站点的 `build-info.json`，比较 `source_sha`、`source_tree` 及文件哈希，并核对实际 HTML 的 `deploy-stamp`。本修复分支最新 stamp 是 `2026-12-07-iphone-readable-picker`（首轮为 `2026-12-06-capture-save-mobile`）；在实际发布与线上核对完成前，不应宣称站点已换包。浏览器复测先硬刷新，避免旧启动壳与新 PCK 混用；不要清除存档所在的站点数据。

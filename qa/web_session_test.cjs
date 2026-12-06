@@ -26,29 +26,59 @@ assert.ok(importStart >= 0, 'missing import shell IIFE');
 const importJs = html.slice(importStart, html.indexOf('</script>', importStart));
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-function uploadHarness() {
-  const nodes = new Map(), requests = [], received = [], closed = [];
+function uploadHarness(options = {}) {
+  const nodes = new Map(), requests = [], received = [], closed = [], images = [], urls = [], canvases = [];
   const window = {};
-  let token = 0;
+  let token = 0, scriptedClicks = 0;
+  function element(tag, id = '') {
+    const classes = new Set(), listeners = new Map();
+    return { tag, id, style: {}, attributes: {}, files: [], parentNode: null,
+      classList: { add(x) { classes.add(x); }, remove(x) { classes.delete(x); }, contains(x) { return classes.has(x); } },
+      setAttribute(key, value) { this.attributes[key] = value; },
+      getAttribute(key) { return this.attributes[key] ?? null; },
+      appendChild(el) { el.parentNode = this; nodes.set(el.id, el); },
+      contains(el) { for (let n = el; n; n = n.parentNode) if (n === this) return true; return false; },
+      focus() { document.activeElement = this; },
+      blur() { if (document.activeElement === this) document.activeElement = null; },
+      click() { scriptedClicks += 1; },
+      remove() { this.parentNode = null; if (nodes.get(this.id) === this) nodes.delete(this.id); },
+      addEventListener(name, cb) { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name).add(cb); },
+      removeEventListener(name, cb) { listeners.get(name)?.delete(cb); },
+      dispatch(name, extra = {}) { for (const cb of [...(listeners.get(name) || [])]) cb({ target: this, preventDefault() {}, ...extra }); },
+    };
+  }
   const document = {
+    ...element('document'), activeElement: null,
     getElementById(id) { return nodes.get(id) || null; },
-    body: { appendChild(el) { nodes.set(el.id, el); } },
+    body: element('body'),
     createElement(tag) {
-      if (tag === 'input') return {
-        style: {}, files: [], setAttribute() {}, click() {},
-        remove() { if (nodes.get(this.id) === this) nodes.delete(this.id); },
-      };
-      return {
+      if (tag === 'input') return element(tag);
+      const canvas = {
         getContext() { const canvas = this; return { drawImage(bitmap) { canvas.bitmap = bitmap; } }; },
-        toDataURL() { return 'data:image/jpeg;base64,' + this.bitmap.label; },
+        toDataURL(type, quality) { this.encoding = { type, quality }; return 'data:image/jpeg;base64,' + this.bitmap.label; },
       };
+      canvases.push(canvas); return canvas;
     },
   };
-  const context = vm.createContext({ window, document,
-    createImageBitmap(file, options) {
-      return new Promise((resolve, reject) => requests.push({ file, options, resolve, reject }));
+  for (const id of ['pp-photo-overlay', 'pp-photo-input-slot', 'pp-photo-cancel', 'pp-photo-status']) {
+    if (html.includes(`id="${id}"`)) nodes.set(id, element('div', id));
+  }
+  if (nodes.has('pp-photo-overlay')) {
+    for (const id of ['pp-photo-input-slot', 'pp-photo-cancel', 'pp-photo-status']) nodes.get(id).parentNode = nodes.get('pp-photo-overlay');
+  }
+  class Image {
+    constructor() { images.push(this); this.naturalWidth = 0; this.naturalHeight = 0; }
+    set src(value) { this.url = value; this.queuedLoad = this.onload; this.queuedError = this.onerror; }
+    removeAttribute(name) { if (name === 'src') { this.url = ''; this.sourceRemoved = true; } }
+  }
+  const environment = { window, document, Image,
+    URL: {
+      createObjectURL(file) { const value = 'blob:local-' + urls.length; urls.push({ value, file, revoked: 0 }); return value; },
+      revokeObjectURL(value) { const record = urls.find(url => url.value === value); assert.ok(record); record.revoked += 1; },
     },
-  });
+  };
+  if (!options.noBitmap) environment.createImageBitmap = (file, options) => new Promise((resolve, reject) => requests.push({ file, options, resolve, reject }));
+  const context = vm.createContext(environment);
   function clear() { token += 1; vm.runInContext(clearUploadJs, context); }
   function begin(label, afterReceive) {
     clear();
@@ -70,10 +100,14 @@ function uploadHarness() {
       cancel() { if (input.oncancel) input.oncancel(); else clear(); },
     };
   }
-  function resolve(request, label = request.file.name) {
-    request.resolve({ label, width: 100, height: 100, close() { closed.push(label); } });
+  function resolve(request, label = request.file.name, width = 100, height = 100) {
+    request.resolve({ label, width, height, close() { closed.push(label); } });
   }
-  return { window, nodes, requests, received, closed, begin, clear, resolve };
+  function resolveImage(img, label = 'image-fallback', width = 100, height = 100) {
+    img.label = label; img.naturalWidth = width; img.naturalHeight = height; img.queuedLoad();
+  }
+  function failImage(img) { img.queuedError(); }
+  return { window, document, nodes, requests, received, closed, images, urls, canvases, begin, clear, resolve, resolveImage, failImage, get scriptedClicks() { return scriptedClicks; } };
 }
 
 function importHarness() {
@@ -171,14 +205,20 @@ test('current upload retains the createImageBitmap compatibility fallback', asyn
 test('current decode error is delivered once and clears only its session', async () => {
   const h = uploadHarness(), a = h.begin('A').select();
   h.requests[0].reject(new Error('bad image')); await flush();
-  h.requests[1].reject(new Error('bad fallback')); await a;
+  h.requests[1].reject(new Error('bad fallback')); await flush();
+  h.failImage(h.images[0]); await a;
   assert.deepEqual(h.received, [{ label: 'A', value: '__ERR_DECODE__' }]);
   assert.equal(h.window.__pp_upload_cb, undefined);
 });
 
-test('HEIC rejection and empty file selection do not leave a callback', async () => {
-  const h = uploadHarness(); await h.begin('A').select('A.heic', 'image/heic');
+test('unsupported HEIC and empty file selection do not leave a callback', async () => {
+  const h = uploadHarness(), a = h.begin('A').select('A.heic', 'image/heic');
+  h.requests[0].reject(new Error('HEIC bitmap unsupported')); await flush();
+  h.requests[1].reject(new Error('HEIC fallback bitmap unsupported')); await flush();
+  h.failImage(h.images[0]); await a;
   assert.deepEqual(h.received, [{ label: 'A', value: '__ERR_HEIC__' }]);
+  assert.equal(h.urls[0].revoked, 1);
+  assert.equal(h.images[0].sourceRemoved, true);
   const picker = h.begin('B'); picker.input.files = []; await picker.input.onchange();
   assert.equal(h.window.__pp_upload_cb, undefined);
 });
@@ -190,6 +230,124 @@ test('successful callback opening a new picker is not cleaned by its predecessor
   assert.equal(typeof h.window.__pp_upload_cb, 'function');
   const b = pickerB.select(); h.resolve(h.requests[1], 'photo-B'); await b;
   assert.deepEqual(h.received, [{ label: 'A', value: 'photo-A' }, { label: 'B', value: 'photo-B' }]);
+});
+
+
+
+test('browser-supported HEIC is decoded and normalized instead of being rejected by suffix', async () => {
+  const h = uploadHarness(), a = h.begin('A').select('iphone.HEIC', 'image/heic');
+  h.resolve(h.requests[0], 'supported-HEIC', 6000, 4000); await a;
+  assert.deepEqual(h.received, [{ label: 'A', value: 'supported-HEIC' }]);
+  assert.equal(h.canvases[0].width, 1280); assert.equal(h.canvases[0].height, 853);
+  assert.deepEqual(h.canvases[0].encoding, { type: 'image/jpeg', quality: 0.85 });
+  assert.deepEqual(h.closed, ['supported-HEIC']);
+});
+
+test('HEIC falls back to Image decoding and releases its object URL after JPEG normalization', async () => {
+  const h = uploadHarness(), a = h.begin('A').select('iphone.heic', 'image/heic');
+  h.requests[0].reject(new Error('bitmap HEIC unsupported')); await flush();
+  h.requests[1].reject(new Error('bitmap fallback unsupported')); await flush();
+  h.resolveImage(h.images[0], 'image-HEIC', 4000, 6000); await a;
+  assert.deepEqual(h.received, [{ label: 'A', value: 'image-HEIC' }]);
+  assert.equal(h.canvases[0].width, 853); assert.equal(h.canvases[0].height, 1280);
+  assert.deepEqual(h.canvases[0].encoding, { type: 'image/jpeg', quality: 0.85 });
+  assert.equal(h.urls[0].revoked, 1); assert.equal(h.images[0].sourceRemoved, true);
+});
+
+test('browsers without createImageBitmap can still read a photo with Image', async () => {
+  const h = uploadHarness({ noBitmap: true }), a = h.begin('A').select();
+  assert.equal(h.requests.length, 0);
+  h.resolveImage(h.images[0], 'old-browser-photo'); await a;
+  assert.deepEqual(h.received, [{ label: 'A', value: 'old-browser-photo' }]);
+  assert.equal(h.urls[0].revoked, 1);
+});
+
+test('cancelled Image fallback settles promptly and queued old load/error cannot touch a new session', async () => {
+  const h = uploadHarness({ noBitmap: true }), a = h.begin('A').select();
+  const oldImage = h.images[0];
+  h.nodes.get('pp-photo-cancel').dispatch('click'); await a;
+  assert.equal(h.urls[0].revoked, 1); assert.equal(oldImage.sourceRemoved, true);
+  const b = h.begin('B').select();
+  h.resolveImage(oldImage, 'stale-image'); h.failImage(oldImage);
+  assert.equal(h.nodes.get('pp-photo-overlay').classList.contains('open'), true);
+  assert.deepEqual(h.received, [{ label: 'A', value: '__CANCEL_PICKER__' }]);
+  assert.equal(h.urls[1].revoked, 0);
+  h.resolveImage(h.images[1], 'current-image'); await b;
+  assert.deepEqual(h.received, [{ label: 'A', value: '__CANCEL_PICKER__' }, { label: 'B', value: 'current-image' }]);
+  assert.equal(h.urls[0].revoked, 1); assert.equal(h.urls[1].revoked, 1);
+});
+
+test('Image load followed by screen exit before encode cannot leak or deliver its photo', async () => {
+  const h = uploadHarness({ noBitmap: true }), a = h.begin('A').select();
+  h.resolveImage(h.images[0], 'cancel-before-encode'); h.clear(); await a;
+  assert.deepEqual(h.received, []);
+  assert.equal(h.urls[0].revoked, 1); assert.equal(h.images[0].sourceRemoved, true);
+  assert.equal(h.canvases.length, 0);
+});
+
+test('photo entry opens a visible native input without synthesizing a click or forcing camera capture', () => {
+  const h = uploadHarness(), picker = h.begin('A');
+  assert.equal(h.scriptedClicks, 0, 'opening the layer must not consume/forward a canvas activation');
+  assert.equal(h.nodes.get('pp-photo-overlay')?.classList.contains('open'), true);
+  assert.equal(picker.input.parentNode?.id, 'pp-photo-input-slot');
+  assert.notEqual(picker.input.style.display, 'none');
+  assert.equal(picker.input.getAttribute('capture'), null, 'gallery and camera stay available in the native chooser');
+  assert.match(picker.input.accept, /image\/\*/); assert.match(picker.input.accept, /\.heic/);
+  assert.match(html, /<label[^>]*id="pp-photo-label"[^>]*for="pp_file_input"/);
+  assert.match(html, /#pp_file_input\s*\{[^}]*display:\s*block/);
+});
+
+test('explicit cancel closes the photo layer, releases its callback and permits a fresh picker', () => {
+  const h = uploadHarness(); h.begin('A');
+  h.nodes.get('pp-photo-cancel').dispatch('click');
+  assert.equal(h.nodes.get('pp-photo-overlay').classList.contains('open'), false);
+  assert.equal(h.window.__pp_upload_cb, undefined);
+  assert.deepEqual(h.received, [{ label: 'A', value: '__CANCEL_PICKER__' }]);
+  const next = h.begin('B');
+  assert.ok(next.input); assert.equal(h.nodes.get('pp-photo-overlay').classList.contains('open'), true);
+});
+
+test('native file-dialog cancel and Escape release only their current photo session', () => {
+  const h = uploadHarness(); h.begin('A').cancel();
+  h.begin('B'); h.document.dispatch('keydown', { key: 'Escape' });
+  assert.deepEqual(h.received, [{ label: 'A', value: '__CANCEL_PICKER__' }, { label: 'B', value: '__CANCEL_PICKER__' }]);
+  assert.equal(h.nodes.get('pp-photo-overlay').classList.contains('open'), false);
+  assert.equal(h.window.__pp_upload_cb, undefined);
+});
+
+test('cancel during decode and reopen cannot deliver the cancelled result or close the new layer', async () => {
+  const h = uploadHarness(), a = h.begin('A').select();
+  h.nodes.get('pp-photo-cancel').dispatch('click');
+  const b = h.begin('B');
+  h.resolve(h.requests[0], 'old-A'); await a;
+  assert.equal(h.nodes.get('pp-photo-overlay').classList.contains('open'), true);
+  assert.deepEqual(h.received, [{ label: 'A', value: '__CANCEL_PICKER__' }]);
+  assert.equal(h.nodes.get('pp_file_input'), b.input);
+  assert.ok(h.closed.includes('old-A'));
+});
+
+test('leaving the game source screen closes the layer and removes all photo listeners', () => {
+  const h = uploadHarness(); h.begin('A'); h.clear();
+  h.nodes.get('pp-photo-cancel').dispatch('click');
+  h.document.dispatch('keydown', { key: 'Escape' });
+  assert.deepEqual(h.received, []);
+  assert.equal(h.nodes.get('pp-photo-overlay').classList.contains('open'), false);
+  assert.equal(h.nodes.has('pp_file_input'), false);
+});
+
+test('duplicate change events do not decode the same selection twice', async () => {
+  const h = uploadHarness(), a = h.begin('A'), pending = a.select();
+  assert.equal(a.input.disabled, true);
+  await a.select(); assert.equal(h.requests.length, 1);
+  h.resolve(h.requests[0], 'photo-A'); await pending;
+  assert.deepEqual(h.received, [{ label: 'A', value: 'photo-A' }]);
+});
+
+test('missing photo shell fails visibly and does not strand a callback', () => {
+  const h = uploadHarness(); h.nodes.delete('pp-photo-overlay'); h.begin('A');
+  assert.deepEqual(h.received, [{ label: 'A', value: '__ERR_PICKER__' }]);
+  assert.equal(h.window.__pp_upload_cb, undefined);
+  assert.ok(gd.includes('if b64 == "__ERR_PICKER__":'));
 });
 
 test('normal import preserves a realistic exported JSON payload including photos', () => {

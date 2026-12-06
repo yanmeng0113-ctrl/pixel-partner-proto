@@ -25,6 +25,8 @@ import {
 } from "./logic.js";
 import worker, { RecogLimiterDO } from "./logic.js";
 
+const PREVIEW_ORIGIN = "https://pr31-mobile-preview.pixel-partner-proto.pages.dev";
+
 function makeJpeg(width, height, totalBytes) {
   const sof = Uint8Array.from([
     0xff, 0xd8,
@@ -57,9 +59,10 @@ function makePng(width, height, totalBytes) {
   return out;
 }
 
-test("CORS allowlist accepts official Pages origin and localhost", () => {
+test("CORS allowlist accepts official origins, the mobile preview alias and localhost", () => {
   assert.equal(isAllowedOrigin("https://yanmeng0113-ctrl.github.io"), true);
   assert.equal(isAllowedOrigin("https://pixel-partner-proto.pages.dev"), true);
+  assert.equal(isAllowedOrigin(PREVIEW_ORIGIN), true);
   assert.equal(isAllowedOrigin("http://localhost"), true);
   assert.equal(isAllowedOrigin("http://localhost:8060"), true);
   assert.equal(isAllowedOrigin("http://127.0.0.1:8080"), true);
@@ -265,6 +268,129 @@ function allowedPost(body, extraHeaders = {}) {
 function detailedJpegB64() {
   return Buffer.from(makeJpeg(320, 240, 20000)).toString("base64");
 }
+
+test("OPTIONS allows only the official origins and the exact mobile preview alias", async () => {
+  const cases = [
+    ["https://yanmeng0113-ctrl.github.io", 204],
+    ["https://pixel-partner-proto.pages.dev", 204],
+    [PREVIEW_ORIGIN, 204],
+    ["https://other-preview.pixel-partner-proto.pages.dev", 403],
+    ["https://a1b2c3d4.pixel-partner-proto.pages.dev", 403],
+    ["https://another-project.pages.dev", 403],
+    ["https://child.pr31-mobile-preview.pixel-partner-proto.pages.dev", 403],
+    [PREVIEW_ORIGIN + ".evil.example", 403],
+    [PREVIEW_ORIGIN.replace("https:", "http:"), 403],
+    [PREVIEW_ORIGIN + ":8443", 403],
+  ];
+  for (const [origin, status] of cases) {
+    const res = await worker.fetch(new Request("https://pixel-partner-recognize.example/recognize", {
+      method: "OPTIONS",
+      headers: {
+        Origin: origin,
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type",
+      },
+    }), {});
+    assert.equal(res.status, status, origin);
+    assert.equal(res.headers.get("Access-Control-Allow-Origin"), status === 204 ? origin : null, origin);
+    assert.equal(res.headers.get("Vary"), "Origin");
+    if (status === 204) {
+      assert.equal(res.headers.get("Access-Control-Allow-Methods"), "POST, OPTIONS");
+      assert.equal(res.headers.get("Access-Control-Allow-Headers"), "Content-Type, Authorization");
+    }
+  }
+});
+
+test("POST from the exact mobile preview alias reaches recognition and counts both quotas", async () => {
+  const limiter = createMemoryLimiter();
+  let called = 0;
+  const env = {
+    __limiter: limiter,
+    __now: Date.UTC(2026, 11, 6, 12, 0, 0),
+    AI: { run: async () => {
+      called += 1;
+      return { response: { species: "cat", coat: "orange", features: ["橘色短毛"], confidence: 0.9 } };
+    } },
+  };
+  const res = await worker.fetch(allowedPost({ image: detailedJpegB64() }, {
+    Origin: PREVIEW_ORIGIN,
+    "CF-Connecting-IP": "198.51.100.90",
+  }), env);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("Access-Control-Allow-Origin"), PREVIEW_ORIGIN);
+  assert.deepEqual(await res.json(), {
+    ok: true, species: "cat", coat: "orange", features: ["橘色短毛"], confidence: 0.9,
+  });
+  assert.equal(called, 1);
+  assert.equal((await limiter.checkAndCountIp("198.51.100.90", env.__now)).perMin, 2);
+  assert.equal((await limiter.consumeGlobalAi(env.__now)).used, 2);
+});
+
+test("POST rejects other preview origins even with the dev key and keeps originless auth", async () => {
+  let called = 0;
+  const env = {
+    RECOG_DEV_KEY: "test-dev-key",
+    __limiter: createMemoryLimiter(),
+    AI: { run: async () => { called += 1; return { response: {} }; } },
+  };
+  for (const origin of [
+    "https://other-preview.pixel-partner-proto.pages.dev",
+    "https://a1b2c3d4.pixel-partner-proto.pages.dev",
+    "https://another-project.pages.dev",
+    PREVIEW_ORIGIN + ".evil.example",
+  ]) {
+    const res = await worker.fetch(allowedPost({ image: detailedJpegB64() }, {
+      Origin: origin,
+      Authorization: "Bearer test-dev-key",
+      "CF-Connecting-IP": "198.51.100.91",
+    }), env);
+    assert.equal(res.status, 403, origin);
+    assert.deepEqual(await res.json(), { ok: false, reason: "forbidden" });
+    assert.equal(res.headers.get("Access-Control-Allow-Origin"), null);
+  }
+  for (const authorization of ["", "Bearer wrong", "Bearer test-dev-key"]) {
+    const res = await worker.fetch(new Request("https://pixel-partner-recognize.example/recognize", {
+      method: "POST",
+      headers: { Authorization: authorization, "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.91" },
+      body: JSON.stringify({ image: "" }),
+    }), env);
+    const authorized = authorization === "Bearer test-dev-key";
+    assert.equal(res.status, authorized ? 400 : 403);
+    assert.deepEqual(await res.json(), { ok: false, reason: authorized ? "bad_image" : "forbidden" });
+    assert.equal(res.headers.get("Access-Control-Allow-Origin"), null);
+  }
+  assert.equal(called, 0);
+});
+
+test("mobile preview POST retains the 8/minute, 40/day and 80/global-day limits", async () => {
+  assert.equal(RATE_PER_MINUTE, 8);
+  assert.equal(RATE_PER_DAY, 40);
+  assert.equal(GLOBAL_AI_PER_DAY, 80);
+  const t0 = Date.UTC(2026, 11, 6, 0, 0, 0);
+  for (const scope of ["minute", "day", "global"]) {
+    const limiter = createMemoryLimiter();
+    const ip = "198.51.100.92";
+    let now = t0;
+    if (scope === "global") {
+      for (let i = 0; i < GLOBAL_AI_PER_DAY; i++) await limiter.consumeGlobalAi(t0);
+    } else {
+      const count = scope === "minute" ? RATE_PER_MINUTE : RATE_PER_DAY;
+      for (let i = 0; i < count; i++) await limiter.checkAndCountIp(ip, t0 + (scope === "day" ? i * 60000 : 0));
+      if (scope === "day") now += RATE_PER_DAY * 60000;
+    }
+    let called = 0;
+    const res = await worker.fetch(allowedPost({ image: detailedJpegB64() }, {
+      Origin: PREVIEW_ORIGIN, "CF-Connecting-IP": ip,
+    }), {
+      __limiter: limiter, __now: now,
+      AI: { run: async () => { called += 1; return { response: {} }; } },
+    });
+    assert.equal(res.status, 429, scope);
+    assert.equal((await res.json()).reason, scope === "global" ? "budget" : "rate_limited", scope);
+    assert.equal(res.headers.get("Access-Control-Allow-Origin"), PREVIEW_ORIGIN);
+    assert.equal(called, 0);
+  }
+});
 
 test("RecogLimiter enforces per-IP per-minute cap", async () => {
   const lim = createMemoryLimiter();

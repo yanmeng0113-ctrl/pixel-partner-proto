@@ -1,7 +1,7 @@
 extends Control
 
 ## 《像素拍档》主界面与全部流程（单场景，代码构建 UI）
-## deploy-stamp: 2026-12-06-iphone-confirm
+## deploy-stamp: 2026-12-07-iphone-readable-picker
 ## 核心循环：遇见→拍照收服→匹配已有形象→喂养培养升级→学技能→打怪探索→二段进化＋生境委托
 
 const PET_DIR := "res://assets/pets/"
@@ -519,17 +519,54 @@ func _layout_capture() -> void:
 	var available_width := maxf(size.x - (56.0 if _portrait_mode else 120.0), 0.0)
 	var compact := _portrait_mode or available_width < 1050.0
 	if is_instance_valid(cap_confirm_row) and is_instance_valid(cap_confirm_ok) and is_instance_valid(cap_confirm_back):
+		# 手机画布仍用 720 逻辑宽；按实际 CSS 缩放补偿字号和触达面积，不能把 15 逻辑像素当成 15 CSS 像素。
+		var display_scale := _cap_confirm_display_scale()
+		var phone := display_scale < 0.8 or _portrait_mode
+		var touch_height := maxf(48.0, ceilf(48.0 / display_scale)) if phone else 48.0
+		var button_font := maxi(20, ceili(16.0 / display_scale)) if phone else 20
+		for text_label in cap_confirm_labels:
+			var desktop_font := int(text_label.get_meta("confirm_desktop_font"))
+			var css_font := float(text_label.get_meta("confirm_css_font"))
+			text_label.add_theme_font_size_override("font_size", maxi(desktop_font, ceili(css_font / display_scale)) if phone else desktop_font)
+		for action in cap_confirm_touch_buttons:
+			action.add_theme_font_size_override("font_size", button_font)
+			action.custom_minimum_size.y = touch_height
+		cap_home_back.add_theme_font_size_override("font_size", button_font)
+		cap_home_back.custom_minimum_size = Vector2(150, touch_height)
+		cap_stage.offset_top = cap_home_back.position.y + touch_height + (12.0 / display_scale if phone else 4.0)
+		cap_stage.offset_bottom = -maxf(72.0, ceilf(72.0 / display_scale)) if phone else -24.0
 		cap_confirm_row.vertical = compact
-		cap_confirm_row.add_theme_constant_override("separation", 12 if compact else 16)
-		cap_photo_rect.custom_minimum_size = Vector2(0, 200) if compact else Vector2(430, 340)
+		cap_confirm_row.add_theme_constant_override("separation", ceili(12.0 / display_scale) if phone else 16)
+		var photo_height := 340.0
+		if compact:
+			var aspect := cap_photo_tex.get_width() / float(maxi(cap_photo_tex.get_height(), 1)) if cap_photo_tex else 1.5
+			var max_photo_height := minf(240.0 / display_scale, maxf(160.0 / display_scale, cap_confirm_scroll.size.y * 0.48))
+			photo_height = clampf(available_width / maxf(aspect, 0.1), 160.0 / display_scale, max_photo_height)
+		cap_photo_rect.custom_minimum_size = Vector2(0, photo_height) if compact else Vector2(430, 340)
 		cap_photo_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL if compact else Control.SIZE_FILL
 		cap_confirm_panel.custom_minimum_size = Vector2.ZERO if compact else Vector2(560, 340)
-		cap_sp_opt.custom_minimum_size.y = 84 if compact else 120
-		cap_coat_opt.custom_minimum_size.y = 84 if compact else 120
-		cap_confirm_ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _portrait_mode else Control.SIZE_FILL
-		cap_confirm_ok.custom_minimum_size = Vector2(0, 52) if _portrait_mode else Vector2(260, 48)
-		cap_confirm_back.custom_minimum_size = Vector2(100, 52) if _portrait_mode else Vector2(140, 48)
+		cap_confirm_text.add_theme_constant_override("separation", ceili(6.0 / display_scale) if phone else 8)
+		var panel_style := cap_confirm_panel.get_theme_stylebox("panel") as StyleBoxFlat
+		panel_style.content_margin_left = ceilf(12.0 / display_scale) if phone else 14.0
+		panel_style.content_margin_right = panel_style.content_margin_left
+		panel_style.content_margin_top = ceilf(12.0 / display_scale) if phone else 10.0
+		panel_style.content_margin_bottom = panel_style.content_margin_top
+		cap_coat_opt.add_theme_font_size_override("font_size", button_font)
+		# ItemList 的行高来自字体高度 + v_separation；展开后每一行也要有真实触达面积。
+		var line_height := cap_coat_opt.get_theme_font("font").get_height(button_font)
+		cap_coat_opt.add_theme_constant_override("v_separation", maxi(4, ceili(touch_height - line_height)))
+		cap_coat_opt.custom_minimum_size = Vector2(0, touch_height * 3.0 + 12.0)
+		cap_confirm_ok.custom_minimum_size = Vector2(0 if phone else 260, touch_height)
+		cap_confirm_back.custom_minimum_size = Vector2(0 if phone else 140, touch_height)
+		cap_confirm_actions.vertical = available_width < cap_confirm_ok.get_minimum_size().x + cap_confirm_back.get_minimum_size().x + 12.0
+		cap_confirm_ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL if phone else Control.SIZE_FILL
+		cap_confirm_back.size_flags_horizontal = Control.SIZE_EXPAND_FILL if cap_confirm_actions.vertical else Control.SIZE_FILL
 		_fit_scroll_body(cap_confirm_scroll, cap_confirm_body, available_width)
+	elif is_instance_valid(cap_home_back):
+		cap_home_back.add_theme_font_size_override("font_size", 20)
+		cap_home_back.custom_minimum_size = Vector2(150, 48)
+		cap_stage.offset_top = 56 if _portrait_mode else 60
+		cap_stage.offset_bottom = -72 if _portrait_mode else -24
 	if is_instance_valid(cap_result_controls) and is_instance_valid(cap_result_name_edit):
 		cap_result_controls.vertical = _portrait_mode
 		cap_result_name_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -542,6 +579,17 @@ func _layout_capture() -> void:
 		_fit_scroll_body(cap_result_scroll, cap_result_body, available_width)
 	if is_instance_valid(cap_stage):
 		cap_stage.offset_right = -28 if _portrait_mode else -60
+
+
+func _cap_confirm_display_scale() -> float:
+	var scale := minf(get_viewport().get_stretch_transform().get_scale().x, get_viewport().get_stretch_transform().get_scale().y)
+	if OS.has_feature("web"):
+		# 只在用户进入确认页后读取 CSS 宽度；不获取 JS interface，也不更改启动/上传会话。
+		# 高 DPR 的 canvas 像素尺寸不能代表用户看到的 CSS 尺寸。
+		var css_width: Variant = JavaScriptBridge.eval("(function(){var c=document.getElementById('canvas');return c ? c.getBoundingClientRect().width : 0;})()")
+		if (typeof(css_width) == TYPE_FLOAT or typeof(css_width) == TYPE_INT) and float(css_width) > 0.0:
+			scale = float(css_width) / maxf(size.x, 1.0)
+	return clampf(scale, 0.2, 1.0)
 
 
 func _layout_petcare() -> void:
@@ -645,6 +693,7 @@ func _stop_home_float() -> void:
 
 # ================= 收服 =================
 var cap_stage: VBoxContainer
+var cap_home_back: Button
 var sample_entries: Array = []
 
 func _build_capture() -> void:
@@ -652,6 +701,7 @@ func _build_capture() -> void:
 	screens["capture"] = s
 	bg_image(s, "BG-01")
 	var back := btn("← 返回小屋", 150)
+	cap_home_back = back
 	back.position = Vector2(20, 8)
 	back.pressed.connect(func() -> void: show_screen("home"))
 	s.add_child(back)
@@ -689,6 +739,12 @@ func _cap_clear() -> void:
 	cap_confirm_panel = null
 	cap_confirm_ok = null
 	cap_confirm_back = null
+	cap_confirm_actions = null
+	cap_confirm_text = null
+	cap_summary_label = null
+	cap_coat_toggle = null
+	cap_confirm_labels.clear()
+	cap_confirm_touch_buttons.clear()
 	cap_result_controls = null
 	cap_result_scroll = null
 	cap_result_body = null
@@ -697,6 +753,7 @@ func _cap_clear() -> void:
 	cap_result_name_edit = null
 	for ch in cap_stage.get_children():
 		ch.queue_free()
+	_layout_capture()
 
 func _cap_abort_session(reset_ui: bool = true) -> void:
 	# 统一作废：临时照片、识别 HTTP、匹配动画、上传回调
@@ -855,7 +912,8 @@ func _web_clear_upload_cb() -> void:
 		JavaScriptBridge.eval("""
 		(function(){
 			var session = window.__pp_upload_session;
-			if (session) session.cancelled = true;
+			if (session && typeof session.cleanup === 'function') session.cleanup();
+			else if (session) session.cancelled = true;
 			try { delete window.__pp_upload_session; } catch(e) { window.__pp_upload_session = null; }
 			try { delete window.__pp_upload_cb; } catch(e) { window.__pp_upload_cb = null; }
 			var old = document.getElementById('pp_file_input');
@@ -879,21 +937,36 @@ func _web_pick_file() -> void:
 		var old = document.getElementById('pp_file_input');
 		if (old) old.remove();
 		var callback = window.__pp_upload_cb;
-		var session = { cancelled: false };
+		var session = { cancelled: false, decoding: false };
 		window.__pp_upload_session = session;
+		var overlay = document.getElementById('pp-photo-overlay');
+		var slot = document.getElementById('pp-photo-input-slot');
+		var cancelBtn = document.getElementById('pp-photo-cancel');
+		var status = document.getElementById('pp-photo-status');
 		var i = document.createElement('input');
 		i.type = 'file'; i.id = 'pp_file_input';
-		i.accept = 'image/jpeg,image/png,image/webp,image/*';
-		i.setAttribute('capture', 'environment');
-		i.style.display = 'none';
+		i.accept = 'image/jpeg,image/png,image/webp,image/heic,image/heif,image/*,.heic,.heif';
+		// Keep a visible native control: its own trusted DOM tap opens the system chooser.
+		// No capture attribute, so iPhone can offer both the photo library and camera.
+		i.setAttribute('aria-labelledby', 'pp-photo-label');
+		i.setAttribute('aria-describedby', 'pp-photo-help');
 		function isCurrent() {
 			return !session.cancelled && window.__pp_upload_session === session && window.__pp_upload_cb === callback;
 		}
 		function cleanup() {
 			session.cancelled = true;
+			if (session.cancelImage) session.cancelImage();
 			i.onchange = null; i.oncancel = null; i.remove();
+			if (cancelBtn) cancelBtn.removeEventListener('click', cancel);
+			if (overlay) overlay.removeEventListener('click', onBackdrop);
+			document.removeEventListener('keydown', onKey);
 			// A callback may synchronously open another picker. Never clear that picker.
 			if (window.__pp_upload_session !== session) return;
+			if (overlay) {
+				if (overlay.contains(document.activeElement)) document.activeElement.blur();
+				overlay.classList.remove('open');
+				overlay.setAttribute('aria-hidden', 'true');
+			}
 			try { delete window.__pp_upload_session; } catch(e) { window.__pp_upload_session = null; }
 			if (window.__pp_upload_cb === callback) {
 				try { delete window.__pp_upload_cb; } catch(e) { window.__pp_upload_cb = null; }
@@ -903,40 +976,83 @@ func _web_pick_file() -> void:
 			if (!isCurrent()) return;
 			try { callback(value); } finally { cleanup(); }
 		}
-		i.oncancel = cleanup;
+		function cancel() { deliver('__CANCEL_PICKER__'); }
+		function onBackdrop(e) { if (e.target === overlay) cancel(); }
+		function onKey(e) {
+			if (isCurrent() && (e.key === 'Escape' || e.key === 'Esc')) { e.preventDefault(); cancel(); }
+		}
+		session.cleanup = cleanup;
+		i.oncancel = cancel;
 		i.onchange = async function(){
-			if (!isCurrent()) return;
+			if (!isCurrent() || session.decoding) return;
 			var f = i.files && i.files[0];
 			if(!f){
-				cleanup();
+				cancel();
 				return;
 			}
+			session.decoding = true;
+			i.disabled = true;
+			if (status) status.textContent = '正在读取照片…可以取消并返回游戏。';
 			var name = (f.name||'').toLowerCase();
 			var type = (f.type||'').toLowerCase();
-			if (type.indexOf('heic')>=0 || type.indexOf('heif')>=0 || name.endsWith('.heic') || name.endsWith('.heif')) {
-				deliver('__ERR_HEIC__');
-				return;
+			var isHeic = type.indexOf('heic') >= 0 || type.indexOf('heif') >= 0 || name.endsWith('.heic') || name.endsWith('.heif');
+			function ppDecodeImage(file) {
+				return new Promise(function(resolve, reject) {
+					var img = new Image(), url = '', settled = false, disposed = false;
+					function dispose() {
+						if (disposed) return;
+						disposed = true;
+						img.onload = null; img.onerror = null;
+						img.removeAttribute('src');
+						if (url) { URL.revokeObjectURL(url); url = ''; }
+						if (session.cancelImage === cancelDecode) session.cancelImage = null;
+					}
+					function cancelDecode() {
+						dispose();
+						if (!settled) { settled = true; resolve(null); }
+					}
+					session.cancelImage = cancelDecode;
+					img.onload = function() {
+						if (settled) return;
+						if (!isCurrent()) { cancelDecode(); return; }
+						settled = true;
+						resolve({ source: img, width: img.naturalWidth, height: img.naturalHeight, close: dispose });
+					};
+					img.onerror = function() {
+						if (settled) return;
+						settled = true; dispose(); reject(new Error('image decode failed'));
+					};
+					try { url = URL.createObjectURL(file); img.src = url; }
+					catch (err) { settled = true; dispose(); reject(err); }
+				});
 			}
 			async function ppEncodeOriented(file) {
 				var maxSide = 1280;
-				var bmp;
-				try {
-					bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
-				} catch (e1) {
-					if (!isCurrent()) return '';
-					// Older implementations may reject the orientation option.
-					bmp = await createImageBitmap(file);
+				var bmp = null;
+				if (typeof createImageBitmap === 'function') {
+					try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+					catch (e1) {
+						if (!isCurrent()) return '';
+						// Older implementations may reject the orientation option.
+						try { bmp = await createImageBitmap(file); } catch (e2) {}
+					}
 				}
+				// Safari can display HEIC even when its bitmap API cannot decode that file.
+				if (!bmp && isCurrent()) bmp = await ppDecodeImage(file);
 				try {
-					if (!isCurrent()) return '';
+					if (!isCurrent() || !bmp) return '';
+					if (!(bmp.width > 0 && bmp.height > 0)) throw new Error('empty image');
 					var sc = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
 					var w = Math.max(1, Math.round(bmp.width * sc));
 					var h = Math.max(1, Math.round(bmp.height * sc));
 					var canvas = document.createElement('canvas');
 					canvas.width = w; canvas.height = h;
 					var ctx = canvas.getContext('2d');
-					ctx.drawImage(bmp, 0, 0, w, h);
-					return canvas.toDataURL('image/jpeg', 0.85).split(',')[1] || '';
+					if (!ctx) throw new Error('canvas unavailable');
+					ctx.drawImage(bmp.source || bmp, 0, 0, w, h);
+					var jpeg = canvas.toDataURL('image/jpeg', 0.85);
+					if (jpeg.indexOf('data:image/jpeg;base64,') !== 0) throw new Error('JPEG encoding failed');
+					return jpeg.split(',')[1] || '';
 				} finally {
 					if (bmp && bmp.close) bmp.close();
 				}
@@ -945,25 +1061,38 @@ func _web_pick_file() -> void:
 				var b64 = await ppEncodeOriented(f);
 				deliver(b64);
 			} catch (err) {
-				deliver('__ERR_DECODE__');
+				deliver(isHeic ? '__ERR_HEIC__' : '__ERR_DECODE__');
 			}
 		};
-		document.body.appendChild(i);
-		i.click();
+		if (!overlay || !slot || !cancelBtn) { deliver('__ERR_PICKER__'); return; }
+		cancelBtn.addEventListener('click', cancel);
+		overlay.addEventListener('click', onBackdrop);
+		document.addEventListener('keydown', onKey);
+		slot.appendChild(i);
+		if (status) status.textContent = '选好照片后会继续识别；关闭系统选择器或点取消可返回。';
+		overlay.classList.add('open');
+		overlay.setAttribute('aria-hidden', 'false');
+		// Opening this layer needs no activation. Only the next physical input/label tap
+		// requests files; never forward a Godot canvas gesture through input.click().
+		try { i.focus(); } catch (e) {}
 	})();
 	""")
-	toast("请先阅读上传说明，并选一张没有人物面孔的宠物照片。", 3.5)
 
 func _on_web_file(args: Array) -> void:
 	_web_clear_upload_cb()
-	# 新上传开启会话，丢弃样本路径残留
-	cap_session += 1
-	cap_match_session += 1
 	if args.is_empty():
 		return
 	var b64 := String(args[0])
+	if b64 == "__CANCEL_PICKER__":
+		return
+	if b64 == "__ERR_PICKER__":
+		toast("照片选择器未加载，请刷新页面后重试。", 4.0)
+		return
+	# 新上传开启会话，丢弃样本路径残留
+	cap_session += 1
+	cap_match_session += 1
 	if b64 == "__ERR_HEIC__":
-		toast("暂不支持 HEIC/HEIF 格式，请用 JPEG 或 PNG 再试。", 4.0)
+		toast("当前浏览器无法读取这张 HEIC/HEIF 照片，请改用 JPG/PNG 后重试。", 4.5)
 		return
 	if b64 == "__ERR_DECODE__":
 		toast("这张图片无法解码，请换一张 JPEG/PNG。", 4.0)
@@ -1152,6 +1281,12 @@ var cap_confirm_body: VBoxContainer
 var cap_confirm_panel: PanelContainer
 var cap_confirm_ok: Button
 var cap_confirm_back: Button
+var cap_confirm_actions: BoxContainer
+var cap_confirm_text: VBoxContainer
+var cap_summary_label: Label
+var cap_coat_toggle: Button
+var cap_confirm_labels: Array[Label] = []
+var cap_confirm_touch_buttons: Array[Button] = []
 var cap_result_scroll: ScrollContainer
 var cap_result_body: VBoxContainer
 var cap_result_images: HBoxContainer
@@ -1159,13 +1294,22 @@ var cap_result_controls: BoxContainer
 var cap_result_name_row: HBoxContainer
 var cap_result_name_edit: LineEdit
 
+func _cap_confirm_label(text: String, desktop_font: int, css_font: int, color: Color = Color(0.85, 0.9, 1.0)) -> Label:
+	var text_label := lbl(text, desktop_font, color)
+	text_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_label.set_meta("confirm_desktop_font", desktop_font)
+	text_label.set_meta("confirm_css_font", css_font)
+	cap_confirm_labels.append(text_label)
+	return text_label
+
+
 func _cap_show_confirm() -> void:
 	# 未识别成功的上传不能通过确认页获得手选入口。
 	if cap_from_upload and (cap_unverified or cap_ai_species == ""):
 		_recog_unavailable("照片尚未识别成功")
 		return
 	_cap_clear()
-	cap_stage.add_child(lbl("识别与关键特征确认", 22 if _portrait_mode else 24, Color(1.0, 0.85, 0.4)))
+	cap_stage.add_child(_cap_confirm_label("识别与关键特征确认", 24, 20, Color(1.0, 0.85, 0.4)))
 
 	# 可滚动内容 + 底部固定操作行：竖屏避免确认钮被挤出画布
 	var scroll := ScrollContainer.new()
@@ -1190,7 +1334,8 @@ func _cap_show_confirm() -> void:
 	cap_photo_rect = TextureRect.new()
 	cap_photo_rect.texture = cap_photo_tex
 	cap_photo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	cap_photo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	# 原照片完整可见，不再把横向撑满当成裁切主体的理由。
+	cap_photo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	if _portrait_mode:
 		cap_photo_rect.custom_minimum_size = Vector2(0, 200)
 		cap_photo_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1206,16 +1351,19 @@ func _cap_show_confirm() -> void:
 		p.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		p.custom_minimum_size = Vector2(0, 0)
 	var v := VBoxContainer.new()
+	cap_confirm_text = v
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	p.add_child(v)
 	if cap_from_upload:
-		v.add_child(lbl(cap_recog_label if cap_recog_label != "" else "识别结果（物种已锁定，可修正花色）：", 15 if _portrait_mode else 16, Color(0.85, 0.9, 1.0)))
+		v.add_child(_cap_confirm_label("识别结果 · 物种已确认", 16, 14))
 	else:
-		v.add_child(lbl("识别结果（样本物种与花色固定）：", 15 if _portrait_mode else 16, Color(0.85, 0.9, 1.0)))
+		v.add_child(_cap_confirm_label("样本照片 · 物种与花色固定", 16, 14))
+	cap_summary_label = _cap_confirm_label("", 26, 20, Color(1.0, 0.95, 0.75))
+	v.add_child(cap_summary_label)
+	# 隐藏的 ItemList 保留权威值、锁定约束和既有信号；只读信息不再伪装成两个可编辑列表。
 	cap_sp_opt = ItemList.new()
 	cap_sp_opt.select_mode = ItemList.SELECT_SINGLE
-	cap_sp_opt.custom_minimum_size = Vector2(0, 84 if _portrait_mode else 120)
-	cap_sp_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cap_sp_opt.visible = false
 	for sid in GameData.SPECIES.keys():
 		cap_sp_opt.add_item(String(GameData.SPECIES[sid]["name"]))
 		cap_sp_opt.set_item_metadata(cap_sp_opt.item_count - 1, sid)
@@ -1226,23 +1374,33 @@ func _cap_show_confirm() -> void:
 	cap_sp_opt.item_selected.connect(func(_i: int) -> void:
 		_cap_select_choice(cap_sp_opt, cap_species))
 	v.add_child(cap_sp_opt)
+	cap_coat_toggle = btn("修正花色", 0)
+	cap_coat_toggle.visible = _cap_can_edit_coat()
+	cap_coat_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cap_coat_toggle.pressed.connect(func() -> void:
+		if not _cap_can_edit_coat():
+			return
+		cap_coat_opt.visible = not cap_coat_opt.visible
+		cap_coat_toggle.text = "收起花色选项" if cap_coat_opt.visible else "修正花色"
+		if cap_coat_opt.visible:
+			cap_coat_opt.ensure_current_is_visible()
+			cap_confirm_scroll.ensure_control_visible.call_deferred(cap_coat_opt))
+	v.add_child(cap_coat_toggle)
+	cap_confirm_touch_buttons.append(cap_coat_toggle)
 	cap_coat_opt = ItemList.new()
 	cap_coat_opt.select_mode = ItemList.SELECT_SINGLE
-	cap_coat_opt.custom_minimum_size = Vector2(0, 84 if _portrait_mode else 120)
+	cap_coat_opt.visible = false
+	cap_coat_opt.max_columns = 1
 	cap_coat_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(cap_coat_opt)
 	# 上传识别成功：锁定物种只改花色；样本库：物种花色都固定。识别不可用不开手选（走样本库）。
 	_cap_set_choice_locked(cap_sp_opt, true)
-	var lock_l := lbl("物种已由识别/样本锁定；上传图仅可改花色。", 13 if _portrait_mode else 14, Color(0.75, 0.8, 0.9))
-	lock_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_child(lock_l)
-	cap_feat_label = lbl("", 15 if _portrait_mode else 16, Color(0.85, 0.9, 1.0))
-	cap_feat_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cap_feat_label = _cap_confirm_label("", 18, 16)
 	v.add_child(cap_feat_label)
 	_cap_rebuild_coats()
 	_cap_update_features()
 	if cap_from_upload and not cap_unverified and cap_recog_confidence >= 0.0:
-		v.add_child(lbl("识别把握：%d%%" % int(round(cap_recog_confidence * 100.0)), 14 if _portrait_mode else 15, Color(0.75, 0.8, 0.9)))
+		v.add_child(_cap_confirm_label("识别把握：%d%%" % int(round(cap_recog_confidence * 100.0)), 15, 14, Color(0.75, 0.8, 0.9)))
 	if not cap_from_upload:
 		var cred := _credit_for_sample_file(cap_photo_ref.get_file())
 		var credit_line := "署名：" + _credit_author_text(cred)
@@ -1250,21 +1408,32 @@ func _cap_show_confirm() -> void:
 		if lic != "":
 			credit_line += "  ·  " + lic
 		# 竖屏侧栏过窄时禁止把署名丢进无宽度的 HBox（会一字竖排）
-		var credit_l := lbl(credit_line, 13 if _portrait_mode else 14, Color(0.75, 0.8, 0.9))
-		credit_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var credit_l := _cap_confirm_label(credit_line, 14, 14, Color(0.75, 0.8, 0.9))
 		v.add_child(credit_l)
 		var source_url := String(cred.get("source", "")).strip_edges() if not cred.is_empty() else ""
 		if source_url != "":
 			var src_row := HBoxContainer.new()
-			src_row.add_child(_credit_link_button("来源", source_url, 80))
+			var source_button := _credit_link_button("照片来源", source_url, 100)
+			src_row.add_child(source_button)
+			cap_confirm_touch_buttons.append(source_button)
 			v.add_child(src_row)
 
-	var brow := HBoxContainer.new()
+	var brow := BoxContainer.new()
+	cap_confirm_actions = brow
 	brow.add_theme_constant_override("separation", 12)
 	brow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cap_stage.add_child(brow)
 	var ok := btn("确认无误 · 匹配已有形象", 0 if _portrait_mode else 260)
 	cap_confirm_ok = ok
+	cap_confirm_touch_buttons.append(ok)
+	var confirm_style := StyleBoxFlat.new()
+	confirm_style.bg_color = Color(0.16, 0.32, 0.25)
+	confirm_style.border_color = Color(0.65, 0.82, 0.60)
+	confirm_style.set_border_width_all(2)
+	confirm_style.set_corner_radius_all(8)
+	confirm_style.content_margin_left = 12
+	confirm_style.content_margin_right = 12
+	ok.add_theme_stylebox_override("normal", confirm_style)
 	if _portrait_mode:
 		ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		ok.custom_minimum_size = Vector2(0, 52)
@@ -1272,13 +1441,13 @@ func _cap_show_confirm() -> void:
 	brow.add_child(ok)
 	var back := btn("换一张", 100 if _portrait_mode else 140)
 	cap_confirm_back = back
+	cap_confirm_touch_buttons.append(back)
 	if _portrait_mode:
 		back.custom_minimum_size = Vector2(100, 52)
 	back.pressed.connect(_cap_show_source_choice)
 	brow.add_child(back)
 	if cap_from_upload:
-		var notice := lbl(UPLOAD_NOTICE, 13 if _portrait_mode else 14, Color(1.0, 0.88, 0.6))
-		notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var notice := _cap_confirm_label(UPLOAD_NOTICE, 14, 14, Color(1.0, 0.88, 0.6))
 		body.add_child(notice)
 	scroll.resized.connect(_layout_capture)
 	_layout_capture()
@@ -1329,6 +1498,8 @@ func _on_coat_selected(i: int) -> void:
 		# 手改花色后不再展示旧识别特征，避免与玩家修正打架
 		cap_recog_features = []
 		cap_recog_confidence = -1.0
+	cap_coat_opt.visible = false
+	cap_coat_toggle.text = "修正花色"
 	_cap_update_features()
 
 func _cap_update_features() -> void:
@@ -1337,6 +1508,7 @@ func _cap_update_features() -> void:
 	_cap_select_choice(cap_coat_opt, cap_coat)
 	var coat := GameData.coat_info(cap_species, cap_coat)
 	var sp: Dictionary = GameData.SPECIES[cap_species]
+	cap_summary_label.text = "%s · %s" % [sp["name"], coat["name"]]
 	var feats: PackedStringArray = []
 	if cap_from_upload and cap_recog_features.size() > 0:
 		for f in cap_recog_features:
@@ -1346,8 +1518,7 @@ func _cap_update_features() -> void:
 	if feats.is_empty():
 		for f in coat.get("features", []):
 			feats.append("· " + String(f))
-	cap_feat_label.text = "物种：%s（%s 级 · %s系 · %s生）\n关键特征（用于对照已有形象）：\n%s" % [
-		sp["name"], sp["tier"], sp["diet"], sp["eco"], "\n".join(feats)]
+	cap_feat_label.text = "关键特征\n%s" % "\n".join(feats)
 
 func _cap_start_ritual() -> void:
 	_cap_clear()
