@@ -1,7 +1,7 @@
 extends Control
 
 ## 《像素拍档》主界面与全部流程（单场景，代码构建 UI）
-## deploy-stamp: 2026-12-07-iphone-readable-picker
+## deploy-stamp: 2026-12-07-photo-mailbox
 ## 核心循环：遇见→拍照收服→匹配已有形象→喂养培养升级→学技能→打怪探索→二段进化＋生境委托
 
 const PET_DIR := "res://assets/pets/"
@@ -53,6 +53,9 @@ var _export_cb: JavaScriptObject = null
 var _import_ui_busy: bool = false
 var _import_poll_timer: Timer = null
 var _import_mailbox_armed: bool = false
+var _css_size_poll: Timer = null
+var _last_css_w: float = 0.0
+var _last_css_h: float = 0.0
 
 const RECOG_URL_DEFAULT := "https://pixel-partner-recognize.yanmeng0113.workers.dev/recognize"
 # Complete JSON bundle, including base64 photos; keep in sync with web_shell.html.
@@ -103,6 +106,7 @@ func _ready() -> void:
 	if not get_viewport().size_changed.is_connected(_on_viewport_size_changed):
 		get_viewport().size_changed.connect(_on_viewport_size_changed)
 	_on_viewport_size_changed()
+	_start_css_size_poll()
 
 # ================= 基础 UI 工具 =================
 func _build_chrome() -> void:
@@ -429,19 +433,66 @@ func _build_home() -> void:
 	home_side.add_child(settings_b)
 	home_buttons.append(settings_b)
 
-func _on_viewport_size_changed() -> void:
+func _browser_css_size() -> Vector2:
+	# Web 上 win.size / visible_rect 常看不到真实 CSS 画布；用 eval 返回值读 inner/canvas。
+	if not OS.has_feature("web"):
+		return Vector2.ZERO
+	var raw = JavaScriptBridge.eval("""
+	(function(){
+		try {
+			var c = document.getElementById('canvas');
+			var w = 0, h = 0;
+			if (c && c.clientWidth > 0 && c.clientHeight > 0) {
+				w = c.clientWidth; h = c.clientHeight;
+			} else {
+				w = window.innerWidth || document.documentElement.clientWidth || 0;
+				h = window.innerHeight || document.documentElement.clientHeight || 0;
+			}
+			return JSON.stringify({w: w, h: h});
+		} catch (e) {
+			return JSON.stringify({w: 0, h: 0});
+		}
+	})();
+	""", true)
+	if typeof(raw) != TYPE_STRING:
+		return Vector2.ZERO
+	var parsed = JSON.parse_string(raw)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return Vector2.ZERO
+	return Vector2(float(parsed.get("w", 0)), float(parsed.get("h", 0)))
+
+
+func _start_css_size_poll() -> void:
+	if not OS.has_feature("web") or _css_size_poll != null:
+		return
+	_css_size_poll = Timer.new()
+	_css_size_poll.wait_time = 0.4
+	_css_size_poll.one_shot = false
+	_css_size_poll.autostart = true
+	_css_size_poll.timeout.connect(_on_viewport_size_changed.bind(true))
+	add_child(_css_size_poll)
+
+
+func _on_viewport_size_changed(from_css_poll: bool = false) -> void:
 	var win := get_window()
 	if win == null:
 		return
-	var sz := win.size
+	var sz := Vector2(win.size)
 	if sz.x <= 0 or sz.y <= 0:
 		sz = get_viewport().get_visible_rect().size
+	var css := _browser_css_size()
+	if css.x > 1.0 and css.y > 1.0:
+		# 只跳过无变化的轮询；真实 viewport 信号仍需按落稳后的逻辑尺寸重排。
+		if from_css_poll and _last_css_w > 0.0 and absf(css.x - _last_css_w) < 2.0 and absf(css.y - _last_css_h) < 2.0:
+			return
+		_last_css_w = css.x
+		_last_css_h = css.y
+		sz = css
+	# 短横屏仍用横屏基准；窄屏内容由现有原位布局和 CSS 字号补偿处理。
 	var portrait := sz.y > sz.x
-	# Portrait uses a taller base so touch targets stay usable after scale.
-	if portrait:
-		win.content_scale_size = Vector2i(720, 1280)
-	else:
-		win.content_scale_size = Vector2i(1280, 720)
+	var target_scale_size := Vector2i(720, 1280) if portrait else Vector2i(1280, 720)
+	if win.content_scale_size != target_scale_size:
+		win.content_scale_size = target_scale_size
 	_apply_responsive_layout(portrait)
 
 
@@ -769,7 +820,7 @@ func _cap_abort_session(reset_ui: bool = true) -> void:
 	if cap_http:
 		cap_http.queue_free()
 		cap_http = null
-	_web_clear_upload_cb()
+	_web_clear_upload_session()
 	cap_upload_bytes = PackedByteArray()
 	cap_photo_tex = null
 	cap_photo_ref = ""
@@ -788,6 +839,7 @@ func _cap_abort_session(reset_ui: bool = true) -> void:
 		_cap_show_source_choice()
 
 func _cap_show_source_choice() -> void:
+	_web_clear_upload_session()
 	_cap_clear()
 	cap_stage.add_child(lbl("遇见 · 拍照收服", 26, Color(1.0, 0.85, 0.4)))
 	cap_stage.add_child(lbl("把现实里的小动物拍下来，确认物种与花色后，将按花色匹配已有像素形象；相遇照片（压缩后）进入本地档案。同一张照片只能收服一次（裁剪/另存另算，本批不处理）。演示用完样本请重置存档。", 16, Color(0.8, 0.85, 0.95)))
@@ -876,7 +928,7 @@ func _cap_pick_sample(entry: Dictionary) -> void:
 	cap_session += 1
 	cap_match_session += 1
 	cap_upload_token += 1
-	_web_clear_upload_cb()
+	_web_clear_upload_session()
 	if cap_http:
 		cap_http.queue_free()
 		cap_http = null
@@ -903,41 +955,40 @@ func _cap_upload() -> void:
 	else:
 		toast("当前环境不支持网页上传，请用样本照片库。", 3.5)
 
-var _upload_cb: JavaScriptObject = null
+var _upload_poll_timer: Timer = null
 
-func _web_clear_upload_cb() -> void:
-	# Invalidate the Godot callback as well as any pending browser-side decode.
+func _eval_upload_js(code: String) -> Variant:
+	# The release template supports eval but not JavaScriptObject callbacks/interfaces.
+	if not OS.has_feature("web"):
+		return null
+	return JavaScriptBridge.eval(code, true)
+
+func _web_clear_upload_session() -> void:
 	cap_upload_token += 1
-	if OS.has_feature("web"):
-		JavaScriptBridge.eval("""
+	if _upload_poll_timer != null:
+		_upload_poll_timer.stop()
+		_upload_poll_timer.queue_free()
+		_upload_poll_timer = null
+	_eval_upload_js("""
 		(function(){
 			var session = window.__pp_upload_session;
 			if (session && typeof session.cleanup === 'function') session.cleanup();
 			else if (session) session.cancelled = true;
 			try { delete window.__pp_upload_session; } catch(e) { window.__pp_upload_session = null; }
-			try { delete window.__pp_upload_cb; } catch(e) { window.__pp_upload_cb = null; }
+			try { delete window.__pp_upload_mailbox; } catch(e) { window.__pp_upload_mailbox = null; }
 			var old = document.getElementById('pp_file_input');
 			if (old) { old.onchange = null; old.oncancel = null; old.remove(); }
 		})();
-		""")
-	_upload_cb = null
+	""")
 
 func _web_pick_file() -> void:
-	_web_clear_upload_cb()
-	cap_upload_token += 1
-	var upload_tok := cap_upload_token
-	_upload_cb = JavaScriptBridge.create_callback(func(args: Array) -> void:
-		if upload_tok != cap_upload_token:
-			return
-		_on_web_file(args))
-	var win = JavaScriptBridge.get_interface("window")
-	win.__pp_upload_cb = _upload_cb
-	JavaScriptBridge.eval("""
+	_web_clear_upload_session()
+	var opened = _eval_upload_js("""
 	(function(){
 		var old = document.getElementById('pp_file_input');
 		if (old) old.remove();
-		var callback = window.__pp_upload_cb;
-		var session = { cancelled: false, decoding: false };
+		var token = %d;
+		var session = { token: token, cancelled: false, decoding: false };
 		window.__pp_upload_session = session;
 		var overlay = document.getElementById('pp-photo-overlay');
 		var slot = document.getElementById('pp-photo-input-slot');
@@ -951,7 +1002,7 @@ func _web_pick_file() -> void:
 		i.setAttribute('aria-labelledby', 'pp-photo-label');
 		i.setAttribute('aria-describedby', 'pp-photo-help');
 		function isCurrent() {
-			return !session.cancelled && window.__pp_upload_session === session && window.__pp_upload_cb === callback;
+			return !session.cancelled && window.__pp_upload_session === session;
 		}
 		function cleanup() {
 			session.cancelled = true;
@@ -960,7 +1011,7 @@ func _web_pick_file() -> void:
 			if (cancelBtn) cancelBtn.removeEventListener('click', cancel);
 			if (overlay) overlay.removeEventListener('click', onBackdrop);
 			document.removeEventListener('keydown', onKey);
-			// A callback may synchronously open another picker. Never clear that picker.
+			// Late cleanup from an older picker must not close the current picker.
 			if (window.__pp_upload_session !== session) return;
 			if (overlay) {
 				if (overlay.contains(document.activeElement)) document.activeElement.blur();
@@ -968,13 +1019,11 @@ func _web_pick_file() -> void:
 				overlay.setAttribute('aria-hidden', 'true');
 			}
 			try { delete window.__pp_upload_session; } catch(e) { window.__pp_upload_session = null; }
-			if (window.__pp_upload_cb === callback) {
-				try { delete window.__pp_upload_cb; } catch(e) { window.__pp_upload_cb = null; }
-			}
 		}
 		function deliver(value) {
 			if (!isCurrent()) return;
-			try { callback(value); } finally { cleanup(); }
+			window.__pp_upload_mailbox = { token: String(token), payload: String(value) };
+			cleanup();
 		}
 		function cancel() { deliver('__CANCEL_PICKER__'); }
 		function onBackdrop(e) { if (e.target === overlay) cancel(); }
@@ -1064,7 +1113,7 @@ func _web_pick_file() -> void:
 				deliver(isHeic ? '__ERR_HEIC__' : '__ERR_DECODE__');
 			}
 		};
-		if (!overlay || !slot || !cancelBtn) { deliver('__ERR_PICKER__'); return; }
+		if (!overlay || !slot || !cancelBtn) { cleanup(); return 'missing'; }
 		cancelBtn.addEventListener('click', cancel);
 		overlay.addEventListener('click', onBackdrop);
 		document.addEventListener('keydown', onKey);
@@ -1075,11 +1124,58 @@ func _web_pick_file() -> void:
 		// Opening this layer needs no activation. Only the next physical input/label tap
 		// requests files; never forward a Godot canvas gesture through input.click().
 		try { i.focus(); } catch (e) {}
+		return overlay.classList.contains('open') ? 'ok' : 'failed';
+	})();
+	""" % cap_upload_token)
+	if str(opened) != "ok":
+		_web_clear_upload_session()
+		toast("照片选择器未能打开，请刷新页面后重试。", 4.5)
+		return
+	_start_upload_mailbox_poll()
+
+func _start_upload_mailbox_poll() -> void:
+	if _upload_poll_timer != null:
+		return
+	_upload_poll_timer = Timer.new()
+	_upload_poll_timer.wait_time = 0.2
+	_upload_poll_timer.one_shot = false
+	_upload_poll_timer.autostart = true
+	_upload_poll_timer.timeout.connect(_poll_upload_mailbox)
+	add_child(_upload_poll_timer)
+
+func _poll_upload_mailbox() -> void:
+	if _upload_poll_timer == null:
+		return
+	if current_screen != "capture":
+		_web_clear_upload_session()
+		return
+	var raw = _eval_upload_js("""
+	(function(){
+		var event = window.__pp_upload_mailbox;
+		if (!event) return '';
+		delete window.__pp_upload_mailbox;
+		return JSON.stringify(event);
 	})();
 	""")
+	if typeof(raw) != TYPE_STRING:
+		_web_clear_upload_session()
+		toast("照片读取结果未能接收，请重新选择照片。", 4.0)
+		return
+	if String(raw).is_empty():
+		return
+	var event = JSON.parse_string(String(raw))
+	if typeof(event) != TYPE_DICTIONARY:
+		return
+	if typeof(event.get("token")) != TYPE_STRING or event["token"] != str(cap_upload_token):
+		return
+	if typeof(event.get("payload")) != TYPE_STRING:
+		_web_clear_upload_session()
+		toast("照片读取结果无效，请重新选择照片。", 4.0)
+		return
+	_on_web_file([event["payload"]])
 
 func _on_web_file(args: Array) -> void:
-	_web_clear_upload_cb()
+	_web_clear_upload_session()
 	if args.is_empty():
 		return
 	var b64 := String(args[0])
@@ -1401,22 +1497,6 @@ func _cap_show_confirm() -> void:
 	_cap_update_features()
 	if cap_from_upload and not cap_unverified and cap_recog_confidence >= 0.0:
 		v.add_child(_cap_confirm_label("识别把握：%d%%" % int(round(cap_recog_confidence * 100.0)), 15, 14, Color(0.75, 0.8, 0.9)))
-	if not cap_from_upload:
-		var cred := _credit_for_sample_file(cap_photo_ref.get_file())
-		var credit_line := "署名：" + _credit_author_text(cred)
-		var lic := String(cred.get("license", "")).strip_edges() if not cred.is_empty() else ""
-		if lic != "":
-			credit_line += "  ·  " + lic
-		# 竖屏侧栏过窄时禁止把署名丢进无宽度的 HBox（会一字竖排）
-		var credit_l := _cap_confirm_label(credit_line, 14, 14, Color(0.75, 0.8, 0.9))
-		v.add_child(credit_l)
-		var source_url := String(cred.get("source", "")).strip_edges() if not cred.is_empty() else ""
-		if source_url != "":
-			var src_row := HBoxContainer.new()
-			var source_button := _credit_link_button("照片来源", source_url, 100)
-			src_row.add_child(source_button)
-			cap_confirm_touch_buttons.append(source_button)
-			v.add_child(src_row)
 
 	var brow := BoxContainer.new()
 	cap_confirm_actions = brow

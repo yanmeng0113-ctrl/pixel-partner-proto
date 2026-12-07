@@ -92,6 +92,36 @@ func _check_confirm(label: String) -> void:
 		_check(not main.cap_coat_opt.is_visible_in_tree() and not main.cap_coat_toggle.is_visible_in_tree(), label + " locked sample must not show editable coat controls")
 	_check(main.cap_photo_rect.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_CENTERED, label + " photo must remain whole, not cropped into a strip")
 	_check(main.cap_stage.get_global_rect().position.y >= main.cap_home_back.get_global_rect().end.y, label + " confirmation must start below the back button")
+	for action in _nodes(main.cap_stage, "Button"):
+		_check(action.text not in ["照片来源", "来源", "许可", "样本致谢"], label + " confirmation must not add external attribution actions")
+	for text_label in _nodes(main.cap_stage, "Label"):
+		_check(not text_label.text.begins_with("署名："), label + " attribution belongs in the existing credits page")
+
+func _check_existing_credits() -> void:
+	var entry := _button(main.screens["home"], "样本致谢")
+	if not _check(entry != null, "existing home credits entry remains available"):
+		return
+	entry.pressed.emit()
+	await _settle()
+	_check(main.credits_layer.visible, "existing credits entry opens its page")
+	var credits: Dictionary = main._load_sample_credits()
+	var items: Array = credits.get("items", [])
+	_check(items.size() == 19, "credits retain all 19 sample photos")
+	var rows := _nodes(main.credits_layer, "Label")
+	for item in items:
+		var found := false
+		for text_label in rows:
+			if text_label.text.contains(item["label"]) and text_label.text.contains(item["author"]) and text_label.text.contains(item["license"]):
+				var source := _button(text_label.get_parent(), "来源")
+				var license_link := _button(text_label.get_parent(), "许可")
+				found = source != null and license_link != null and not source.get_signal_connection_list("pressed").is_empty() and not license_link.get_signal_connection_list("pressed").is_empty()
+				break
+		_check(found, "credits still display full author/license and connected source/license links for " + String(item["file"]))
+		_check(main._is_safe_credit_url(item["source"]) and main._is_safe_credit_url(item["license_url"]), "retained attribution URLs remain usable for " + String(item["file"]))
+	_check(_button(main.credits_layer, "完整致谢清单") != null, "complete credit document remains accessible")
+	_button(main.credits_layer, "关闭").pressed.emit()
+	_check(not main.credits_layer.visible, "credits page can close without changing capture")
+	print("PASS confirmation_attribution_kept_in_existing_credits")
 
 func _css_scale() -> float:
 	var stretch := root.get_stretch_transform().get_scale()
@@ -127,7 +157,7 @@ func _check_scaled_confirmation(label: String) -> void:
 	_check(main.cap_feat_label.get_theme_font_size("font_size") * scale >= 15.9, label + ": body must render at least 16 CSS px")
 	_check(main.cap_summary_label.get_theme_font_size("font_size") * scale >= 19.9, label + ": summary must render at least 20 CSS px")
 	for text_label in main.cap_confirm_labels:
-		_check(text_label.get_theme_font_size("font_size") * scale >= 13.9, label + ": caption/privacy/credit must render at least 14 CSS px: " + text_label.text.substr(0, 20))
+		_check(text_label.get_theme_font_size("font_size") * scale >= 13.9, label + ": caption/privacy must render at least 14 CSS px: " + text_label.text.substr(0, 20))
 	var actions := _css_rect(main.cap_confirm_actions)
 	_check(actions.end.y <= root.size.y - 71.0, label + ": keep CSS space below controls for HTML import entry")
 	if main._portrait_mode:
@@ -309,6 +339,7 @@ func _run() -> void:
 	root.add_child(main)
 	await _settle()
 	_check(main.theme != null and main.theme.default_font != null and main.theme.default_font.resource_path == "res://NotoSansSC-Subset.otf", "geometry must use the production Chinese font")
+	await _check_existing_credits()
 	for logical_size in LOGICAL_SIZES:
 		await _resize(logical_size)
 		var label := str(logical_size)

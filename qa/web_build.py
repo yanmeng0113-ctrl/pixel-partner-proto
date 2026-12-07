@@ -125,6 +125,16 @@ def build(repo: Path, output: Path, log_dir: Path, godot: Path | None) -> dict:
             errors = failures(result)
             if errors:
                 raise ValueError(f"Godot {name} failed: " + "; ".join(errors))
+        # Native Godot and DOM stubs do not exercise the custom Web template's
+        # bridge ABI. Check the archived scripts against these exact JS/WASM
+        # bytes before a package can be stamped, uploaded or deployed.
+        bridge = subprocess.run(
+            ["node", str(repo / "qa/check-web-runtime-bridge.cjs"), str(project), str(web)],
+            capture_output=True, text=True, timeout=30,
+        )
+        (log_dir / "web-runtime-bridge.log").write_text(bridge.stdout + bridge.stderr, encoding="utf-8")
+        if bridge.returncode:
+            raise ValueError("Exported Web JavaScriptBridge ABI failed: " + (bridge.stderr or bridge.stdout).strip())
         # Exercise the exported pack from an empty directory: original JPGs
         # must not leak in from the source checkout and hide resource remaps.
         pack_runtime = work / "pack-runtime"

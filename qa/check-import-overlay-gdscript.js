@@ -29,6 +29,7 @@ if (readyStart >= 0 && readyEnd > readyStart) {
   need(!ready.includes('JavaScriptBridge.get_interface'), '_ready must not get_interface');
   need(!ready.includes('__PP_setImportEntryEnabled'), '_ready must not set import entry');
   need(!ready.includes('_start_import_mailbox_poll'), '_ready must not start mailbox poll immediately');
+  need(!ready.includes('_start_upload_mailbox_poll'), '_ready must not start upload polling');
   need(ready.includes('_request_persistent_storage'), 'keep persist eval');
   need(ready.includes('_publish_qa_hook'), 'keep QA eval');
 }
@@ -60,7 +61,10 @@ if (hideStart >= 0 && hideEnd > hideStart) {
 }
 
 const allCc = gd.match(/JavaScriptBridge\.create_callback/g) || [];
-need(allCc.length === 1, 'exactly one create_callback allowed (photo upload), got ' + allCc.length);
+need(allCc.length === 0, 'release template requires zero create_callback calls, got ' + allCc.length);
+need(!/JavaScriptBridge\.get_interface\s*\(/.test(gd), 'release template must not use get_interface');
+need(gd.includes('_poll_upload_mailbox') && gd.includes('__pp_upload_mailbox'), 'photo upload must use a token mailbox');
+need(!gd.includes('__pp_upload_cb'), 'photo upload must not depend on a JavaScriptObject callback');
 if (fails.length) {
   console.error('qa/check-import-overlay-gdscript.js 失败');
   for (const f of fails) console.error(' -', f);

@@ -15,12 +15,13 @@ function inlineGdJs(name) {
   assert.ok(start >= 0, `missing ${name}`);
   const end = gd.indexOf('\nfunc ', start + 1);
   const fn = gd.slice(start, end < 0 ? undefined : end);
-  const match = fn.match(/JavaScriptBridge\.eval\("""([\s\S]*?)"""/);
+  const match = fn.match(/(?:JavaScriptBridge\.eval|_eval_upload_js)\("""([\s\S]*?)"""/);
   assert.ok(match, `missing inline JavaScript in ${name}`);
   return match[1];
 }
 const uploadJs = inlineGdJs('_web_pick_file');
-const clearUploadJs = inlineGdJs('_web_clear_upload_cb');
+const clearUploadJs = inlineGdJs('_web_clear_upload_session');
+const pollUploadJs = inlineGdJs('_poll_upload_mailbox');
 const importStart = html.indexOf("(function () {\n\tconst overlay = document.getElementById('pp-import-overlay');");
 assert.ok(importStart >= 0, 'missing import shell IIFE');
 const importJs = html.slice(importStart, html.indexOf('</script>', importStart));
@@ -79,25 +80,30 @@ function uploadHarness(options = {}) {
   };
   if (!options.noBitmap) environment.createImageBitmap = (file, options) => new Promise((resolve, reject) => requests.push({ file, options, resolve, reject }));
   const context = vm.createContext(environment);
+  const consumers = new Map();
   function clear() { token += 1; vm.runInContext(clearUploadJs, context); }
+  function poll() {
+    const raw = vm.runInContext(pollUploadJs, context);
+    if (!raw) return;
+    const event = JSON.parse(raw);
+    if (event.token !== String(token)) return;
+    const consumer = consumers.get(token);
+    received.push({ label: consumer.label, value: event.payload });
+    clear();
+    if (consumer.afterReceive) consumer.afterReceive();
+  }
   function begin(label, afterReceive) {
     clear();
-    const ownToken = token;
-    window.__pp_upload_cb = value => {
-      if (ownToken !== token) return;
-      received.push({ label, value });
-      // _on_web_file starts by clearing the current upload bridge.
-      clear();
-      if (afterReceive) afterReceive();
-    };
-    vm.runInContext(uploadJs, context);
+    consumers.set(token, { label, afterReceive });
+    const opened = vm.runInContext(uploadJs.replace('%d', String(token)), context);
     const input = nodes.get('pp_file_input');
     return {
-      input,
-      select(name = label + '.jpg', type = 'image/jpeg') {
-        input.files = [{ name, type }]; return input.onchange();
+      input, opened, token: String(token),
+      async select(name = label + '.jpg', type = 'image/jpeg') {
+        input.files = [{ name, type }]; await input.onchange();
+        if (options.autoPoll !== false) poll();
       },
-      cancel() { if (input.oncancel) input.oncancel(); else clear(); },
+      cancel() { if (input.oncancel) input.oncancel(); else clear(); if (options.autoPoll !== false) poll(); },
     };
   }
   function resolve(request, label = request.file.name, width = 100, height = 100) {
@@ -107,7 +113,7 @@ function uploadHarness(options = {}) {
     img.label = label; img.naturalWidth = width; img.naturalHeight = height; img.queuedLoad();
   }
   function failImage(img) { img.queuedError(); }
-  return { window, document, nodes, requests, received, closed, images, urls, canvases, begin, clear, resolve, resolveImage, failImage, get scriptedClicks() { return scriptedClicks; } };
+  return { window, document, nodes, requests, received, closed, images, urls, canvases, begin, clear, poll, resolve, resolveImage, failImage, get scriptedClicks() { return scriptedClicks; } };
 }
 
 function importHarness() {
@@ -153,15 +159,16 @@ test('normal upload delivers its own photo once and releases its bitmap', async 
   h.resolve(h.requests[0], 'photo-A'); await pending;
   assert.deepEqual(h.received, [{ label: 'A', value: 'photo-A' }]);
   assert.deepEqual(h.closed, ['photo-A']);
-  assert.equal(h.window.__pp_upload_cb, undefined);
+  assert.equal(h.window.__pp_upload_session, undefined);
+  assert.equal(h.window.__pp_upload_mailbox, undefined);
 });
 
 test('A decode finishing before B cannot deliver to or clear B', async () => {
   const h = uploadHarness(), a = h.begin('A').select(), b = h.begin('B').select();
-  const callbackB = h.window.__pp_upload_cb;
+  const sessionB = h.window.__pp_upload_session;
   h.resolve(h.requests[0], 'photo-A'); await a;
   assert.deepEqual(h.received, []);
-  assert.equal(h.window.__pp_upload_cb, callbackB);
+  assert.equal(h.window.__pp_upload_session, sessionB);
   h.resolve(h.requests[1], 'photo-B'); await b;
   assert.deepEqual(h.received, [{ label: 'B', value: 'photo-B' }]);
   assert.ok(h.closed.includes('photo-A'));
@@ -183,13 +190,13 @@ test('leaving capture cancels a pending image result', async () => {
 
 test('stale decode errors cannot be reported to a new upload', async () => {
   const h = uploadHarness(), a = h.begin('A').select(), b = h.begin('B').select();
-  const callbackB = h.window.__pp_upload_cb;
+  const sessionB = h.window.__pp_upload_session;
   h.requests[0].reject(new Error('old primary failed')); await flush();
   const fallbackA = h.requests.find(r => r.file.name === 'A.jpg' && !r.options);
   if (fallbackA) fallbackA.reject(new Error('old fallback failed'));
   await a;
   assert.deepEqual(h.received, []);
-  assert.equal(h.window.__pp_upload_cb, callbackB);
+  assert.equal(h.window.__pp_upload_session, sessionB);
   h.resolve(h.requests[1], 'photo-B'); await b;
   assert.deepEqual(h.received, [{ label: 'B', value: 'photo-B' }]);
 });
@@ -208,7 +215,8 @@ test('current decode error is delivered once and clears only its session', async
   h.requests[1].reject(new Error('bad fallback')); await flush();
   h.failImage(h.images[0]); await a;
   assert.deepEqual(h.received, [{ label: 'A', value: '__ERR_DECODE__' }]);
-  assert.equal(h.window.__pp_upload_cb, undefined);
+  assert.equal(h.window.__pp_upload_session, undefined);
+  assert.equal(h.window.__pp_upload_mailbox, undefined);
 });
 
 test('unsupported HEIC and empty file selection do not leave a callback', async () => {
@@ -219,15 +227,16 @@ test('unsupported HEIC and empty file selection do not leave a callback', async 
   assert.deepEqual(h.received, [{ label: 'A', value: '__ERR_HEIC__' }]);
   assert.equal(h.urls[0].revoked, 1);
   assert.equal(h.images[0].sourceRemoved, true);
-  const picker = h.begin('B'); picker.input.files = []; await picker.input.onchange();
-  assert.equal(h.window.__pp_upload_cb, undefined);
+  const picker = h.begin('B'); picker.input.files = []; await picker.input.onchange(); h.poll();
+  assert.equal(h.window.__pp_upload_session, undefined);
+  assert.equal(h.window.__pp_upload_mailbox, undefined);
 });
 
-test('successful callback opening a new picker is not cleaned by its predecessor', async () => {
+test('consuming a photo and opening a new picker cannot be cleaned by its predecessor', async () => {
   const h = uploadHarness(); let pickerB;
   const a = h.begin('A', () => { pickerB = h.begin('B'); }).select();
   h.resolve(h.requests[0], 'photo-A'); await a;
-  assert.equal(typeof h.window.__pp_upload_cb, 'function');
+  assert.ok(h.window.__pp_upload_session);
   const b = pickerB.select(); h.resolve(h.requests[1], 'photo-B'); await b;
   assert.deepEqual(h.received, [{ label: 'A', value: 'photo-A' }, { label: 'B', value: 'photo-B' }]);
 });
@@ -265,7 +274,7 @@ test('browsers without createImageBitmap can still read a photo with Image', asy
 test('cancelled Image fallback settles promptly and queued old load/error cannot touch a new session', async () => {
   const h = uploadHarness({ noBitmap: true }), a = h.begin('A').select();
   const oldImage = h.images[0];
-  h.nodes.get('pp-photo-cancel').dispatch('click'); await a;
+  h.nodes.get('pp-photo-cancel').dispatch('click'); h.poll(); await a;
   assert.equal(h.urls[0].revoked, 1); assert.equal(oldImage.sourceRemoved, true);
   const b = h.begin('B').select();
   h.resolveImage(oldImage, 'stale-image'); h.failImage(oldImage);
@@ -297,11 +306,12 @@ test('photo entry opens a visible native input without synthesizing a click or f
   assert.match(html, /#pp_file_input\s*\{[^}]*display:\s*block/);
 });
 
-test('explicit cancel closes the photo layer, releases its callback and permits a fresh picker', () => {
+test('explicit cancel closes the photo layer, consumes its token and permits a fresh picker', () => {
   const h = uploadHarness(); h.begin('A');
-  h.nodes.get('pp-photo-cancel').dispatch('click');
+  h.nodes.get('pp-photo-cancel').dispatch('click'); h.poll();
   assert.equal(h.nodes.get('pp-photo-overlay').classList.contains('open'), false);
-  assert.equal(h.window.__pp_upload_cb, undefined);
+  assert.equal(h.window.__pp_upload_session, undefined);
+  assert.equal(h.window.__pp_upload_mailbox, undefined);
   assert.deepEqual(h.received, [{ label: 'A', value: '__CANCEL_PICKER__' }]);
   const next = h.begin('B');
   assert.ok(next.input); assert.equal(h.nodes.get('pp-photo-overlay').classList.contains('open'), true);
@@ -309,15 +319,16 @@ test('explicit cancel closes the photo layer, releases its callback and permits 
 
 test('native file-dialog cancel and Escape release only their current photo session', () => {
   const h = uploadHarness(); h.begin('A').cancel();
-  h.begin('B'); h.document.dispatch('keydown', { key: 'Escape' });
+  h.begin('B'); h.document.dispatch('keydown', { key: 'Escape' }); h.poll();
   assert.deepEqual(h.received, [{ label: 'A', value: '__CANCEL_PICKER__' }, { label: 'B', value: '__CANCEL_PICKER__' }]);
   assert.equal(h.nodes.get('pp-photo-overlay').classList.contains('open'), false);
-  assert.equal(h.window.__pp_upload_cb, undefined);
+  assert.equal(h.window.__pp_upload_session, undefined);
+  assert.equal(h.window.__pp_upload_mailbox, undefined);
 });
 
 test('cancel during decode and reopen cannot deliver the cancelled result or close the new layer', async () => {
   const h = uploadHarness(), a = h.begin('A').select();
-  h.nodes.get('pp-photo-cancel').dispatch('click');
+  h.nodes.get('pp-photo-cancel').dispatch('click'); h.poll();
   const b = h.begin('B');
   h.resolve(h.requests[0], 'old-A'); await a;
   assert.equal(h.nodes.get('pp-photo-overlay').classList.contains('open'), true);
@@ -328,8 +339,8 @@ test('cancel during decode and reopen cannot deliver the cancelled result or clo
 
 test('leaving the game source screen closes the layer and removes all photo listeners', () => {
   const h = uploadHarness(); h.begin('A'); h.clear();
-  h.nodes.get('pp-photo-cancel').dispatch('click');
-  h.document.dispatch('keydown', { key: 'Escape' });
+  h.nodes.get('pp-photo-cancel').dispatch('click'); h.poll();
+  h.document.dispatch('keydown', { key: 'Escape' }); h.poll();
   assert.deepEqual(h.received, []);
   assert.equal(h.nodes.get('pp-photo-overlay').classList.contains('open'), false);
   assert.equal(h.nodes.has('pp_file_input'), false);
@@ -343,11 +354,33 @@ test('duplicate change events do not decode the same selection twice', async () 
   assert.deepEqual(h.received, [{ label: 'A', value: 'photo-A' }]);
 });
 
-test('missing photo shell fails visibly and does not strand a callback', () => {
-  const h = uploadHarness(); h.nodes.delete('pp-photo-overlay'); h.begin('A');
-  assert.deepEqual(h.received, [{ label: 'A', value: '__ERR_PICKER__' }]);
-  assert.equal(h.window.__pp_upload_cb, undefined);
-  assert.ok(gd.includes('if b64 == "__ERR_PICKER__":'));
+test('missing photo shell returns an explicit open failure without leaving a session', () => {
+  const h = uploadHarness(); h.nodes.delete('pp-photo-overlay'); const result = h.begin('A');
+  assert.equal(result.opened, 'missing');
+  assert.deepEqual(h.received, []);
+  assert.equal(h.window.__pp_upload_session, undefined);
+  assert.equal(h.window.__pp_upload_mailbox, undefined);
+});
+
+
+test('photo result is queued with its token and is consumed only once by polling', async () => {
+  const h = uploadHarness({ autoPoll: false }), picker = h.begin('A'), a = picker.select();
+  h.resolve(h.requests[0], 'mailbox-photo'); await a;
+  assert.deepEqual(h.received, [], 'decoder must not call into a Godot callback');
+  assert.deepEqual(JSON.parse(JSON.stringify(h.window.__pp_upload_mailbox)), { token: picker.token, payload: 'mailbox-photo' });
+  assert.equal(h.window.__pp_upload_session, undefined);
+  h.poll(); h.poll();
+  assert.deepEqual(h.received, [{ label: 'A', value: 'mailbox-photo' }]);
+  assert.equal(h.window.__pp_upload_mailbox, undefined);
+});
+
+test('reopening before an old result is polled discards that result', async () => {
+  const h = uploadHarness({ autoPoll: false }), a = h.begin('A').select();
+  h.resolve(h.requests[0], 'unconsumed-A'); await a;
+  const b = h.begin('B'); h.poll();
+  assert.deepEqual(h.received, []);
+  assert.equal(h.nodes.get('pp_file_input'), b.input);
+  assert.equal(h.nodes.get('pp-photo-overlay').classList.contains('open'), true);
 });
 
 test('normal import preserves a realistic exported JSON payload including photos', () => {

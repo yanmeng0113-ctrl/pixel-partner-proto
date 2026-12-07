@@ -1,12 +1,12 @@
 # 收服、存档与手机操作修复
 
-基于 `27f0c0e47f1aab3efc406065ddf03b34e7461bf7`（PR #30）。首轮 Web stamp 为 `2026-12-06-capture-save-mobile`；2026-12-07 真机截图反馈后的修复使用 `2026-12-07-iphone-readable-picker`。stamp 标识源码中的启动壳；是否已经部署，需另核对线上 `build-info.json` 和实际文件。
+最初基于 `27f0c0e47f1aab3efc406065ddf03b34e7461bf7`（PR #30），本轮整合主线 `a8ff0f1387248b3d8a90b131df35aabc4812aee3`（PR #32）。首轮 Web stamp 为 `2026-12-06-capture-save-mobile`，截图反馈后的预览为 `2026-12-07-iphone-readable-picker`，本轮为 `2026-12-07-photo-mailbox`。stamp 标识源码中的启动壳；是否已经部署，需另核对线上 `build-info.json` 和实际文件。
 
 ## 修复后的行为
 
 | 问题 | 改动与结果 |
 |---|---|
-| 选择照片 A 后取消/重选 B，A 的异步解码仍能串入 B | 每次选择绑定独立会话与回调；旧结果、旧错误和旧清理只作用于自己的会话；离开收服页使旧任务失效；解码位图及时释放。 |
+| 选择照片 A 后取消/重选 B，A 的异步解码仍能串入 B | 每次选择绑定独立会话与信箱 token；旧结果、旧错误和旧清理只作用于自己的会话；离开收服页使旧任务失效；解码位图及时释放。 |
 | 取消导入并重开，旧 FileReader 能覆盖新导入或错误解锁新窗口 | 同时校验弹层 generation、读取 serial 和 reader 身份；取消/重选中止旧 reader；同步、异步失败都会恢复可重试状态。 |
 | 导入过大文件没有一致的前置上限 | HTML 在读取前、Godot 在 JSON 解析前都检查 128 MiB 上限；已有导出格式不变。该上限不是手机内存承诺，接近上限的包仍需真实设备压力验证。 |
 | 保存失败仍扣资源、进化、收服，或导入同名照片破坏旧档 | 培养与收服先构造候选状态，一次提交成功才显示成功；失败恢复旧内存并保留可重试结果。导入照片使用新路径或复用相同字节，失败只删除本次新文件。 |
@@ -51,7 +51,7 @@ python3 -B qa/web_build.py build --output /tmp/pixel-partner-build --log-dir /tm
 python3 -B qa/web_build.py verify --directory /tmp/pixel-partner-build/web --expected-source "$(git rev-parse HEAD)" --expected-tree "$(git rev-parse HEAD^{tree})"
 ```
 
-构建会从空目录加载**实际导出的 PCK**，测试一只样本伙伴和一只上传伙伴：导入、保存、重载、导出 JSON 再导入。检查伙伴身份、资源、照片字节、样本资源重映射和进度均保留，并检查导出启动壳。
+构建首先对照归档源码中的 JavaScriptBridge 调用，检查**实际导出的 WASM imports 和配套 JavaScript 实现**；缺失或未知接口直接阻止生成发布清单与包。随后从空目录加载**实际导出的 PCK**，测试一只样本伙伴和一只上传伙伴：导入、保存、重载、导出 JSON 再导入。检查伙伴身份、资源、照片字节、样本资源重映射和进度均保留，并检查导出启动壳。
 
 包内 `build-info.json` 与旁边的 `build-receipt.json` 给出可复查的源码和文件指纹。GitHub Actions 的产物保留 7 天；生产部署以站点返回的清单为准。构建机制复用并调整了旧 PR #18 中独立的构建校验工具，没有整体合并其旧游戏逻辑。
 
@@ -90,3 +90,26 @@ python3 -B qa/web_build.py verify --directory /tmp/pixel-partner-build/web --exp
 - 使用仓库三花猫样本发起一次真实预览 Origin 的 POST，返回 HTTP 200、`ok:true`、`species:cat`、`coat:calico`、confidence 0.9。这证明该次远程识别请求通过，不等于国内网络或真机照片选择已经通过。
 
 真机验收仍需检查：在照片层直接点原生选择框，选取 JPEG/HEIC 后返回游戏；系统取消后立即重开；确认文字不挤压、照片完整、按钮可点。当前自动化环境不能代替截图设备的内置浏览器或 iPhone Safari。
+
+## 2026-12-07：点击上传无反应、来源干扰与主线整合
+
+### 已定位问题与适用版本
+
+`57391ff` 预览源码在显示 HTML 选图层前先执行 `JavaScriptBridge.create_callback()` 和 `get_interface("window")`。实际采用的 `web_release_nothreads_megalean.zip` 及已导出的 WASM/JavaScript 不包含对应的 `godot_js_wrapper_create_cb`、`godot_js_wrapper_object_set_cb_ret`、`godot_js_wrapper_interface_get`；`godot_js_eval` 则存在。入口与导出运行时的接口不匹配，不能到达后续显示选择层的代码。
+
+此前的 JavaScript 测试手动提供回调对象，只运行后段内嵌 JavaScript，遗漏了 Godot 创建桥接对象的前段；官方原生 Godot 测试也不能证明自定义 Web 模板包含同样接口。这是前一轮验证的缺口。
+
+同时，正式站已经独立部署 PR #32（`a8ff0f1`、stamp `2026-12-07-confirm-upload`）。下载两个正式站的实际 PCK 后，已确认其中存在 `_poll_photo_mailbox`、`_browser_css_size`、`_start_css_size_poll`，并且编译脚本没有 `create_callback`/`get_interface` 标识符。实际 HTML 的照片实现与该主线一致。因此，**旧预览接口问题不能直接作为当前正式站点击故障的已证实根因**；仍需对准用户所用网址和实际加载包。
+
+### 本轮改动
+
+- 上传统一使用已存在的 `eval`，打开可见原生 file input；检查明确的 `ok` 返回值后才启动上传专用轮询。
+- JavaScript 与 Godot 通过带 token 的一次性信箱交换选图结果。完成、取消、错误和离开页面都会停止并释放 Timer；迟到结果不能进入新会话。保留 HEIC 解码尝试、Image 回退与对象 URL 释放。
+- 确认页删除署名段和“照片来源”按钮。19 张样本的作者、许可与来源完整保留在已有“样本致谢”，无需玩家在确认动作中阅读外链。
+- 接回 PR #32 对真实 canvas CSS 尺寸的检测。尺寸缓存只抑制重复轮询，不吞掉真实 viewport 事件；横竖判断使用宽高比，不把小于 700 像素的横屏误作竖屏。确认控件继续原位重排，保留当前选择。
+- 上传 GDScript 门禁要求零 `create_callback`、零 `get_interface`。新增实际导出运行时接口门禁：旧预览源码配现有 megalean 模板必须失败，新纯 eval 路径必须通过；删除 WASM import 或 JavaScript binding 也必须失败。
+- CI 与正式 GitHub Pages 发布统一从受测提交导出，不再获取固定旧 Release ZIP；后续能通过 `build-info.json` 核对源码树与每个文件。
+
+新增 Godot 上传测试运行生产 `_web_pick_file → Timer timeout → _poll_upload_mailbox → _on_web_file`，只注入 eval、HTTP 和提示 UI 外部边界。它验证入口返回、成功、取消、错误、旧 token 与清理；不能代替 iPhone 文件选择器的真实点击。当前可控浏览器缺少 WebGL 2，游戏未能启动，不能将本轮自动化结果写成真机通过。
+
+本轮合并后的本地组合验证：9 套官方 Godot 原生回归、33 项 JavaScript 会话回归、19 项 Python 构建/运行时回归、36 项后端回归通过；源码门禁、19 张样本致谢一致性与新增中文文案字形检查通过，已知坏启动壳仍按预期拒绝。发布时还需使用本次 CI 产物，并逐文件核对线上文件与清单。
