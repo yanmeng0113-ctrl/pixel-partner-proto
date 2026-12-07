@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<!-- deploy-stamp:2026-12-06-iphone-confirm -->
+<!-- deploy-stamp:2026-12-07-confirm-upload -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
 <title>$GODOT_PROJECT_NAME</title>
@@ -173,6 +173,43 @@ body {
 	background: #1e2a44;
 }
 
+
+#pp-photo-overlay {
+	position: fixed; inset: 0; z-index: 50;
+	display: none; align-items: center; justify-content: center;
+	background: rgba(8,12,22,.72); padding: 16px;
+}
+#pp-photo-overlay.open { display: flex; }
+#pp-photo-card {
+	width: min(420px, 100%);
+	background: #162033; border: 1px solid #3a4b6a; border-radius: 14px;
+	padding: 18px 16px 16px; color: #e8ecf5;
+	box-shadow: 0 16px 40px rgba(0,0,0,.45);
+	pointer-events: auto;
+}
+#pp-photo-card h2 { margin: 0 0 10px; font-size: 20px; color: #ffd27a; }
+#pp-photo-card p { margin: 8px 0 12px; font-size: 14px; line-height: 1.5; color: #b9c8e1; }
+#pp-photo-actions { position: relative; display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+#pp-photo-input {
+	position: absolute;
+	width: 1px; height: 1px; padding: 0; margin: -1px;
+	overflow: hidden; clip: rect(0,0,0,0); clip-path: inset(50%);
+	white-space: nowrap; border: 0;
+}
+#pp-photo-pick {
+	display: inline-flex; align-items: center; justify-content: center;
+	appearance: none; border: 0; border-radius: 10px;
+	padding: 12px 16px; font: inherit; font-size: 16px; font-weight: 600;
+	cursor: pointer; pointer-events: auto;
+	background: linear-gradient(90deg, #6aa8ff, #9b7bff); color: #0f1420;
+}
+#pp-photo-cancel {
+	appearance: none; border: 0; border-radius: 10px;
+	padding: 10px 16px; font: inherit; font-size: 15px; cursor: pointer;
+	background: #2a354d; color: #e8ecf5;
+}
+#pp-photo-status { min-height: 1.2em; color: #9eb0cc; font-size: 13px; }
+
 #pp-import-entry {
 	/* 避开竖屏确认页左下「确认无误」；仍保留入口，不删 */
 	position: fixed;
@@ -223,6 +260,20 @@ $GODOT_HEAD_INCLUDE
 	<div id="pp-status">准备中…</div>
 	<p id="pp-gl" class="pp-warn" hidden>当前环境缺少 WebGL2，无法运行本游戏（这是浏览器/环境限制，不是资源下载失败）。请换用较新的 Chrome / Safari / Edge，或在支持 WebGL2 的设备上打开。</p>
 	<p id="pp-fail" class="pp-err" hidden></p>
+</div>
+
+
+<div id="pp-photo-overlay" aria-hidden="true">
+	<div id="pp-photo-card" role="dialog" aria-modal="true" aria-labelledby="pp-photo-title">
+		<h2 id="pp-photo-title">上传我的照片</h2>
+		<p>点下面的「选择照片」从相册选取（不要依赖隐藏点击）。请使用不含人物面孔、你有权上传的宠物照片；支持 JPEG / PNG / WebP。</p>
+		<div id="pp-photo-actions">
+			<input type="file" id="pp-photo-input" accept="image/jpeg,image/png,image/webp,image/*">
+			<label for="pp-photo-input" id="pp-photo-pick">选择照片</label>
+			<button type="button" id="pp-photo-cancel">取消 · 返回游戏</button>
+		</div>
+		<p id="pp-photo-status" role="status" aria-live="polite"></p>
+	</div>
 </div>
 
 <div id="pp-import-overlay" aria-hidden="true">
@@ -512,6 +563,146 @@ const engine = new Engine(GODOT_CONFIG);
 	};
 
 	// 引擎未启用前保持禁用/隐藏，避免加载失败屏上误点
+
+	// ---- 照片上传：可见 label + 信箱（禁止 hidden input.click / create_callback）----
+	const photoOverlay = document.getElementById('pp-photo-overlay');
+	const photoCard = document.getElementById('pp-photo-card');
+	const photoInput = document.getElementById('pp-photo-input');
+	const photoPick = document.getElementById('pp-photo-pick');
+	const photoCancel = document.getElementById('pp-photo-cancel');
+	const photoStatus = document.getElementById('pp-photo-status');
+	let photoActive = false;
+
+	window.__pp_photo_event = '';
+	window.__pp_photo_payload = '';
+	window.__pp_photo_busy_flag = '';
+
+	function blurPhotoFocus() {
+		try {
+			const ae = document.activeElement;
+			if (ae && typeof ae.blur === 'function') ae.blur();
+		} catch (e) {}
+	}
+	function finishPhoto(kind, payload) {
+		try {
+			if (kind === 'ok') {
+				window.__pp_photo_event = 'ok';
+				window.__pp_photo_payload = (payload == null) ? '' : String(payload);
+			} else {
+				window.__pp_photo_event = 'cancel';
+				window.__pp_photo_payload = '';
+			}
+			window.__pp_photo_busy_flag = '';
+		} catch (e) {}
+		photoActive = false;
+		if (photoStatus) photoStatus.textContent = '';
+		if (photoInput) photoInput.value = '';
+		blurPhotoFocus();
+		if (photoOverlay) {
+			photoOverlay.classList.remove('open');
+			photoOverlay.setAttribute('aria-hidden', 'true');
+		}
+	}
+	async function ppEncodeOriented(file) {
+		var maxSide = 1280;
+		try {
+			var bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+			var sc = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+			var w = Math.max(1, Math.round(bmp.width * sc));
+			var h = Math.max(1, Math.round(bmp.height * sc));
+			var canvas = document.createElement('canvas');
+			canvas.width = w; canvas.height = h;
+			canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
+			if (bmp.close) bmp.close();
+			return canvas.toDataURL('image/jpeg', 0.85).split(',')[1] || '';
+		} catch (e1) {
+			try {
+				var bmp2 = await createImageBitmap(file);
+				var sc2 = Math.min(1, maxSide / Math.max(bmp2.width, bmp2.height));
+				var w2 = Math.max(1, Math.round(bmp2.width * sc2));
+				var h2 = Math.max(1, Math.round(bmp2.height * sc2));
+				var c2 = document.createElement('canvas');
+				c2.width = w2; c2.height = h2;
+				c2.getContext('2d').drawImage(bmp2, 0, 0, w2, h2);
+				if (bmp2.close) bmp2.close();
+				return c2.toDataURL('image/jpeg', 0.85).split(',')[1] || '';
+			} catch (e2) {
+				throw new Error('decode_fallback_disabled');
+			}
+		}
+	}
+
+	window.__PP_beginPhotoUpload = function () {
+		if (!photoOverlay || !photoInput) return 'failed';
+		photoActive = true;
+		window.__pp_photo_event = '';
+		window.__pp_photo_payload = '';
+		window.__pp_photo_busy_flag = '1';
+		if (photoStatus) photoStatus.textContent = '请点「选择照片」打开系统相册（不要点游戏外空白处）。';
+		photoInput.value = '';
+		// 绝不设置 capture：避免 iOS 强制相机
+		try { photoInput.removeAttribute('capture'); } catch (e) {}
+		photoOverlay.classList.add('open');
+		photoOverlay.setAttribute('aria-hidden', 'false');
+		return 'ok';
+	};
+	window.__PP_cancelPhotoUpload = function () {
+		if (!photoActive && !(photoOverlay && photoOverlay.classList.contains('open'))) return 'idle';
+		finishPhoto('cancel');
+		return 'ok';
+	};
+	window.__PP_photoOverlayOpen = function () {
+		return (photoOverlay && photoOverlay.classList.contains('open')) ? '1' : '0';
+	};
+	window.__PP_photoUploadActive = function () {
+		return photoActive ? '1' : '0';
+	};
+
+	if (photoCancel) {
+		photoCancel.addEventListener('click', function () {
+			finishPhoto('cancel');
+		});
+	}
+	if (photoOverlay) {
+		photoOverlay.addEventListener('click', function (e) {
+			if (e.target === photoOverlay) finishPhoto('cancel');
+		});
+	}
+	document.addEventListener('keydown', function (e) {
+		if (!photoOverlay || !photoOverlay.classList.contains('open')) return;
+		if (e.key === 'Escape' || e.key === 'Esc') {
+			e.preventDefault();
+			finishPhoto('cancel');
+		}
+	});
+	if (photoInput) {
+		photoInput.addEventListener('change', async function () {
+			const f = photoInput.files && photoInput.files[0];
+			if (!f) {
+				finishPhoto('cancel');
+				return;
+			}
+			const name = (f.name || '').toLowerCase();
+			const type = (f.type || '').toLowerCase();
+			if (type.indexOf('heic') >= 0 || type.indexOf('heif') >= 0 || name.endsWith('.heic') || name.endsWith('.heif')) {
+				if (photoStatus) photoStatus.textContent = '暂不支持 HEIC/HEIF，请改用 JPEG 或 PNG。';
+				finishPhoto('ok', '__ERR_HEIC__');
+				return;
+			}
+			if (photoStatus) photoStatus.textContent = '正在处理照片…';
+			try {
+				const b64 = await ppEncodeOriented(f);
+				finishPhoto('ok', b64);
+			} catch (err) {
+				finishPhoto('ok', '__ERR_DECODE__');
+			}
+		});
+		photoInput.addEventListener('cancel', function () {
+			finishPhoto('cancel');
+		});
+	}
+
+
 	window.__PP_setImportEntryEnabled(false);
 
 	// 可见 label[for] 激活视觉隐藏的 file input；不要绑阻断原生选文件的脚本
