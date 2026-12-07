@@ -60,7 +60,11 @@ if (hideStart >= 0 && hideEnd > hideStart) {
 }
 
 const allCc = gd.match(/JavaScriptBridge\.create_callback/g) || [];
-need(allCc.length === 1, 'exactly one create_callback allowed (photo upload), got ' + allCc.length);
+need(allCc.length === 0, 'create_callback must be removed from photo upload; got ' + allCc.length);
+need(gd.includes('__PP_beginPhotoUpload'), 'photo upload must open HTML __PP_beginPhotoUpload');
+need(gd.includes('_poll_photo_mailbox'), 'missing photo mailbox poll');
+need(gd.includes('__pp_photo_event'), 'must read __pp_photo_event');
+need(gd.includes('_browser_css_size'), 'must read real CSS size for narrow/portrait');
 if (fails.length) {
   console.error('qa/check-import-overlay-gdscript.js 失败');
   for (const f of fails) console.error(' -', f);
