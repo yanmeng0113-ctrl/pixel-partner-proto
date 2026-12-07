@@ -10,6 +10,8 @@ class FaultState:
 	var rename_calls := 0
 	var fail_renames: Array = []
 	var short_write_path := ""
+	var fail_corrupt_archive := false
+	var fail_recovery_archive := false
 
 	func save_game() -> bool:
 		if fail_save:
@@ -25,6 +27,8 @@ class FaultState:
 
 	func _rename_save_file(from_name: String, to_name: String) -> int:
 		rename_calls += 1
+		if (fail_corrupt_archive and to_name.begins_with("save-corrupt-")) or (fail_recovery_archive and to_name.begins_with("save-recovery-")):
+			return ERR_CANT_CREATE
 		if fail_renames.has(rename_calls):
 			return ERR_CANT_CREATE
 		return super._rename_save_file(from_name, to_name)
@@ -134,13 +138,13 @@ func _test_capture_transaction() -> void:
 	p["photo_hash"] = "new-capture"
 	p["photo"] = ""
 	block_save(st)
-	main._cap_finalize(p)
+	main._cap_finalize(p, main.cap_session)
 	check(st.data == before and saved_bytes(st) == disk_before, "capture failure keeps pets, inventory, dex and guide flags")
 	check(st.list_upload_files().is_empty(), "capture failure removes only the new photo")
 	check(not main.cap_finalize_busy and not main.cap_keep_btn.disabled and not main.cap_upload_bytes.is_empty(), "capture failure leaves the result ready to retry")
 	check(main.current_screen == "capture", "capture failure must not show success home")
 	unblock_save(st)
-	main._cap_finalize(p)
+	main._cap_finalize(p, main.cap_session)
 	check(st.pets().size() == 1 and st.inv("evo_mat") == 20 and st.data["guide_done"] and st.active_pet()["guide_evo"], "capture retry gives one pet and one guide grant")
 	check(st.data["dex"].has("cat:orange") and int(st.data["captures"]) == 1, "capture commits dex and count")
 	check(FileAccess.file_exists(String(st.active_pet()["photo"])), "capture commits a readable photo reference")
@@ -309,6 +313,92 @@ func recovery_archive_contains(raw: String) -> bool:
 			return true
 	return false
 
+func corrupt_archive_contains(raw: String) -> bool:
+	var da := DirAccess.open("user://")
+	if da == null:
+		return false
+	for filename in da.get_files():
+		if filename.begins_with("save-corrupt-") and FileAccess.get_file_as_string("user://" + filename) == raw:
+			return true
+	return false
+
+func _test_corrupt_main_archive_collisions() -> void:
+	var st := FaultState.new()
+	baseline(st, false)
+	# Block the old seconds-only archive name with a directory, and occupy its first
+	# suffix with an existing archive. A few adjacent seconds avoid a clock-tick race.
+	var existing_archives: Array = []
+	var blocked_names: Array = []
+	# Archive names use local wall time, while Unix timestamps are UTC.
+	var now := Time.get_unix_time_from_datetime_dict(Time.get_datetime_dict_from_system())
+	var archived_before := "previous recovery must remain byte-for-byte intact"
+	for offset in range(-1, 5):
+		var stamp := Time.get_datetime_string_from_unix_time(now + offset).replace(":", "").replace("-", "").replace("T", "-")
+		var prefix := "user://save-corrupt-" + stamp
+		var blocked := prefix + ".json"
+		var existing := prefix + "-1.json"
+		check(DirAccess.make_dir_absolute(blocked) == OK, "prepare archive-path directory collision")
+		check(st._write_bytes_checked(existing, archived_before.to_utf8_buffer()), "prepare existing same-second archive")
+		blocked_names.append(blocked)
+		existing_archives.append(existing)
+	var original := "[\"unique corrupt primary archive collision fixture\"]"
+	check(st._write_bytes_checked(st.SAVE_PATH, original.to_utf8_buffer()), "prepare corrupt primary file")
+	st.load_game()
+	check(corrupt_archive_contains(original), "corrupt primary must be preserved despite occupied archive names")
+	check(st.save_game() and corrupt_archive_contains(original), "subsequent autosave must keep the original archive")
+	var another_original := "[\"second corrupt primary within the same archive timestamp\"]"
+	check(st._write_bytes_checked(st.SAVE_PATH, another_original.to_utf8_buffer()), "prepare another corrupt primary")
+	st.load_game()
+	check(corrupt_archive_contains(original) and corrupt_archive_contains(another_original), "repeated recovery must retain each distinct original")
+	for path in existing_archives:
+		check(FileAccess.get_file_as_string(path) == archived_before, "same-second archive must never be overwritten")
+	for path in blocked_names:
+		check(DirAccess.dir_exists_absolute(path), "archive-name directory must remain untouched")
+	st.free()
+	print("PASS corrupt_main_archive_name_collisions")
+
+func _test_corrupt_main_archive_failure_and_retry() -> void:
+	var st := FaultState.new()
+	baseline(st, false)
+	var original := "[\"unique corrupt primary awaiting preservation\"]"
+	var previous_backup := saved_bytes(st)
+	check(st._write_bytes_checked(st.SAVE_BAK_PATH, previous_backup), "prepare pre-existing recovery backup")
+	check(st._write_bytes_checked(st.SAVE_PATH, original.to_utf8_buffer()), "prepare corrupt primary before failed archive")
+	st.fail_corrupt_archive = true
+	st.load_game()
+	check(FileAccess.get_file_as_string(st.SAVE_PATH) == original, "failed archive must keep the only original primary bytes")
+	check(FileAccess.get_file_as_bytes(st.SAVE_BAK_PATH) == previous_backup, "failed primary archive must not touch the recovery backup")
+	check(st.load_warning.contains("暂停自动保存") and not st.load_warning.contains("已单独保留") and st.save_error != "", "failed archive must not claim preservation succeeded")
+	st.ensure_commission()
+	check(not st.save_game(), "later direct saves must remain blocked until preservation succeeds")
+	var before: Dictionary = st.data.duplicate(true)
+	var candidate := before.duplicate(true)
+	candidate["inventory"]["meat"] = 1
+	check(not st.commit_transaction(candidate) and st.data == before, "business transactions must respect the same archive gate and roll back")
+	check(FileAccess.get_file_as_string(st.SAVE_PATH) == original and FileAccess.get_file_as_bytes(st.SAVE_BAK_PATH) == previous_backup, "home autosave and failed transactions must preserve both original files")
+	var blocked_restart := FaultState.new()
+	blocked_restart.fail_corrupt_archive = true
+	blocked_restart.load_game()
+	check(not blocked_restart.save_game() and FileAccess.get_file_as_string(st.SAVE_PATH) == original, "restarting while preservation is blocked must not overwrite the original")
+	blocked_restart.free()
+	# Archiving the primary must not make an existing rolling recovery file disposable.
+	st.fail_corrupt_archive = false
+	st.fail_recovery_archive = true
+	check(not st.save_game(), "default save must wait for the existing recovery backup to be preserved too")
+	check(corrupt_archive_contains(original) and not FileAccess.file_exists(st.SAVE_PATH), "successful primary preservation leaves its bytes in an independent archive")
+	check(FileAccess.get_file_as_bytes(st.SAVE_BAK_PATH) == previous_backup, "a second archive failure must leave the recovery backup intact")
+	st.fail_recovery_archive = false
+	check(st.save_game(), "save can be retried after archive failures clear")
+	check(corrupt_archive_contains(original) and recovery_archive_contains(previous_backup.get_string_from_utf8()), "successful retry must retain both independent recovery archives")
+	check(same_data(JSON.parse_string(saved_bytes(st).get_string_from_utf8()), st.data), "retry persists current progress only after preservation")
+	check(st.save_error == "" and not st.load_warning.contains("暂停自动保存"), "successful retry clears the blocking explanation")
+	var reloaded: Node = load("res://scripts/state.gd").new()
+	reloaded.load_game()
+	check(reloaded.save_game() and corrupt_archive_contains(original) and recovery_archive_contains(previous_backup.get_string_from_utf8()), "later startups and rolling saves keep both original archives")
+	reloaded.free()
+	st.free()
+	print("PASS corrupt_main_archive_gate_autosave_restart_and_retry")
+
 func _test_unusable_recovery_backup_protection() -> void:
 	var st := FaultState.new()
 	baseline(st, false)
@@ -349,6 +439,8 @@ func _run() -> void:
 	_test_import_schema_rejection()
 	_test_legacy_boolean_compatibility()
 	_test_unusable_recovery_backup_protection()
+	_test_corrupt_main_archive_collisions()
+	_test_corrupt_main_archive_failure_and_retry()
 	S().reset_game(true)
 	if failed > 0:
 		print("SAVE_TRANSACTION_FAIL")

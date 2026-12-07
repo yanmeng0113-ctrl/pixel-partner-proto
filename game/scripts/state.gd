@@ -17,6 +17,7 @@ var rng := RandomNumberGenerator.new()
 var load_warning: String = ""
 var save_error: String = ""
 var _recovery_backup_pending: bool = false
+var _corrupt_save_pending: bool = false
 
 signal state_changed
 
@@ -44,6 +45,7 @@ func load_game() -> void:
 	load_warning = ""
 	save_error = ""
 	_recovery_backup_pending = false
+	_corrupt_save_pending = false
 	# 平台不支持覆盖 rename 时，旧档会暂时保留为 .bak。替换/恢复中断仍能在下次启动读回。
 	var source_path := SAVE_PATH
 	var recovering_backup := not FileAccess.file_exists(SAVE_PATH) and FileAccess.file_exists(SAVE_BAK_PATH)
@@ -57,7 +59,7 @@ func load_game() -> void:
 		if recovering_backup:
 			_use_defaults_preserving_recovery("备份存档暂时无法读取。")
 			return
-		_fail_load_with_backup("存档无法打开，已尝试备份原文件并使用默认进度。")
+		_fail_load_with_backup("存档暂时无法读取。")
 		return
 	var parsed = JSON.parse_string(f.get_as_text())
 	f.close()
@@ -65,13 +67,13 @@ func load_game() -> void:
 		if recovering_backup:
 			_use_defaults_preserving_recovery("备份存档无法解析。")
 			return
-		_fail_load_with_backup("存档已损坏，已备份原文件并使用默认进度。")
+		_fail_load_with_backup("存档无法解析。")
 		return
 	if not _json_tree_valid(parsed) or not _save_schema_valid(parsed):
 		if recovering_backup:
 			_use_defaults_preserving_recovery("备份存档字段类型无效。")
 		else:
-			_fail_load_with_backup("存档字段类型无效，已备份原文件并使用默认进度。")
+			_fail_load_with_backup("存档字段类型无效。")
 		return
 	data = migrate_save(parsed)
 	var warn := _sanitize_pets()
@@ -93,7 +95,7 @@ func _use_defaults_preserving_recovery(reason: String) -> void:
 	if _archive_recovery_backup():
 		load_warning = reason + "原始备份已单独保留，当前使用默认进度；可导入已导出的存档包。"
 	else:
-		load_warning = reason + "原始备份仍保留，暂缓自动保存；可重试保存或导出当前进度。"
+		load_warning = reason + "原始备份仍保留，暂停自动保存；可重试保存或导出当前进度。"
 
 func _archive_recovery_backup() -> bool:
 	if not _recovery_backup_pending:
@@ -127,28 +129,38 @@ func migrate_save(old_data: Dictionary) -> Dictionary:
 	merged["version"] = SAVE_VERSION
 	return merged
 
-func _fail_load_with_backup(msg: String) -> void:
-	_backup_corrupt_save()
+func _fail_load_with_backup(reason: String) -> void:
 	data = default_data()
-	load_warning = msg
-	# 备份后再写入一份干净默认档，避免下次启动反复读坏档
-	save_game()
+	_corrupt_save_pending = true
+	# A remaining rolling backup may be the only recoverable progress. Preserve it
+	# independently too, before a successful default save can remove save.json.bak.
+	_recovery_backup_pending = FileAccess.file_exists(SAVE_BAK_PATH)
+	var saved := save_game()
+	if _corrupt_save_pending:
+		load_warning = reason + "原始存档仍保留，暂停自动保存；可重试保存或导入已有存档包。"
+	elif _recovery_backup_pending:
+		load_warning = reason + "原始存档已单独保留，但恢复备份尚未单独保留，暂停自动保存；请重试。"
+	elif not saved:
+		load_warning = reason + "原始存档已单独保留，但当前进度尚未写入，请重试保存或导出备份。"
+	else:
+		load_warning = reason + "原始存档已单独保留，当前使用默认进度；可导入已有存档包。"
 
-func _backup_corrupt_save() -> void:
+func _backup_corrupt_save() -> bool:
 	if not FileAccess.file_exists(SAVE_PATH):
-		return
-	var src := FileAccess.open(SAVE_PATH, FileAccess.READ)
-	if src == null:
-		return
-	var raw := src.get_buffer(src.get_length())
-	src.close()
+		return false
+	# Moving the original preserves every byte even when it cannot be read, and
+	# avoids treating a short/failed copy as a completed independent backup.
 	var ts := Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "-")
-	var bak_path := "user://save-corrupt-%s.json" % ts
-	var dst := FileAccess.open(bak_path, FileAccess.WRITE)
-	if dst == null:
-		return
-	dst.store_buffer(raw)
-	dst.close()
+	var prefix := "save-corrupt-" + ts
+	var name := prefix + ".json"
+	var suffix := 1
+	while FileAccess.file_exists("user://" + name) or DirAccess.dir_exists_absolute("user://" + name):
+		name = prefix + "-" + str(suffix) + ".json"
+		suffix += 1
+	if _rename_save_file("save.json", name) != OK:
+		return false
+	_corrupt_save_pending = false
+	return true
 
 func _merge_save(base: Dictionary, incoming: Dictionary) -> Dictionary:
 	# 以当前版本默认结构为底，按键深合并；字典递归，数组与标量以存档为准，保留玩家进度。
@@ -357,10 +369,19 @@ func _sanitize_commission() -> void:
 func save_game() -> bool:
 	# 先写临时文件；覆盖前先备份旧档，确认新档就位后再清理备份。
 	save_error = ""
+	var had_pending_archive := _corrupt_save_pending or _recovery_backup_pending
+	# Keep this gate in every save path, not just load_game: home/commission
+	# refreshes can autosave immediately after a failed recovery attempt.
+	if _corrupt_save_pending and not _backup_corrupt_save():
+		save_error = "无法单独保留原始存档，本次未写入新进度。请重试保存，原文件未改动。"
+		emit_signal("state_changed")
+		return false
 	if not _archive_recovery_backup():
 		save_error = "无法单独保留原始备份，本次未写入默认进度。请重试保存，原文件未改动。"
 		emit_signal("state_changed")
 		return false
+	if had_pending_archive:
+		load_warning = "原始异常存档已单独保留，可导入已有的存档包。"
 	if not _write_bytes_checked(SAVE_TMP_PATH, JSON.stringify(data).to_utf8_buffer()):
 		save_error = "临时存档未完整写入，原进度未替换。请重试或导出备份。"
 		emit_signal("state_changed")

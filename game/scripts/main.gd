@@ -1,7 +1,7 @@
 extends Control
 
 ## 《像素拍档》主界面与全部流程（单场景，代码构建 UI）
-## deploy-stamp: 2026-12-07-photo-mailbox
+## deploy-stamp: 2026-12-07-save-session-guards
 ## 核心循环：遇见→拍照收服→匹配已有形象→喂养培养升级→学技能→打怪探索→二段进化＋生境委托
 
 const PET_DIR := "res://assets/pets/"
@@ -784,6 +784,7 @@ func _refresh_capture() -> void:
 	_cap_show_source_choice()
 
 func _cap_clear() -> void:
+	cap_keep_btn = null
 	cap_confirm_row = null
 	cap_confirm_scroll = null
 	cap_confirm_body = null
@@ -805,6 +806,10 @@ func _cap_clear() -> void:
 	for ch in cap_stage.get_children():
 		ch.queue_free()
 	_layout_capture()
+
+func _capture_session_is_current(expected_session: int) -> bool:
+	return current_screen == "capture" and expected_session == cap_session
+
 
 func _cap_abort_session(reset_ui: bool = true) -> void:
 	# 统一作废：临时照片、识别 HTTP、匹配动画、上传回调
@@ -1404,6 +1409,7 @@ func _cap_show_confirm() -> void:
 	if cap_from_upload and (cap_unverified or cap_ai_species == ""):
 		_recog_unavailable("照片尚未识别成功")
 		return
+	var confirm_session := cap_session
 	_cap_clear()
 	cap_stage.add_child(_cap_confirm_label("识别与关键特征确认", 24, 20, Color(1.0, 0.85, 0.4)))
 
@@ -1468,13 +1474,14 @@ func _cap_show_confirm() -> void:
 		cap_sp_opt.select(sp_idx)
 	# 物种来自样本或成功识别；信号也不能反写权威状态。
 	cap_sp_opt.item_selected.connect(func(_i: int) -> void:
-		_cap_select_choice(cap_sp_opt, cap_species))
+		if _capture_session_is_current(confirm_session):
+			_cap_select_choice(cap_sp_opt, cap_species))
 	v.add_child(cap_sp_opt)
 	cap_coat_toggle = btn("修正花色", 0)
 	cap_coat_toggle.visible = _cap_can_edit_coat()
 	cap_coat_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cap_coat_toggle.pressed.connect(func() -> void:
-		if not _cap_can_edit_coat():
+		if not _capture_session_is_current(confirm_session) or not _cap_can_edit_coat():
 			return
 		cap_coat_opt.visible = not cap_coat_opt.visible
 		cap_coat_toggle.text = "收起花色选项" if cap_coat_opt.visible else "修正花色"
@@ -1517,14 +1524,18 @@ func _cap_show_confirm() -> void:
 	if _portrait_mode:
 		ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		ok.custom_minimum_size = Vector2(0, 52)
-	ok.pressed.connect(_cap_start_ritual)
+	ok.pressed.connect(func() -> void:
+		if _capture_session_is_current(confirm_session) and cap_confirm_ok == ok:
+			_cap_start_ritual())
 	brow.add_child(ok)
 	var back := btn("换一张", 100 if _portrait_mode else 140)
 	cap_confirm_back = back
 	cap_confirm_touch_buttons.append(back)
 	if _portrait_mode:
 		back.custom_minimum_size = Vector2(100, 52)
-	back.pressed.connect(_cap_show_source_choice)
+	back.pressed.connect(func() -> void:
+		if _capture_session_is_current(confirm_session) and cap_confirm_back == back:
+			_cap_abort_session(true))
 	brow.add_child(back)
 	if cap_from_upload:
 		var notice := _cap_confirm_label(UPLOAD_NOTICE, 14, 14, Color(1.0, 0.88, 0.6))
@@ -1546,8 +1557,9 @@ func _cap_rebuild_coats() -> void:
 		cap_coat = String(cap_coat_opt.get_item_metadata(idx))
 	# clear/add_item 会创建新项，每次重建都重新应用锁定。
 	_cap_set_choice_locked(cap_coat_opt, not _cap_can_edit_coat())
-	if not cap_coat_opt.item_selected.is_connected(_on_coat_selected):
-		cap_coat_opt.item_selected.connect(_on_coat_selected)
+	var on_selected := _on_coat_selected.bind(cap_session)
+	if not cap_coat_opt.item_selected.is_connected(on_selected):
+		cap_coat_opt.item_selected.connect(on_selected)
 
 func _cap_set_choice_locked(list: ItemList, locked: bool) -> void:
 	for i in list.item_count:
@@ -1566,7 +1578,9 @@ func _cap_select_choice(list: ItemList, value: String) -> void:
 func _cap_can_edit_coat() -> bool:
 	return current_screen == "capture" and cap_from_upload and not cap_unverified and cap_ai_species != ""
 
-func _on_coat_selected(i: int) -> void:
+func _on_coat_selected(i: int, expected_session: int) -> void:
+	if not _capture_session_is_current(expected_session):
+		return
 	if not _cap_can_edit_coat():
 		_cap_select_choice(cap_coat_opt, cap_coat)
 		return
@@ -1707,6 +1721,7 @@ func _font_has_char(codepoint: int) -> bool:
 func _cap_show_result() -> void:
 	if current_screen != "capture":
 		return
+	var result_session := cap_session
 	_cap_clear()
 	# 样本用稳定路径摘要；上传用字节摘要。空 hash 仍用样本路径兜底查重。
 	cap_finalize_busy = false
@@ -1806,19 +1821,22 @@ func _cap_show_result() -> void:
 	var keep := btn("收下它", 160)
 	cap_keep_btn = keep
 	keep.pressed.connect(func() -> void:
-		if cap_finalize_busy or keep.disabled:
+		if not _capture_session_is_current(result_session) or cap_keep_btn != keep or cap_finalize_busy or keep.disabled:
 			return
 		pet["name"] = _sanitize_pet_name(name_edit.text, String(sp["name"]))
-		_cap_finalize(pet))
+		_cap_finalize(pet, result_session))
 	actions.add_child(keep)
 	var drop := btn("放弃", 120)
-	drop.pressed.connect(func() -> void: _cap_abort_session(true))
+	drop.pressed.connect(func() -> void:
+		if _capture_session_is_current(result_session) and cap_keep_btn == keep:
+			_cap_abort_session(true))
 	actions.add_child(drop)
 	cap_result_scroll.resized.connect(_layout_capture)
 	_layout_capture()
 
-func _cap_finalize(pet: Dictionary) -> void:
-	if cap_finalize_busy:
+func _cap_finalize(pet: Dictionary, expected_session: int) -> void:
+	# A queued result must not commit after an import or into a later capture session.
+	if not _capture_session_is_current(expected_session) or cap_finalize_busy:
 		return
 	pet = pet.duplicate(true)
 	# 结果页与收下瞬间都再查一次，防止同样本走完两遍或双击入第二只
@@ -3481,8 +3499,12 @@ func _on_import_web_file_text(text: String) -> void:
 		return
 	if settings_layer:
 		settings_layer.visible = false
+	# Replace the save only after import commits. Normal screen teardown invalidates
+	# an active capture; also clear any inactive leftovers before showing the new save.
+	if current_screen != "capture":
+		_cap_abort_session(false)
 	_refresh_top()
-	_refresh_home()
+	show_screen("home")
 	if State.load_warning != "":
 		toast(State.load_warning, 5.0)
 	else:
