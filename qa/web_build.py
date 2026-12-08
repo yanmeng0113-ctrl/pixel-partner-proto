@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Build the checked-out commit and verify the exact Web artifact before release.
+
+Only committed game files are exported, from a fresh git archive. Both Pages
+destinations must use the same verified web/ directory; an old Release ZIP is
+never substituted for the commit tested by this workflow.
+"""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import tarfile
+import tempfile
+import zipfile
+
+from run_godot_tests import GODOT_VERSION, download_runtime, failures, isolated_env, run_process
+
+REQUIRED = {"index.html", "index.js", "index.wasm", "index.pck"}
+TEMPLATE = "game/export_templates/web_release_nothreads_megalean.zip"
+MAX_FILE = 25 * 1024 * 1024
+MAX_PCK = 15 * 1024 * 1024
+
+
+def sha256(path: Path) -> str:
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def artifact_files(directory: Path) -> dict[str, dict]:
+    result = {}
+    for path in sorted(directory.rglob("*")):
+        if path.is_symlink():
+            raise ValueError(f"Artifact may not contain symlinks: {path}")
+        if not path.is_file() or path == directory / "build-info.json":
+            continue
+        name = path.relative_to(directory).as_posix()
+        size = path.stat().st_size
+        limit = MAX_PCK if name == "index.pck" else MAX_FILE
+        if size > limit:
+            raise ValueError(f"{name} exceeds artifact size limit: {size} > {limit}")
+        result[name] = {"bytes": size, "sha256": sha256(path)}
+    if not REQUIRED.issubset(result) or any(result[name]["bytes"] == 0 for name in REQUIRED):
+        raise ValueError("Web artifact is missing a non-empty HTML, JS, WASM or PCK file")
+    return result
+
+
+def verify(directory: Path, expected_source: str, expected_tree: str | None = None) -> dict:
+    if not re.fullmatch(r"[0-9a-f]{40}", expected_source):
+        raise ValueError("Expected source must be a full commit SHA")
+    info_path = directory / "build-info.json"
+    if info_path.is_symlink():
+        raise ValueError("build-info.json may not be a symlink")
+    info = json.loads(info_path.read_text(encoding="utf-8"))
+    if not isinstance(info, dict):
+        raise ValueError("Build manifest must be an object")
+    if info.get("schema_version") != 1 or info.get("source_sha") != expected_source:
+        raise ValueError("Build source SHA does not match the approved commit")
+    if expected_tree and info.get("source_tree") != expected_tree:
+        raise ValueError("Build source tree does not match the approved tree")
+    if info.get("engine_version") != GODOT_VERSION:
+        raise ValueError("Build engine version is not the pinned Godot runtime")
+    if not re.fullmatch(r"[0-9a-f]{40}", info.get("source_tree", "")):
+        raise ValueError("Build source tree is missing")
+    if not re.fullmatch(r"[0-9a-f]{64}", info.get("template_sha256", "")):
+        raise ValueError("Build template fingerprint is missing")
+    actual = artifact_files(directory)
+    if actual != info.get("files"):
+        raise ValueError("Artifact bytes/file list differ from build-info.json")
+    html = (directory / "index.html").read_text(encoding="utf-8")
+    config_match = re.search(r"(?:const|var) GODOT_CONFIG\s*=\s*(\{[^;]+\});", html)
+    if not config_match:
+        raise ValueError("Exported HTML has no GODOT_CONFIG")
+    sizes = json.loads(config_match.group(1)).get("fileSizes", {})
+    for name in ("index.wasm", "index.pck"):
+        if sizes.get(name) != actual[name]["bytes"]:
+            raise ValueError(f"Exported HTML declares the wrong size for {name}")
+    return info
+
+
+def git(repo: Path, *args: str) -> str:
+    return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+
+
+def build(repo: Path, output: Path, log_dir: Path, godot: Path | None) -> dict:
+    source = git(repo, "rev-parse", "HEAD")
+    tree = git(repo, "rev-parse", "HEAD^{tree}")
+    if git(repo, "status", "--porcelain", "--untracked-files=all", "--", "game"):
+        raise ValueError("Commit game/ changes before building; working-tree tests must not release an older HEAD")
+    if output.exists() and any(output.iterdir()):
+        raise ValueError("Output directory must be empty; use a fresh path")
+    output.mkdir(parents=True, exist_ok=True)
+    log_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="pixel-partner-web-build-") as temporary:
+        work = Path(temporary)
+        archive = work / "source.tar"
+        subprocess.run(
+            ["git", "-C", str(repo), "archive", "--format=tar", "--output", str(archive), source, "game"],
+            check=True,
+        )
+        with tarfile.open(archive) as package:
+            for member in package.getmembers():
+                if not (member.isfile() or member.isdir()) or not (member.name == "game" or member.name.startswith("game/")):
+                    raise ValueError("Unexpected entry in game source archive")
+            package.extractall(work, filter="data")
+        project = work / "game"
+        template_hash = sha256(work / TEMPLATE)
+        binary = godot.resolve() if godot else download_runtime(work / "runtime")
+        env = isolated_env(work / "user")
+        version = run_process([str(binary), "--version"], work, env, 15, log_dir / "version.log")
+        if failures(version) or version.output.strip() != GODOT_VERSION:
+            raise ValueError("Web build requires the pinned official Godot 4.4.1 runtime")
+        web = output / "web"
+        web.mkdir()
+        commands = [
+            ("import", [str(binary), "--headless", "--editor", "--path", str(project), "--import"], 180),
+            ("export", [str(binary), "--headless", "--path", str(project), "--export-release", "Web", str(web / "index.html")], 180),
+        ]
+        for name, command, timeout in commands:
+            result = run_process(command, project, env, timeout, log_dir / f"{name}.log")
+            errors = failures(result)
+            if errors:
+                raise ValueError(f"Godot {name} failed: " + "; ".join(errors))
+        # Native Godot and DOM stubs do not exercise the custom Web template's
+        # bridge ABI. Check the archived scripts against these exact JS/WASM
+        # bytes before a package can be stamped, uploaded or deployed.
+        bridge = subprocess.run(
+            ["node", str(repo / "qa/check-web-runtime-bridge.cjs"), str(project), str(web)],
+            capture_output=True, text=True, timeout=30,
+        )
+        (log_dir / "web-runtime-bridge.log").write_text(bridge.stdout + bridge.stderr, encoding="utf-8")
+        if bridge.returncode:
+            raise ValueError("Exported Web JavaScriptBridge ABI failed: " + (bridge.stderr or bridge.stdout).strip())
+        # Exercise the exported pack from an empty directory: original JPGs
+        # must not leak in from the source checkout and hide resource remaps.
+        pack_runtime = work / "pack-runtime"
+        pack_runtime.mkdir()
+        result = run_process(
+            [str(binary), "--headless", "--path", str(pack_runtime), "--main-pack", str(web / "index.pck"),
+             "--script", str(repo / "qa/exported_save_smoke.gd")],
+            pack_runtime, isolated_env(work / "pack-user"), 60, log_dir / "exported-save-smoke.log",
+        )
+        errors = failures(result, "EXPORTED_SAVE_SMOKE_PASS")
+        if errors:
+            raise ValueError("Exported pack save/resource smoke failed: " + "; ".join(errors))
+        checked = subprocess.run(
+            ["node", str(repo / "qa/check-export-html.js"), str(web / "index.html")],
+            capture_output=True, text=True, timeout=30,
+        )
+        (log_dir / "html-check.log").write_text(checked.stdout + checked.stderr, encoding="utf-8")
+        if checked.returncode:
+            raise ValueError("Exported HTML startup structure failed validation")
+        info = {
+            "schema_version": 1,
+            "source_sha": source,
+            "source_tree": tree,
+            "engine_version": GODOT_VERSION,
+            "template_path": TEMPLATE,
+            "template_sha256": template_hash,
+            "built_at_utc": datetime.now(timezone.utc).isoformat(),
+            "files": artifact_files(web),
+        }
+        (web / "build-info.json").write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        verify(web, source, tree)
+        bundle = output / "build.zip"
+        with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zipped:
+            for path in sorted(web.rglob("*")):
+                if path.is_file():
+                    zipped.write(path, "web/" + path.relative_to(web).as_posix())
+        receipt = {
+            "source_sha": source, "source_tree": tree, "zip_sha256": sha256(bundle),
+            "zip_bytes": bundle.stat().st_size, "build_info_sha256": sha256(web / "build-info.json"),
+        }
+        (output / "build-receipt.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+        return receipt
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_subparsers(dest="mode", required=True)
+    builder = modes.add_parser("build")
+    builder.add_argument("--output", type=Path, required=True)
+    builder.add_argument("--log-dir", type=Path, required=True)
+    builder.add_argument("--godot", type=Path)
+    checker = modes.add_parser("verify")
+    checker.add_argument("--directory", type=Path, required=True)
+    checker.add_argument("--expected-source", required=True)
+    checker.add_argument("--expected-tree")
+    args = parser.parse_args()
+    try:
+        if args.mode == "build":
+            repo = Path(__file__).resolve().parents[1]
+            receipt = build(repo, args.output.resolve(), args.log_dir.resolve(), args.godot)
+            print(json.dumps(receipt, indent=2))
+        else:
+            info = verify(args.directory.resolve(), args.expected_source, args.expected_tree)
+            print(f"WEB_BUILD_VERIFIED source={info['source_sha']} files={len(info['files'])}")
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, tarfile.TarError, zipfile.BadZipFile) as error:
+        print(f"WEB_BUILD_FAIL: {error}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -34,6 +34,7 @@ export const SOLID_BYTES_PER_PIXEL = 0.02;
 export const ALLOWED_ORIGIN_EXACT = [
   "https://yanmeng0113-ctrl.github.io",
   "https://pixel-partner-proto.pages.dev",
+  "https://pr31-mobile-preview.pixel-partner-proto.pages.dev",
 ];
 
 export const PROMPT = [

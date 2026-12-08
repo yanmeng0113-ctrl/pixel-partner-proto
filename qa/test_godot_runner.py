@@ -63,6 +63,20 @@ class GodotRunnerTests(unittest.TestCase):
             self.assertIn("config/use_custom_user_dir=true", (target / "project.godot").read_text())
             self.assertEqual((game / "project.godot").read_text(), original)
 
+    def test_selected_transaction_test_copies_its_dynamic_helper(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repo = root / "repo"
+            (repo / "game").mkdir(parents=True)
+            (repo / "qa").mkdir()
+            (repo / "game/project.godot").write_text('[application]\nconfig/name="Fixture"\n')
+            for name in ("save_transaction_test.gd", "save_transaction_main.gd"):
+                (repo / "qa" / name).write_text(name)
+            runner.prepare_project(repo, root / "copy", ["save_transaction_test"])
+            self.assertEqual(
+                (root / "copy/qa/save_transaction_main.gd").read_text(), "save_transaction_main.gd",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

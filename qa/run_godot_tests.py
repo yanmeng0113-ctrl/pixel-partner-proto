@@ -38,7 +38,16 @@ TESTS = {
     "save_hardening_test": "SAVE_HARDENING_PASS",
     "round1_trust_test": "ROUND1_TRUST_PASS",
     "bootfix_capture_import_test": "BOOTFIX_CAPTURE_IMPORT_PASS",
+    "upload_mailbox_test": "UPLOAD_MAILBOX_PASS",
     "sample_capture_flow_test": "SAMPLE_CAPTURE_FLOW_PASS",
+    "save_transaction_test": "SAVE_TRANSACTION_PASS",
+    "import_session_boundary_test": "IMPORT_SESSION_BOUNDARY_PASS",
+    "mobile_layout_test": "MOBILE_LAYOUT_PASS",
+}
+TEST_SUPPORT = {
+    "save_transaction_test": ["save_transaction_main.gd"],
+    "import_session_boundary_test": ["import_session_boundary_main.gd"],
+    "upload_mailbox_test": ["upload_mailbox_main.gd"],
 }
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 SCRIPT_ERROR = re.compile(r"SCRIPT ERROR:|\b(?:Parse|Parser|Compile) Error:", re.IGNORECASE)
@@ -152,6 +161,8 @@ def prepare_project(repo: Path, project: Path, tests: list[str]) -> None:
     (project / "qa").mkdir()
     for name in tests:
         shutil.copy2(repo / "qa" / f"{name}.gd", project / "qa" / f"{name}.gd")
+        for support in TEST_SUPPORT.get(name, []):
+            shutil.copy2(repo / "qa" / support, project / "qa" / support)
     isolate_project(project, "import")
 
 

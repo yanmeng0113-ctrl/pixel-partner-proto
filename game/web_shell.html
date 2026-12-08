@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<!-- deploy-stamp:2026-12-07-confirm-upload -->
+<!-- deploy-stamp:2026-12-07-save-session-guards -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
 <title>$GODOT_PROJECT_NAME</title>
@@ -100,6 +100,65 @@ body {
 .pp-warn { color: #ffb4a0; }
 .pp-err { color: #ff8a80; font-weight: 600; }
 
+#pp-photo-overlay {
+	display: none;
+	position: fixed;
+	inset: 0;
+	z-index: 10060;
+	align-items: flex-start;
+	justify-content: center;
+	background: rgba(8, 12, 22, 0.78);
+	padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+	box-sizing: border-box;
+	overflow-y: auto;
+	touch-action: pan-y;
+	pointer-events: auto;
+}
+#pp-photo-overlay.open { display: flex; }
+#pp-photo-card {
+	/* Auto margins center short cards but never put tall content above the scroll origin. */
+	margin: auto 0;
+	width: min(420px, 100%);
+	box-sizing: border-box;
+	background: #182236;
+	border: 1px solid #3a4b6a;
+	border-radius: 14px;
+	padding: 20px;
+	box-shadow: 0 12px 40px rgba(0,0,0,.45);
+}
+#pp-photo-card h2 { margin: 0 0 12px; font-size: 20px; color: #ffd27a; }
+#pp-photo-card p { margin: 10px 0 14px; font-size: 14px; line-height: 1.5; }
+#pp-photo-label { display: block; margin: 14px 0 8px; font-size: 16px; font-weight: 600; }
+#pp_file_input {
+	/* Keep the actual file control visible and tappable; no synthetic click is needed. */
+	display: block;
+	width: 100%;
+	min-height: 48px;
+	box-sizing: border-box;
+	border: 1px solid #6aa8ff;
+	border-radius: 8px;
+	background: #22314b;
+	color: #e8ecf5;
+	font: inherit;
+	font-size: 16px;
+	padding: 8px;
+	cursor: pointer;
+}
+#pp_file_input:focus-visible { outline: 2px solid #ffd27a; outline-offset: 3px; }
+#pp-photo-status { color: #b9c8e1; }
+#pp-photo-cancel {
+	width: 100%;
+	min-height: 44px;
+	appearance: none;
+	border: 1px solid #52647e;
+	border-radius: 8px;
+	background: #2a354d;
+	color: #e8ecf5;
+	font: inherit;
+	font-size: 16px;
+	cursor: pointer;
+}
+
 #pp-import-overlay {
 	display: none;
 	position: fixed;
@@ -173,43 +232,6 @@ body {
 	background: #1e2a44;
 }
 
-
-#pp-photo-overlay {
-	position: fixed; inset: 0; z-index: 50;
-	display: none; align-items: center; justify-content: center;
-	background: rgba(8,12,22,.72); padding: 16px;
-}
-#pp-photo-overlay.open { display: flex; }
-#pp-photo-card {
-	width: min(420px, 100%);
-	background: #162033; border: 1px solid #3a4b6a; border-radius: 14px;
-	padding: 18px 16px 16px; color: #e8ecf5;
-	box-shadow: 0 16px 40px rgba(0,0,0,.45);
-	pointer-events: auto;
-}
-#pp-photo-card h2 { margin: 0 0 10px; font-size: 20px; color: #ffd27a; }
-#pp-photo-card p { margin: 8px 0 12px; font-size: 14px; line-height: 1.5; color: #b9c8e1; }
-#pp-photo-actions { position: relative; display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
-#pp-photo-input {
-	position: absolute;
-	width: 1px; height: 1px; padding: 0; margin: -1px;
-	overflow: hidden; clip: rect(0,0,0,0); clip-path: inset(50%);
-	white-space: nowrap; border: 0;
-}
-#pp-photo-pick {
-	display: inline-flex; align-items: center; justify-content: center;
-	appearance: none; border: 0; border-radius: 10px;
-	padding: 12px 16px; font: inherit; font-size: 16px; font-weight: 600;
-	cursor: pointer; pointer-events: auto;
-	background: linear-gradient(90deg, #6aa8ff, #9b7bff); color: #0f1420;
-}
-#pp-photo-cancel {
-	appearance: none; border: 0; border-radius: 10px;
-	padding: 10px 16px; font: inherit; font-size: 15px; cursor: pointer;
-	background: #2a354d; color: #e8ecf5;
-}
-#pp-photo-status { min-height: 1.2em; color: #9eb0cc; font-size: 13px; }
-
 #pp-import-entry {
 	/* 避开竖屏确认页左下「确认无误」；仍保留入口，不删 */
 	position: fixed;
@@ -262,17 +284,14 @@ $GODOT_HEAD_INCLUDE
 	<p id="pp-fail" class="pp-err" hidden></p>
 </div>
 
-
 <div id="pp-photo-overlay" aria-hidden="true">
 	<div id="pp-photo-card" role="dialog" aria-modal="true" aria-labelledby="pp-photo-title">
 		<h2 id="pp-photo-title">上传我的照片</h2>
-		<p>点下面的「选择照片」从相册选取（不要依赖隐藏点击）。请使用不含人物面孔、你有权上传的宠物照片；支持 JPEG / PNG / WebP。</p>
-		<div id="pp-photo-actions">
-			<input type="file" id="pp-photo-input" accept="image/jpeg,image/png,image/webp,image/*">
-			<label for="pp-photo-input" id="pp-photo-pick">选择照片</label>
-			<button type="button" id="pp-photo-cancel">取消 · 返回游戏</button>
-		</div>
+		<p id="pp-photo-help">点下面的文件选择框，从相册选照片或拍照。请使用不含人物面孔、你有权上传的宠物照片，支持 JPEG、PNG、WebP；HEIC 会先尝试由浏览器读取。</p>
+		<label id="pp-photo-label" for="pp_file_input">选择照片或拍照</label>
+		<div id="pp-photo-input-slot"></div>
 		<p id="pp-photo-status" role="status" aria-live="polite"></p>
+		<button type="button" id="pp-photo-cancel">取消 · 返回游戏</button>
 	</div>
 </div>
 
@@ -459,6 +478,20 @@ const engine = new Engine(GODOT_CONFIG);
 
 	let active = false;
 	let settled = false;
+	let generation = 0;
+	let readSerial = 0;
+	let reader = null;
+	// Full JSON including base64 photos, matching the GDScript import entry.
+	const MAX_IMPORT_BUNDLE_BYTES = 128 * 1024 * 1024;
+
+	function abortRead() {
+		readSerial += 1;
+		const old = reader;
+		reader = null;
+		if (!old) return;
+		old.onload = null; old.onerror = null; old.onabort = null;
+		try { if (old.readyState === 1) old.abort(); } catch (e) {}
+	}
 
 	function blurImportFocus() {
 		try {
@@ -477,16 +510,20 @@ const engine = new Engine(GODOT_CONFIG);
 		try { input.value = ''; } catch (e) {}
 	}
 
-	function finish(kind, payload) {
-		if (settled) return;
+	function finish(kind, payload, expectedGeneration = generation) {
+		if (expectedGeneration !== generation || !active || settled) return;
 		settled = true;
 		active = false;
+		abortRead();
 		hideOverlayChrome();
 		// 信箱：Godot Timer 轮询读取；禁止调用 create_callback 对象
 		try {
 			if (kind === 'ok') {
 				window.__pp_import_event = 'ok';
 				window.__pp_import_payload = (payload == null) ? '' : String(payload);
+			} else if (kind === 'error') {
+				window.__pp_import_event = 'error';
+				window.__pp_import_payload = String(payload || '存档文件读取失败，请重新选择。');
 			} else {
 				window.__pp_import_event = 'cancel';
 				window.__pp_import_payload = '';
@@ -496,6 +533,9 @@ const engine = new Engine(GODOT_CONFIG);
 	}
 
 	function acceptJsonFile(f) {
+		if (!active || settled) return;
+		const ownGeneration = generation;
+		abortRead();
 		if (!f) {
 			finish('cancel');
 			return;
@@ -504,13 +544,25 @@ const engine = new Engine(GODOT_CONFIG);
 		const type = String(f.type || '').toLowerCase();
 		const okType = !type || type.indexOf('json') >= 0 || type === 'text/plain' || type === 'application/octet-stream';
 		if (!okType && !name.endsWith('.json')) {
-			finish('cancel');
+			finish('error', '请选择之前导出的 JSON 存档包。', ownGeneration);
+			return;
+		}
+		if (!Number.isFinite(f.size) || f.size < 0 || f.size > MAX_IMPORT_BUNDLE_BYTES) {
+			finish('error', '存档包超过 128 MiB 或文件大小无效，原进度未改动。', ownGeneration);
 			return;
 		}
 		const r = new FileReader();
-		r.onload = function () { finish('ok', r.result); };
-		r.onerror = function () { finish('cancel'); };
-		r.readAsText(f);
+		reader = r;
+		const ownRead = readSerial;
+		function isCurrentRead() {
+			return active && !settled && generation === ownGeneration && readSerial === ownRead && reader === r;
+		}
+		r.onload = function () { if (isCurrentRead()) finish('ok', r.result, ownGeneration); };
+		r.onerror = function () { if (isCurrentRead()) finish('error', '存档文件读取失败，请重新选择。', ownGeneration); };
+		r.onabort = function () { if (isCurrentRead()) finish('cancel', '', ownGeneration); };
+		try { r.readAsText(f); } catch (e) {
+			if (isCurrentRead()) finish('error', '存档文件读取失败，请重新选择。', ownGeneration);
+		}
 	}
 
 	window.__pp_import_event = '';
@@ -520,6 +572,8 @@ const engine = new Engine(GODOT_CONFIG);
 	window.__PP_beginImportSave = function () {
 		if (!overlay || !input || !cancelBtn) return 'missing';
 		if (!window.__PP_importReady) return 'not_ready';
+		generation += 1;
+		abortRead();
 		settled = false;
 		active = true;
 		try { input.value = ''; } catch (e) {}
@@ -539,6 +593,8 @@ const engine = new Engine(GODOT_CONFIG);
 		}
 		settled = true;
 		active = false;
+		generation += 1;
+		abortRead();
 		hideOverlayChrome();
 		return 'idle';
 	};
@@ -563,146 +619,6 @@ const engine = new Engine(GODOT_CONFIG);
 	};
 
 	// 引擎未启用前保持禁用/隐藏，避免加载失败屏上误点
-
-	// ---- 照片上传：可见 label + 信箱（禁止 hidden input.click / create_callback）----
-	const photoOverlay = document.getElementById('pp-photo-overlay');
-	const photoCard = document.getElementById('pp-photo-card');
-	const photoInput = document.getElementById('pp-photo-input');
-	const photoPick = document.getElementById('pp-photo-pick');
-	const photoCancel = document.getElementById('pp-photo-cancel');
-	const photoStatus = document.getElementById('pp-photo-status');
-	let photoActive = false;
-
-	window.__pp_photo_event = '';
-	window.__pp_photo_payload = '';
-	window.__pp_photo_busy_flag = '';
-
-	function blurPhotoFocus() {
-		try {
-			const ae = document.activeElement;
-			if (ae && typeof ae.blur === 'function') ae.blur();
-		} catch (e) {}
-	}
-	function finishPhoto(kind, payload) {
-		try {
-			if (kind === 'ok') {
-				window.__pp_photo_event = 'ok';
-				window.__pp_photo_payload = (payload == null) ? '' : String(payload);
-			} else {
-				window.__pp_photo_event = 'cancel';
-				window.__pp_photo_payload = '';
-			}
-			window.__pp_photo_busy_flag = '';
-		} catch (e) {}
-		photoActive = false;
-		if (photoStatus) photoStatus.textContent = '';
-		if (photoInput) photoInput.value = '';
-		blurPhotoFocus();
-		if (photoOverlay) {
-			photoOverlay.classList.remove('open');
-			photoOverlay.setAttribute('aria-hidden', 'true');
-		}
-	}
-	async function ppEncodeOriented(file) {
-		var maxSide = 1280;
-		try {
-			var bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
-			var sc = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
-			var w = Math.max(1, Math.round(bmp.width * sc));
-			var h = Math.max(1, Math.round(bmp.height * sc));
-			var canvas = document.createElement('canvas');
-			canvas.width = w; canvas.height = h;
-			canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
-			if (bmp.close) bmp.close();
-			return canvas.toDataURL('image/jpeg', 0.85).split(',')[1] || '';
-		} catch (e1) {
-			try {
-				var bmp2 = await createImageBitmap(file);
-				var sc2 = Math.min(1, maxSide / Math.max(bmp2.width, bmp2.height));
-				var w2 = Math.max(1, Math.round(bmp2.width * sc2));
-				var h2 = Math.max(1, Math.round(bmp2.height * sc2));
-				var c2 = document.createElement('canvas');
-				c2.width = w2; c2.height = h2;
-				c2.getContext('2d').drawImage(bmp2, 0, 0, w2, h2);
-				if (bmp2.close) bmp2.close();
-				return c2.toDataURL('image/jpeg', 0.85).split(',')[1] || '';
-			} catch (e2) {
-				throw new Error('decode_fallback_disabled');
-			}
-		}
-	}
-
-	window.__PP_beginPhotoUpload = function () {
-		if (!photoOverlay || !photoInput) return 'failed';
-		photoActive = true;
-		window.__pp_photo_event = '';
-		window.__pp_photo_payload = '';
-		window.__pp_photo_busy_flag = '1';
-		if (photoStatus) photoStatus.textContent = '请点「选择照片」打开系统相册（不要点游戏外空白处）。';
-		photoInput.value = '';
-		// 绝不设置 capture：避免 iOS 强制相机
-		try { photoInput.removeAttribute('capture'); } catch (e) {}
-		photoOverlay.classList.add('open');
-		photoOverlay.setAttribute('aria-hidden', 'false');
-		return 'ok';
-	};
-	window.__PP_cancelPhotoUpload = function () {
-		if (!photoActive && !(photoOverlay && photoOverlay.classList.contains('open'))) return 'idle';
-		finishPhoto('cancel');
-		return 'ok';
-	};
-	window.__PP_photoOverlayOpen = function () {
-		return (photoOverlay && photoOverlay.classList.contains('open')) ? '1' : '0';
-	};
-	window.__PP_photoUploadActive = function () {
-		return photoActive ? '1' : '0';
-	};
-
-	if (photoCancel) {
-		photoCancel.addEventListener('click', function () {
-			finishPhoto('cancel');
-		});
-	}
-	if (photoOverlay) {
-		photoOverlay.addEventListener('click', function (e) {
-			if (e.target === photoOverlay) finishPhoto('cancel');
-		});
-	}
-	document.addEventListener('keydown', function (e) {
-		if (!photoOverlay || !photoOverlay.classList.contains('open')) return;
-		if (e.key === 'Escape' || e.key === 'Esc') {
-			e.preventDefault();
-			finishPhoto('cancel');
-		}
-	});
-	if (photoInput) {
-		photoInput.addEventListener('change', async function () {
-			const f = photoInput.files && photoInput.files[0];
-			if (!f) {
-				finishPhoto('cancel');
-				return;
-			}
-			const name = (f.name || '').toLowerCase();
-			const type = (f.type || '').toLowerCase();
-			if (type.indexOf('heic') >= 0 || type.indexOf('heif') >= 0 || name.endsWith('.heic') || name.endsWith('.heif')) {
-				if (photoStatus) photoStatus.textContent = '暂不支持 HEIC/HEIF，请改用 JPEG 或 PNG。';
-				finishPhoto('ok', '__ERR_HEIC__');
-				return;
-			}
-			if (photoStatus) photoStatus.textContent = '正在处理照片…';
-			try {
-				const b64 = await ppEncodeOriented(f);
-				finishPhoto('ok', b64);
-			} catch (err) {
-				finishPhoto('ok', '__ERR_DECODE__');
-			}
-		});
-		photoInput.addEventListener('cancel', function () {
-			finishPhoto('cancel');
-		});
-	}
-
-
 	window.__PP_setImportEntryEnabled(false);
 
 	// 可见 label[for] 激活视觉隐藏的 file input；不要绑阻断原生选文件的脚本

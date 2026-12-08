@@ -248,11 +248,13 @@ func _flows() -> bool:
 	clone["name"] = "DOUBLE-CLICK"
 	clone["photo_hash"] = expected_hash
 	clone["photo"] = "res://samples/" + SAMPLE_FILE
+	main.show_screen("capture")
 	main.cap_from_upload = false
 	main.cap_photo_ref = "res://samples/" + SAMPLE_FILE
 	main.cap_finalize_busy = false
-	main._cap_finalize(clone)
-	main._cap_finalize(clone)
+	var duplicate_session: int = main.cap_session
+	main._cap_finalize(clone, duplicate_session)
+	main._cap_finalize(clone, duplicate_session)
 	if not _check(S().pets().size() == 1, "double finalize on same sample must not add a second pet"):
 		return false
 	print("PASS sample_double_finalize_blocked")
