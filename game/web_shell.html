@@ -287,7 +287,7 @@ $GODOT_HEAD_INCLUDE
 	<div id="pp-bar"><i id="pp-bar-fill"></i></div>
 	<div id="pp-status">准备中…</div>
 	<p id="pp-gl" class="pp-warn" hidden>当前环境缺少 WebGL2，无法运行本游戏（这是浏览器/环境限制，不是资源下载失败）。请换用较新的 Chrome / Safari / Edge，或在支持 WebGL2 的设备上打开。</p>
-	<p id="pp-fail" class="pp-err" hidden></p>
+	<p id="pp-fail" class="pp-err" role="alert" hidden></p>
 	<button type="button" id="pp-boot-retry" hidden>重新加载</button>
 </div>
 
@@ -413,7 +413,7 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 				failEl.hidden = false;
 				failEl.textContent = text;
 			}
-			if (statusEl) statusEl.classList.add('pp-err');
+			if (statusEl && failEl) statusEl.hidden = true;
 		}
 	}
 
