@@ -9,7 +9,7 @@ const { test } = require('node:test');
 
 const root = process.env.PP_WEB_TEST_SOURCE_ROOT || path.resolve(__dirname, '..');
 const gd = fs.readFileSync(path.join(root, 'game/scripts/main.gd'), 'utf8');
-const html = fs.readFileSync(path.join(root, 'game/web_shell.html'), 'utf8');
+const html = fs.readFileSync(path.join(root, 'game/web_shell.html'), 'utf8').replace(/\r\n/g, '\n');
 function inlineGdJs(name) {
   const start = gd.indexOf(`func ${name}(`);
   assert.ok(start >= 0, `missing ${name}`);
@@ -26,6 +26,32 @@ const importStart = html.indexOf("(function () {\n\tconst overlay = document.get
 assert.ok(importStart >= 0, 'missing import shell IIFE');
 const importJs = html.slice(importStart, html.indexOf('</script>', importStart));
 const flush = () => new Promise(resolve => setImmediate(resolve));
+
+test('a missing engine script leaves a visible retry and one click reloads', () => {
+  const start = html.indexOf("(function () {\n\tconst statusOverlay = ");
+  assert.ok(start > 0 && start < importStart);
+  const elements = new Map();
+  function getElementById(id) {
+    if (!elements.has(id)) {
+      elements.set(id, {
+        hidden: true, style: {}, classList: { add() {} }, appendChild() {},
+        addEventListener(event, cb) { this[event] = cb; },
+      });
+    }
+    return elements.get(id);
+  }
+  let reloads = 0;
+  vm.runInNewContext(html.slice(start, importStart), {
+    document: { getElementById, createTextNode: text => text, createElement: () => ({}) },
+    console: { error() {} }, window: { location: { reload() { reloads += 1; } } },
+  });
+  const retry = getElementById('pp-boot-retry');
+  assert.equal(retry.hidden, false);
+  assert.match(getElementById('pp-status').textContent, /引擎未能加载/);
+  assert.equal(reloads, 0);
+  retry.click();
+  assert.equal(reloads, 1);
+});
 
 function uploadHarness(options = {}) {
   const nodes = new Map(), requests = [], received = [], closed = [], images = [], urls = [], canvases = [];
