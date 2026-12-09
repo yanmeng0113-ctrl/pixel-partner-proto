@@ -468,7 +468,7 @@ func commit_transaction(candidate: Dictionary) -> bool:
 		emit_signal("state_changed")
 	return saved
 
-func commit_pet_update(pet: Dictionary, inventory_delta: Dictionary = {}) -> bool:
+func commit_pet_update(pet: Dictionary, inventory_delta: Dictionary = {}, fed: bool = false) -> bool:
 	var candidate := data.duplicate(true)
 	var found := false
 	for i in candidate["pets"].size():
@@ -485,6 +485,9 @@ func commit_pet_update(pet: Dictionary, inventory_delta: Dictionary = {}) -> boo
 			save_error = "资源不足，本次操作未扣除任何物品。"
 			return false
 		candidate["inventory"][key] = amount
+	if fed:
+		candidate["commission"] = _commission_snapshot(candidate["commission"])
+		candidate["commission"]["fed"] = true
 	return commit_transaction(candidate)
 
 func commit_capture(pet: Dictionary) -> bool:
@@ -554,33 +557,35 @@ func find_pet_by_photo_ref(photo_ref: String) -> Dictionary:
 			return p
 	return {}
 
-func reset_game(clear_uploads: bool = false) -> void:
-	# 清空前备份原存档（重置确认后可见）；不清除 device_salt
-	if FileAccess.file_exists(SAVE_PATH):
-		var src := FileAccess.open(SAVE_PATH, FileAccess.READ)
-		if src:
-			var raw := src.get_buffer(src.get_length())
-			src.close()
-			var bak := FileAccess.open(SAVE_RESET_BAK_PATH, FileAccess.WRITE)
-			if bak:
-				bak.store_buffer(raw)
-				bak.close()
-	data = default_data()
-	if clear_uploads:
-		_clear_uploads()
-	save_game()
+func reset_game(clear_uploads: bool = false) -> bool:
+	# Preserve the previous save before committing defaults. Photos are removed last.
+	var source := SAVE_PATH if FileAccess.file_exists(SAVE_PATH) else SAVE_BAK_PATH
+	if FileAccess.file_exists(source):
+		var file := FileAccess.open(source, FileAccess.READ)
+		if file == null:
+			save_error = "无法读取原存档，已取消重置。"
+			return false
+		var length := file.get_length()
+		var raw := file.get_buffer(length)
+		var complete := file.get_error() == OK and raw.size() == length
+		file.close()
+		var temp := SAVE_RESET_BAK_PATH + ".tmp"
+		if not complete or not _write_bytes_checked(temp, raw) or _rename_save_file(temp.get_file(), SAVE_RESET_BAK_PATH.get_file()) != OK:
+			DirAccess.remove_absolute(temp)
+			save_error = "无法备份原存档，已取消重置。"
+			return false
+	if not commit_transaction(default_data()):
+		return false
+	if clear_uploads and DirAccess.dir_exists_absolute(UPLOAD_DIR):
+		var dir := DirAccess.open(UPLOAD_DIR)
+		if dir == null:
+			save_error = "进度已重置，照片目录未能清理。"
+		else:
+			for filename in dir.get_files():
+				if dir.remove(filename) != OK:
+					save_error = "进度已重置，部分照片未能删除。"
+	return true
 
-func _clear_uploads() -> void:
-	var da := DirAccess.open(UPLOAD_DIR)
-	if da == null:
-		return
-	da.list_dir_begin()
-	var n := da.get_next()
-	while n != "":
-		if n != "." and n != "..":
-			da.remove(n)
-		n = da.get_next()
-	da.list_dir_end()
 
 func list_upload_files() -> Array:
 	var out: Array = []
@@ -669,7 +674,7 @@ func _save_schema_valid(save: Dictionary) -> bool:
 		return false
 	if not _fields_match_schema(save.get("inventory", {}), defaults["inventory"]) or not _fields_match_schema(save.get("pity", {}), defaults["pity"]):
 		return false
-	if not _fields_match_schema(save.get("commission", {}), {"date": "", "idx": 0, "next_idx": 0, "done": false, "claimed": false}, ["done", "claimed"]):
+	if not _fields_match_schema(save.get("commission", {}), {"date": "", "idx": 0, "next_idx": 0, "done": false, "claimed": false, "fed": false, "won": false}, ["done", "claimed"]):
 		return false
 	for flag in save.get("dex", {}).values():
 		if typeof(flag) != TYPE_BOOL:
@@ -825,8 +830,8 @@ func _inventory_sane() -> bool:
 func pets() -> Array:
 	return data["pets"]
 
-func get_pet(pid: String) -> Dictionary:
-	for p in data["pets"]:
+func get_pet(pid: String, source: Dictionary = {}) -> Dictionary:
+	for p in source.get("pets", data["pets"]):
 		if p["id"] == pid:
 			return p
 	return {}
@@ -918,10 +923,13 @@ func commission_idx_for_date(date_str: String) -> int:
 		h = ((h << 5) - h + date_str.unicode_at(i)) & 0x7fffffff
 	return int(h % GameData.COMMISSIONS.size())
 
+func _next_date(date: String) -> String:
+	# Advance a local calendar date, independent of time zone and DST.
+	return Time.get_date_string_from_unix_time(Time.get_unix_time_from_datetime_string(date) + 86400)
+
 func tomorrow_str() -> String:
-	var unix := Time.get_unix_time_from_system() + 86400
-	var d := Time.get_date_dict_from_unix_time(int(unix))
-	return "%04d-%02d-%02d" % [d["year"], d["month"], d["day"]]
+	return _next_date(today_str())
+
 
 func ensure_commission() -> Dictionary:
 	var previous: Dictionary = data.get("commission", {})
@@ -932,14 +940,28 @@ func ensure_commission() -> Dictionary:
 	return c
 
 func _commission_snapshot(previous: Dictionary) -> Dictionary:
-	var c: Dictionary = previous.duplicate(true)
-	if c.get("date", "") != today_str():
-		var idx: int = commission_idx_for_date(today_str())
-		var next_idx: int = commission_idx_for_date(tomorrow_str())
-		c = {"date": today_str(), "idx": idx, "next_idx": next_idx, "done": false, "claimed": false}
-	elif not c.has("next_idx"):
-		c["next_idx"] = commission_idx_for_date(tomorrow_str())
+	var date := today_str()
+	var c := previous.duplicate(true)
+	if c.get("date", "") != date:
+		c = {"date": date, "idx": commission_idx_for_date(date), "done": false, "claimed": false}
+	c["next_idx"] = commission_idx_for_date(_next_date(date))
 	return c
+
+func claim_commission(date: String) -> bool:
+	var c := _commission_snapshot(data.get("commission", {}))
+	if c["date"] != date or not c.get("done", false) or c.get("claimed", false):
+		save_error = "当前没有可领取的委托奖励。"
+		return false
+	var candidate := data.duplicate(true)
+	c["claimed"] = true
+	candidate["commission"] = c
+	candidate["inventory"]["evo_mat"] += 2
+	var pet := get_pet(String(active_pet().get("id", "")), candidate)
+	if not pet.is_empty():
+		pet["bond"] += 10
+		pet["tendency"]["spirit"] += 1
+	return commit_transaction(candidate)
+
 
 func commission_matches(pet: Dictionary) -> bool:
 	return _matches_commission(pet, ensure_commission())

@@ -60,7 +60,7 @@ Cloudflare 账号按 standard / 未读到付费计划处理，不用需付费的
 计数存在一个 SQLite Durable Object 里（免费版可用；免费额度包括每天 10 万次 DO 请求、10 万行写入等，日切 UTC 00:00 / 北京时间 08:00）。不写 Workers KV，因此不受免费版约 1000 次/天的 KV 写入上限影响。
 
 - 单 IP：每分钟 8 次、每天 40 次。IPv6 按 `/64` 聚合。所有通过来源检查的 `POST /recognize` 都计数（含预检拒绝）。
-- 全站共同日预算：每天 80 次实际调用 Workers AI。预检拒绝不计入该预算。超限返回 429 / `budget`。
+- 全站共同日预算：每天 80 次实际调用视觉模型（公开站点为 Kimi）。预检拒绝不计入该预算。超限返回 429 / `budget`。
 - Durable Object 不可用或未绑定时**拒绝请求**，不再退化为单实例内存计数。
 
 Workers 自带的 Rate Limiting binding 周期只有 10 或 60 秒，且按机房近似计数，无法单独落实严格的全站日预算，因此本方案以 Durable Object 为准。

@@ -116,6 +116,8 @@ func _test_care_transactions() -> void:
 			"evolve":
 				check(main._evolve_apply(), "evolution retry succeeds")
 				check(st.inv("evo_mat") == 0 and int(st.active_pet()["stage"]) == 2 and not st.active_pet()["guide_evo"], "evolution commits cost and stage together")
+		if operation == "feed":
+			check(st.data["commission"].get("fed", false), "daily feeding marked with food deduction")
 		var after: Dictionary = st.data.duplicate(true)
 		st.load_game()
 		check(same_data(st.data, after), operation + " committed state survives reload")
@@ -430,9 +432,41 @@ func _test_unusable_recovery_backup_protection() -> void:
 	st.free()
 	print("PASS unusable_recovery_backup_survives_autosave_and_retry")
 
+func _test_reset_and_daily_rewards() -> void:
+	var st := S()
+	var original := baseline(st)
+	var before := saved_bytes(st)
+	DirAccess.make_dir_recursive_absolute(st.UPLOAD_DIR)
+	var photo: String = st.UPLOAD_DIR + "/reset-test.jpg"
+	check(st._write_bytes_checked(photo, "photo".to_utf8_buffer()), "create reset fixture")
+	block_save(st)
+	check(not st.reset_game(true), "reset reports failed save")
+	check(same_data(st.data, original) and saved_bytes(st) == before and FileAccess.file_exists(photo), "failed reset preserves old progress and photo")
+	unblock_save(st)
+	check(st.reset_game(true) and not FileAccess.file_exists(photo), "confirmed reset removes photos after commit")
+	check(FileAccess.get_file_as_bytes(st.SAVE_RESET_BAK_PATH) == before, "reset archives exact original progress")
+	baseline(st)
+	var commission: Dictionary = st.ensure_commission()
+	commission["done"] = true
+	check(st.save_game(), "save eligible commission")
+	var date := String(commission["date"])
+	before = saved_bytes(st)
+	block_save(st)
+	check(not st.claim_commission(date) and not st.data["commission"]["claimed"] and saved_bytes(st) == before, "failed claim leaves all rewards available")
+	unblock_save(st)
+	var bond := int(st.active_pet()["bond"])
+	var mat := int(st.inv("evo_mat"))
+	check(st.claim_commission(date) and not st.claim_commission(date), "claim exactly once")
+	check(st.active_pet()["bond"] == bond + 10 and st.inv("evo_mat") == mat + 2, "complete reward committed once")
+	check(st._next_date("2028-02-28") == "2028-02-29" and st._next_date("2026-12-31") == "2027-01-01", "next calendar day across month and year")
+	var day: Dictionary = st._commission_snapshot({"date": "2000-01-01", "fed": true, "won": true})
+	check(not day.get("fed", false) and not day.get("won", false), "new local date clears daily goals")
+	print("PASS reset_rollback_daily_rewards")
+
 func _run() -> void:
 	print("SAVE_TRANSACTION_START engine=", Engine.get_version_info().string, " user=", OS.get_user_data_dir())
 	_test_care_transactions()
+	_test_reset_and_daily_rewards()
 	_test_capture_transaction()
 	_test_import_transaction()
 	_test_file_commit_failures()

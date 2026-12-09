@@ -185,6 +185,11 @@ test("evaluateModelResult enforces confidence, face, and no silent mapping", () 
     species: "turtle", coat: "turtle", features: ["褐色背甲"], confidence: 0.69,
   }).reason, "uncertain");
   assert.equal(CONFIDENCE_MIN, 0.7);
+  for (const [confidence, ok] of [[0.7, true], [1, true], [1.01, false], [95, false]]) {
+    const decision = evaluateModelResult({ species: "cat", coat: "orange", confidence });
+    assert.equal(decision.ok, ok);
+    if (!ok) assert.equal(decision.reason, "uncertain");
+  }
 
   assert.equal(evaluateModelResult({
     species: "turtle", coat: "turtle", features: ["黑壳"], confidence: 1,

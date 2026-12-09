@@ -244,7 +244,7 @@ export function evaluateModelResult(obj) {
   if (sp === "none" || sp === "") return { ok: false, reason: "no_animal" };
   if (sp === "other" || !SPECIES.includes(sp)) return { ok: false, reason: "uncertain" };
   const conf = typeof obj.confidence === "number" && Number.isFinite(obj.confidence) ? obj.confidence : null;
-  if (conf === null || conf < CONFIDENCE_MIN) return { ok: false, reason: "uncertain" };
+  if (conf === null || conf < CONFIDENCE_MIN || conf > 1) return { ok: false, reason: "uncertain" };
   let coat = String(obj.coat || "");
   if (COATS[sp]) {
     if (!COATS[sp].includes(coat)) return { ok: false, reason: "uncertain" };

@@ -88,12 +88,18 @@ class WebBuildTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             web_build.verify(self.web, self.source)
 
-    def test_symlinks_and_oversized_assets_fail(self):
+    def test_symlinks_fail(self):
         link = self.web / "linked.js"
-        link.symlink_to(self.web / "index.js")
+        try:
+            link.symlink_to(self.web / "index.js")
+        except OSError as error:
+            if getattr(error, "winerror", None) == 1314:
+                self.skipTest("Windows account lacks symlink creation privilege")
+            raise
         with self.assertRaises(ValueError):
             web_build.verify(self.web, self.source)
-        link.unlink()
+
+    def test_oversized_assets_fail(self):
         with (self.web / "index.wasm").open("wb") as output:
             output.truncate(web_build.MAX_FILE + 1)
         with self.assertRaises(ValueError):

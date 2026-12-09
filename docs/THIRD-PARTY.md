@@ -10,7 +10,7 @@
 
 ## 识别模型
 
-公开演示识别接口经 Cloudflare Workers AI 调用视觉模型。对外声明：**Built with Llama**。Worker 自身不落盘保存照片，但会把图像交给模型服务；保留与处理策略以 Cloudflare / 模型条款为准。客户端**不**放置共享密钥。
+公开站点经 Cloudflare Workers 将压缩照片交给 Kimi（月之暗面）识别。Worker 自身不落盘保存照片，模型服务商按其服务条款处理。仓库还支持可选的 Cloudflare Workers AI 路线（Built with Llama）及豆包路线。切换生产供应商时，同次更新游戏告知和网页选图框，并在恢复上传前核对两处。
 
 ## 样本照片
 
