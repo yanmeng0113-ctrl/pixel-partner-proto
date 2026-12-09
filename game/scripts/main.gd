@@ -3252,7 +3252,7 @@ func _build_settings() -> void:
 	var retry_b := btn("重试保存", 240)
 	retry_b.pressed.connect(func() -> void:
 		if State.save_game():
-			toast("存档已写入。", 2.5)
+			toast("正在确认浏览器存档。" if OS.has_feature("web") else "存档已写入。", 2.5)
 		else:
 			toast(State.save_error if State.save_error != "" else "保存失败，请导出备份。", 4.0))
 	v.add_child(retry_b)

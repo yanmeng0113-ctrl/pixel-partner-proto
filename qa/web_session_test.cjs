@@ -466,3 +466,60 @@ test('shell and GDScript agree on the byte limit before parsing or mutating a sa
   assert.ok(sizeCheck >= 0 && sizeCheck < fn.indexOf('JSON.parse_string'), 'UTF-8 byte check precedes JSON parsing');
   assert.ok(fn.indexOf('JSON.parse_string') < fn.indexOf('State.import_bundle'));
 });
+
+test('browser releases the reload guard only after the latest saved bytes are durable', async () => {
+  const code = html.match(/<script id="pp-durable-save">([\s\S]*?)<\/script>/)[1];
+  const status = { dataset: {} };
+  const listeners = new Map();
+  const reads = [];
+  const timers = new Map();
+  let nextTimer = 0;
+  const window = {
+    addEventListener: (name, callback) => listeners.set(name, callback),
+    removeEventListener: name => listeners.delete(name),
+  };
+  const indexedDB = { open: (name) => {
+    assert.equal(name, '/userfs');
+    const open = {};
+    const read = {};
+    const tx = { objectStore: name => {
+      assert.equal(name, 'FILE_DATA');
+      return { get: () => read };
+    } };
+    open.result = { close() {}, transaction: (_store, mode) => {
+      assert.equal(mode, 'readonly');
+      return tx;
+    } };
+    reads.push({ open, finish(bytes) {
+      open.onsuccess(); read.result = { contents: Buffer.from(bytes) }; tx.oncomplete();
+    } });
+    return open;
+  } };
+  const crypto = require('node:crypto');
+  const digest = s => crypto.createHash('sha256').update(s).digest('hex');
+  vm.runInNewContext(code, {
+    window, indexedDB, document: { getElementById: () => status }, crypto: crypto.webcrypto,
+    setTimeout: callback => { timers.set(++nextTimer, callback); return nextTimer; },
+    clearTimeout: id => timers.delete(id),
+  });
+  const tick = () => {
+    const [id, callback] = [...timers].at(-1);
+    timers.delete(id);
+    return callback();
+  };
+  window.ppConfirmSave('/userfs/save.json', digest('first'));
+  const old = tick();
+  window.ppConfirmSave('/userfs/save.json', digest('second'));
+  reads[0].finish('first');
+  await old;
+  assert.ok(listeners.has('beforeunload'));
+  const check = tick(); reads[1].finish('first'); await check;
+  assert.equal(status.dataset.state, 'pending');
+  const retry = tick(); reads[2].finish('second'); await retry;
+  assert.equal(status.dataset.state, 'saved');
+  assert.equal(listeners.has('beforeunload'), false);
+  window.ppConfirmSave('/userfs/save.json', digest('third'));
+  const denied = tick(); reads[3].open.onerror(); await denied;
+  assert.equal(status.dataset.state, 'unconfirmed');
+  assert.ok(listeners.has('beforeunload'));
+});
