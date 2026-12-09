@@ -172,6 +172,14 @@ func _check_scaled_confirmation(label: String) -> void:
 func _scaled_confirmation_readability() -> void:
 	for css_size in CSS_SIZES:
 		await _resize_css(css_size)
+		main.show_screen("dex")
+		await _settle()
+		var smallest := INF
+		for label in main.dex_labels:
+			smallest = minf(smallest, label.get_theme_font_size("font_size") * _css_scale())
+		_check(not main.dex_labels.is_empty() and smallest >= 14.9, "readable dex labels at " + str(css_size))
+		_check_css_button(_nodes(main.dex_body, "Button")[0], "dex collection goal")
+		print("CSS_DEX ", css_size, " body_min_px=", smallest)
 		main.show_screen("capture")
 		# The exact cat/coat shown in IMG_0663, rather than a synthetic text-only fixture.
 		main._cap_pick_sample({"file": "sample_cat_calico_01.jpg", "species": "cat", "coat": "calico"})

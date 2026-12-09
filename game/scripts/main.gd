@@ -89,8 +89,6 @@ func _ready() -> void:
 	show_screen("home")
 	if State.load_warning != "":
 		toast(State.load_warning, 6.0)
-	elif State.pets().is_empty():
-		toast("欢迎来到《像素拍档》！先去「收服新伙伴」，把现实里的小家伙变成像素拍档吧。", 6.0)
 	_build_settings()
 	# 启动阶段禁止 get_interface / 亮按钮 / 开信箱轮询（由页面 startGame.then 亮按钮）
 	# 信箱：欢迎淡出后约 8s 用 eval 轮询；首次画布输入也可提前武装
@@ -587,7 +585,7 @@ func _layout_capture() -> void:
 	var compact := _portrait_mode or available_width < 1050.0
 	if is_instance_valid(cap_confirm_row) and is_instance_valid(cap_confirm_ok) and is_instance_valid(cap_confirm_back):
 		# 手机画布仍用 720 逻辑宽；按实际 CSS 缩放补偿字号和触达面积，不能把 15 逻辑像素当成 15 CSS 像素。
-		var display_scale := _cap_confirm_display_scale()
+		var display_scale := _ui_display_scale()
 		var phone := display_scale < 0.8 or _portrait_mode
 		var touch_height := maxf(48.0, ceilf(48.0 / display_scale)) if phone else 48.0
 		var button_font := maxi(20, ceili(16.0 / display_scale)) if phone else 20
@@ -648,10 +646,10 @@ func _layout_capture() -> void:
 		cap_stage.offset_right = -28 if _portrait_mode else -60
 
 
-func _cap_confirm_display_scale() -> float:
+func _ui_display_scale() -> float:
 	var scale := minf(get_viewport().get_stretch_transform().get_scale().x, get_viewport().get_stretch_transform().get_scale().y)
 	if OS.has_feature("web"):
-		# 只在用户进入确认页后读取 CSS 宽度；不获取 JS interface，也不更改启动/上传会话。
+		# 按画布实际显示宽度换算触控尺寸和文字。
 		# 高 DPR 的 canvas 像素尺寸不能代表用户看到的 CSS 尺寸。
 		var css_width: Variant = JavaScriptBridge.eval("(function(){var c=document.getElementById('canvas');return c ? c.getBoundingClientRect().width : 0;})()")
 		if (typeof(css_width) == TYPE_FLOAT or typeof(css_width) == TYPE_INT) and float(css_width) > 0.0:
@@ -688,21 +686,27 @@ func _layout_battle() -> void:
 
 
 func _layout_dex() -> void:
-	if not is_instance_valid(dex_scroll) or not is_instance_valid(dex_body):
+	if not is_instance_valid(dex_scroll) or not is_instance_valid(dex_body) or not dex_scroll.is_visible_in_tree():
 		return
 	_fit_scroll_body(dex_scroll, dex_body, size.x - 80.0)
 	var available := maxf(size.x - 80.0 - dex_scroll.get_v_scroll_bar().get_combined_minimum_size().x, 1.0)
-	var columns := clampi(int(floor((available + 12.0) / 252.0)), 1, 4)
+	var display_scale := _ui_display_scale()
+	var cell_width := maxf(240.0, ceilf(145.0 / display_scale))
+	var columns := clampi(int(floor((available + 12.0) / (cell_width + 12.0))), 1, 4)
+	for label in dex_labels:
+		var base := int(label.get_meta("desktop_font"))
+		var css_size := 15.0 if base <= 16 else 17.0
+		label.add_theme_font_size_override("font_size", maxi(base, ceili(css_size / display_scale)))
 	for child in dex_body.get_children():
 		if child.is_queued_for_deletion():
 			continue
 		if child is Button:
-			child.custom_minimum_size.y = 84 if _portrait_mode else 48
-			child.add_theme_font_size_override("font_size", 26 if _portrait_mode else 20)
+			child.custom_minimum_size.y = maxf(48.0, ceilf(44.0 / display_scale))
+			child.add_theme_font_size_override("font_size", maxi(20, ceili(16.0 / display_scale)))
 		elif child is GridContainer:
 			child.columns = columns
 			for cell in child.get_children():
-				cell.custom_minimum_size.x = minf(240.0, available)
+				cell.custom_minimum_size.x = minf(cell_width, available)
 	dex_scroll.offset_right = -40
 
 
@@ -2879,6 +2883,7 @@ func _commit_battle_result() -> void:
 # ================= 图鉴 =================
 var dex_body: VBoxContainer
 var dex_scroll: ScrollContainer
+var dex_labels: Array[Label] = []
 
 func _build_dex() -> void:
 	var s := make_screen()
@@ -2888,6 +2893,15 @@ func _build_dex() -> void:
 	back.position = Vector2(20, 8)
 	back.pressed.connect(func() -> void: show_screen("home"))
 	s.add_child(back)
+	var paper := ColorRect.new()
+	paper.color = Color(0.055, 0.075, 0.12, 0.90)
+	paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	paper.set_anchors_preset(Control.PRESET_FULL_RECT)
+	paper.offset_left = 16
+	paper.offset_right = -16
+	paper.offset_top = 56
+	paper.offset_bottom = -16
+	s.add_child(paper)
 	var scroll := ScrollContainer.new()
 	dex_scroll = scroll
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -2936,14 +2950,21 @@ func _collection_progress() -> Dictionary:
 			next_sample = entry
 	return {"lit": lit, "total": total, "next_sample": next_sample, "missing_name": missing_name}
 
+func _dex_label(text: String, font_size: int, color := Color(0.92, 0.94, 0.98)) -> Label:
+	var label := lbl(text, font_size, color)
+	label.set_meta("desktop_font", font_size)
+	dex_labels.append(label)
+	return label
+
 func _refresh_dex() -> void:
 	if dex_body == null:
 		return
+	dex_labels.clear()
 	for ch in dex_body.get_children():
 		ch.queue_free()
 	var collection := _collection_progress()
 	var dex: Dictionary = collection.lit
-	dex_body.add_child(lbl("身边图鉴 · 已点亮 %d / %d 种花色" % [dex.size(), collection.total], 22, Color(1.0, 0.85, 0.4)))
+	dex_body.add_child(_dex_label("身边图鉴 · 已点亮 %d / %d 种花色" % [dex.size(), collection.total], 22, Color(1.0, 0.85, 0.4)))
 	var sample: Dictionary = collection.next_sample
 	if not sample.is_empty():
 		var species := String(sample["species"])
@@ -2954,18 +2975,18 @@ func _refresh_dex() -> void:
 			_cap_pick_sample(sample))
 		dex_body.add_child(next)
 	elif not String(collection.missing_name).is_empty():
-		dex_body.add_child(lbl("下次拍照可以找：%s" % collection.missing_name, 18))
+		dex_body.add_child(_dex_label("下次拍照可以找：%s" % collection.missing_name, 18))
 		var capture := btn("去拍照收服", 0)
 		capture.pressed.connect(show_screen.bind("capture"))
 		dex_body.add_child(capture)
 	else:
-		dex_body.add_child(lbl("花色已集齐！带伙伴去探索吧。", 18))
+		dex_body.add_child(_dex_label("花色已集齐！带伙伴去探索吧。", 18))
 		var explore := btn("去探索", 0)
 		explore.pressed.connect(show_screen.bind("explore"))
 		dex_body.add_child(explore)
 	for sid in GameData.SPECIES.keys():
 		var sp: Dictionary = GameData.SPECIES[sid]
-		dex_body.add_child(lbl("%s（%s 级）" % [String(sp["name"]), String(sp["tier"])], 18, Color(0.95, 0.96, 1.0)))
+		dex_body.add_child(_dex_label("%s（%s 级）" % [String(sp["name"]), String(sp["tier"])], 18, Color(0.95, 0.96, 1.0)))
 		var grid := GridContainer.new()
 		grid.columns = 4
 		grid.add_theme_constant_override("h_separation", 12)
@@ -2975,9 +2996,9 @@ func _refresh_dex() -> void:
 			var key: String = sid + ":" + String(c["slug"])
 			var cell: Label
 			if dex.has(key):
-				cell = lbl("✓ %s" % String(c["name"]), 16, Color(0.85, 1.0, 0.8))
+				cell = _dex_label("✓ %s" % String(c["name"]), 16, Color(0.85, 1.0, 0.8))
 			else:
-				cell = lbl("%s（未收服）" % String(c["name"]), 16, Color(0.85, 0.88, 0.95))
+				cell = _dex_label("%s（未收服）" % String(c["name"]), 16, Color(0.85, 0.88, 0.95))
 			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			cell.custom_minimum_size = Vector2(240, 0)
 			grid.add_child(cell)
@@ -2987,15 +3008,15 @@ func _refresh_dex() -> void:
 	for p in State.pets():
 		if bool(p.get("variant", false)):
 			vars.append("%s（%s · S 级邂逅 · %s 相遇）" % [String(p["name"]), String(GameData.SPECIES[p["species"]]["name"]), String(p.get("met_date", ""))])
-	dex_body.add_child(lbl("变异专区", 20, Color(1.0, 0.7, 0.85)))
+	dex_body.add_child(_dex_label("变异专区", 20, Color(1.0, 0.7, 0.85)))
 	if vars.size() > 0:
-		dex_body.add_child(lbl("\n".join(vars), 16, Color(1.0, 0.85, 0.9)))
+		dex_body.add_child(_dex_label("\n".join(vars), 16, Color(1.0, 0.85, 0.9)))
 	else:
-		dex_body.add_child(lbl("暂无变异个体。", 16, Color(0.8, 0.75, 0.85)))
+		dex_body.add_child(_dex_label("暂无变异个体。", 16, Color(0.8, 0.75, 0.85)))
 	# 我的伙伴一览（含相遇档案）
-	dex_body.add_child(lbl("我的伙伴", 20, Color(1.0, 0.85, 0.4)))
+	dex_body.add_child(_dex_label("我的伙伴", 20, Color(1.0, 0.85, 0.4)))
 	for p in State.pets():
-		dex_body.add_child(lbl("%s · %s Lv%d · 相遇 %s · 出战 %d 场" % [
+		dex_body.add_child(_dex_label("%s · %s Lv%d · 相遇 %s · 出战 %d 场" % [
 			pet_display_name(p), String(GameData.SPECIES[p["species"]]["name"]), int(p["level"]),
 			String(p.get("met_date", "")), int(p.get("battles", 0))], 16, Color(0.9, 0.93, 1.0)))
 	_layout_dex()
