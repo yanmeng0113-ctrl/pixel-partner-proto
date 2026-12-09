@@ -9,6 +9,15 @@ const PE_DIR := "res://assets/pe/"
 const BG_DIR := "res://assets/bg/"
 const ICON_DIR := "res://assets/icons/"
 
+const GOLD := Color("#ffda87")
+const SKY := Color("#9bd4ff")
+const MINT := Color("#94edc5")
+const CORAL := Color("#ffae9a")
+const INK := Color("#eff4fa")
+const MUTED := Color("#b9c9db")
+const PAPER := Color(0.055, 0.078, 0.12, 0.92)
+var reading_scale := 1.0
+
 var screens: Dictionary = {}
 var current_screen: String = ""
 var top_info: Label
@@ -131,11 +140,13 @@ func _build_chrome() -> void:
 	chrome_sub.add_theme_color_override("font_color", Color(0.75, 0.8, 0.9))
 	chrome_top.add_child(chrome_sub)
 	top_info = Label.new()
+	top_info.add_theme_color_override("font_color", MUTED)
 	top_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	top_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_info.add_theme_font_size_override("font_size", 16)
 	top_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	chrome_top.add_child(top_info)
+	chrome_top.resized.connect(_layout_header)
 
 	toast_panel = PanelContainer.new()
 	toast_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
@@ -192,7 +203,8 @@ func _on_state_changed_save_check() -> void:
 func _refresh_top() -> void:
 	if top_info == null:
 		return
-	top_info.text = "食材 肉%d 草%d 杂%d ｜ 技能书 %d ｜ 进化材料 %d ｜ 伙伴 %d" % [
+	var format := "肉 %d   草 %d   杂 %d\n技能书 %d   进化材料 %d   伙伴 %d" if _portrait_mode else "食材   肉 %d   草 %d   杂 %d     ｜     技能书 %d     进化材料 %d     伙伴 %d"
+	top_info.text = format % [
 		State.inv("meat"), State.inv("grass"), State.inv("mix"),
 		State.inv("book"), State.inv("evo_mat"), State.pets().size()]
 
@@ -235,6 +247,16 @@ func btn(text: String, min_w: int = 0) -> Button:
 		b.custom_minimum_size.x = 96
 	return b
 
+func reading_button(text: String, min_w: int) -> Button:
+	var button := btn(text, min_w)
+	button.add_to_group("reading_buttons")
+	_size_reading_button(button)
+	return button
+
+func _size_reading_button(button: Button) -> void:
+	button.add_theme_font_size_override("font_size", maxi(20, ceili(14.0 / reading_scale)))
+	button.custom_minimum_size.y = maxf(48.0, ceilf(44.0 / reading_scale))
+
 func lbl(text: String, size: int = 18, color: Color = Color(0.92, 0.94, 0.98)) -> Label:
 	var l := Label.new()
 	l.text = text
@@ -242,6 +264,47 @@ func lbl(text: String, size: int = 18, color: Color = Color(0.92, 0.94, 0.98)) -
 	l.add_theme_color_override("font_color", color)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return l
+
+# Size text in logical pixels on desktop and keep it legible on scaled phone canvases.
+func reading_label(text: String, base: int, color: Color = INK) -> Label:
+	var label := lbl(text, base, color)
+	label.set_meta("reading_base", base)
+	label.add_to_group("reading_labels")
+	_size_reading_label(label)
+	return label
+
+func _size_reading_label(label: Label) -> void:
+	var base := int(label.get_meta("reading_base"))
+	var minimum := 17 if base >= 20 else (14 if base <= 16 else 15)
+	label.add_theme_font_size_override("font_size", maxi(base, ceili(minimum / reading_scale)))
+	label.add_theme_constant_override("line_spacing", ceili(4.0 / reading_scale))
+
+func _reading_paper(screen: Control) -> void:
+	var paper := ColorRect.new()
+	paper.color = PAPER
+	paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	paper.set_anchors_preset(Control.PRESET_FULL_RECT)
+	paper.offset_left = 16
+	paper.offset_right = -16
+	paper.offset_top = 56
+	paper.offset_bottom = -16
+	screen.add_child(paper)
+
+func _reading_page(screen: Control) -> VBoxContainer:
+	_reading_paper(screen)
+	var scroll := ScrollContainer.new()
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.offset_left = 40
+	scroll.offset_right = -40
+	scroll.offset_top = 72
+	scroll.offset_bottom = -28
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	screen.add_child(scroll)
+	var body := VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 18)
+	scroll.add_child(body)
+	return body
 
 func _placeholder_tex(path_hint: String, col: Color = Color(0.35, 0.4, 0.55)) -> Texture2D:
 	push_warning("纹理加载失败: %s" % path_hint)
@@ -339,6 +402,7 @@ var home_pet_tex: TextureRect
 var home_pet_info: Label
 var home_pet_row: HBoxContainer
 var home_commission_tip: Label
+var home_goals: HFlowContainer
 var home_dex_button: Button
 var home_float_tween: Tween
 var home_scroll: ScrollContainer
@@ -371,8 +435,15 @@ func _build_home() -> void:
 	home_root_v.add_theme_constant_override("separation", 10)
 	home_scroll.add_child(home_root_v)
 
-	home_commission_tip = lbl("", 16, Color(1.0, 0.9, 0.55))
-	home_root_v.add_child(home_commission_tip)
+	var brief := panel_box(home_root_v, Vector2.ZERO, Vector2.ZERO)
+	var brief_body := VBoxContainer.new()
+	brief_body.add_theme_constant_override("separation", 8)
+	brief.add_child(brief_body)
+	home_commission_tip = reading_label("", 18, GOLD)
+	brief_body.add_child(home_commission_tip)
+	home_goals = HFlowContainer.new()
+	home_goals.add_theme_constant_override("h_separation", 22)
+	brief_body.add_child(home_goals)
 
 	home_mid = BoxContainer.new()
 	home_mid.vertical = false
@@ -393,7 +464,7 @@ func _build_home() -> void:
 	home_pet_tex.custom_minimum_size = Vector2(480, 330)
 	home_pet_tex.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stage_v.add_child(home_pet_tex)
-	home_pet_info = lbl("", 17)
+	home_pet_info = reading_label("", 17, INK)
 	stage_v.add_child(home_pet_info)
 
 	home_side = VBoxContainer.new()
@@ -421,7 +492,7 @@ func _build_home() -> void:
 	b5.pressed.connect(func() -> void: show_screen("commission"))
 	home_side.add_child(b5)
 	home_buttons.append(b5)
-	home_side.add_child(lbl("出战伙伴（点击切换）：", 16, Color(0.75, 0.8, 0.9)))
+	home_side.add_child(reading_label("切换出战伙伴", 16, SKY))
 	var pet_scroll := ScrollContainer.new()
 	pet_scroll.custom_minimum_size = Vector2(280, 56)
 	pet_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
@@ -430,7 +501,7 @@ func _build_home() -> void:
 	home_pet_row = HBoxContainer.new()
 	home_pet_row.add_theme_constant_override("separation", 6)
 	pet_scroll.add_child(home_pet_row)
-	guide_tip = lbl("", 16, Color(1.0, 0.85, 0.55))
+	guide_tip = reading_label("", 16, GOLD)
 	guide_tip.visible = false
 	home_side.add_child(guide_tip)
 	var credits_b := btn("样本致谢", 160)
@@ -505,19 +576,32 @@ func _on_viewport_size_changed(from_css_poll: bool = false) -> void:
 	_apply_responsive_layout(portrait)
 
 
+func _layout_header() -> void:
+	var content_top := maxf(56.0, ceilf(chrome_top.position.y + chrome_top.size.y + 5.0))
+	for screen in screens.values():
+		screen.offset_top = content_top
+
+
 func _apply_responsive_layout(portrait: bool) -> void:
 	_portrait_mode = portrait
+	reading_scale = _ui_display_scale()
+	for label in get_tree().get_nodes_in_group("reading_labels"):
+		_size_reading_label(label)
+	for button in get_tree().get_nodes_in_group("reading_buttons"):
+		_size_reading_button(button)
 	if chrome_title:
-		chrome_title.add_theme_font_size_override("font_size", 24 if portrait else 30)
+		chrome_title.add_theme_font_size_override("font_size", ceili(16.0 / reading_scale) if portrait else 30)
 	if chrome_sub:
 		chrome_sub.visible = not portrait
 	if top_info:
-		top_info.add_theme_font_size_override("font_size", 14 if portrait else 16)
-		top_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if portrait else HORIZONTAL_ALIGNMENT_RIGHT
+		top_info.add_theme_font_size_override("font_size", ceili(12.0 / reading_scale) if portrait else 16)
+		top_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		chrome_top.offset_top = 5 if portrait else 10
+		chrome_top.offset_bottom = chrome_top.offset_top
+		_refresh_top()
+		_layout_header()
 	if home_scroll:
 		home_scroll.offset_bottom = -72 if portrait else -16
-	if home_commission_tip:
-		home_commission_tip.add_theme_font_size_override("font_size", 23 if portrait else 16)
 	if home_mid:
 		home_mid.vertical = portrait
 		home_mid.add_theme_constant_override("separation", 12 if portrait else 16)
@@ -637,7 +721,8 @@ func _layout_capture() -> void:
 		cap_result_name_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cap_result_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cap_result_name_edit.custom_minimum_size.x = 0 if _portrait_mode else 260
-		cap_result_name_edit.custom_minimum_size.y = 52 if _portrait_mode else 48
+		cap_result_name_edit.custom_minimum_size.y = maxf(48.0, ceilf(44.0 / reading_scale))
+		cap_result_name_edit.add_theme_font_size_override("font_size", maxi(20, ceili(16.0 / reading_scale)))
 		for picture in cap_result_images.get_children():
 			picture.custom_minimum_size = Vector2(0, 220) if _portrait_mode else Vector2(340, 235)
 			picture.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _portrait_mode else Control.SIZE_FILL
@@ -683,6 +768,7 @@ func _layout_battle() -> void:
 		picture.custom_minimum_size = Vector2(180, 160) if compact else Vector2(300, 210)
 	_battle_fit_log()
 	bt_content_scroll.get_parent().offset_right = -40
+	bt_content_scroll.get_parent().offset_bottom = -ceilf(52.0 / reading_scale) if _portrait_mode else -16.0
 
 
 func _layout_dex() -> void:
@@ -705,8 +791,13 @@ func _layout_dex() -> void:
 			child.add_theme_font_size_override("font_size", maxi(20, ceili(16.0 / display_scale)))
 		elif child is GridContainer:
 			child.columns = columns
-			for cell in child.get_children():
+			var tile_width := floorf((available - (columns - 1) * child.get_theme_constant("h_separation")) / columns)
+			for cell: Label in child.get_children():
 				cell.custom_minimum_size.x = minf(cell_width, available)
+				var caption := String(cell.get_meta("coat_caption"))
+				var text_width := cell.get_theme_font("font").get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, cell.get_theme_font_size("font_size")).x
+				var room := tile_width - cell.get_theme_stylebox("normal").get_minimum_size().x
+				cell.text = caption.replace("（", "\n（") if text_width > room else caption
 	dex_scroll.offset_right = -40
 
 
@@ -726,8 +817,9 @@ func _refresh_home() -> void:
 	else:
 		var next_idx: int = int(c.get("next_idx", State.commission_idx_for_date(State.tomorrow_str())))
 		home_commission_tip.text = "今日生境委托已领取。明日约定：" + String(GameData.COMMISSIONS[next_idx]["text"])
-	if not pet.is_empty():
-		home_commission_tip.text += "\n" + _daily_progress(c)
+	home_goals.visible = not pet.is_empty()
+	if home_goals.visible:
+		_daily_goals(home_goals, c)
 	if guide_tip:
 		var gp := State.active_pet()
 		if not gp.is_empty() and bool(gp.get("guide_evo", false)) and int(gp.get("stage", 1)) < 2:
@@ -886,8 +978,9 @@ func _cap_show_source_choice() -> void:
 	p1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var v1 := VBoxContainer.new()
 	p1.add_child(v1)
-	v1.add_child(lbl("样本照片库", 22))
-	v1.add_child(lbl("从内置样本照片中选一张（这些照片已离线走 B 路线处理成像素素材包）。", 15, Color(0.8, 0.85, 0.95)))
+	v1.add_theme_constant_override("separation", 10)
+	v1.add_child(lbl("样本照片库", 22, SKY))
+	v1.add_child(lbl("选一张内置照片，直接确认物种与花色。", 15, Color(0.8, 0.85, 0.95)))
 	var bb1 := btn("打开样本库", 200)
 	bb1.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _portrait_mode else Control.SIZE_FILL
 	bb1.pressed.connect(_cap_show_samples)
@@ -896,8 +989,9 @@ func _cap_show_source_choice() -> void:
 	p2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var v2 := VBoxContainer.new()
 	p2.add_child(v2)
-	v2.add_child(lbl("上传我的照片", 22))
-	v2.add_child(lbl("上传你自己拍的照片：识别服务会判断物种与花色，你确认后按花色匹配已有像素形象，压缩照片进入本地档案。", 15, Color(0.8, 0.85, 0.95)))
+	v2.add_theme_constant_override("separation", 10)
+	v2.add_child(lbl("上传我的照片", 22, SKY))
+	v2.add_child(lbl("从相册选图或拍照，识别后由你确认。", 15, Color(0.8, 0.85, 0.95)))
 	var bb2 := btn("选择照片上传", 200)
 	bb2.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _portrait_mode else Control.SIZE_FILL
 	bb2.pressed.connect(_cap_upload)
@@ -1796,7 +1890,7 @@ func _cap_show_result() -> void:
 		"odd_skill_locked": variant,  # 奇遇技展示但未开放，不占技能槽
 	}
 	var st := GameData.stats_of(pet)
-	cap_stage.add_child(lbl("已匹配已有形象！", 26, Color(1.0, 0.85, 0.4)))
+	cap_stage.add_child(reading_label("相遇结果", 26, GOLD))
 	cap_result_scroll = ScrollContainer.new()
 	cap_result_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	cap_result_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1828,12 +1922,17 @@ func _cap_show_result() -> void:
 	else:
 		var n := GameData.stars_of(floatval, false)
 		stars_txt = "资质 %s（个体浮动 %.2f）" % ["★".repeat(n) + "☆".repeat(5 - n), floatval]
-	var unverified_txt := "本次收服标记为「未验证」（识别服务当时不可用，物种与花色为手选）。\n" if cap_unverified else ""
-	var info := lbl(unverified_txt + "原图（左）已进入档案。右侧是按花色匹配的已有像素形象，不是按这张照片即时生成的。归属由花色大特征、原图与名字共同记录。\n%s · %s · %s\n战力 %.0f ｜ 力 %.0f 灵 %.0f 体 %.0f 精 %.0f ｜ HP %d\n%s" % [
-		String(sp["name"]), String(coat["name"]), ("S 级邂逅" if variant else String(sp["tier"]) + " 级物种"),
-		float(st["power"]), float(st["str"]), float(st["agi"]), float(st["con"]), float(st["spr"]), int(st["hp"]), stars_txt], 17)
-	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cap_result_body.add_child(info)
+	if cap_unverified:
+		cap_result_body.add_child(reading_label("未验证 · 识别服务暂不可用，本次物种与花色为手选。", 16, CORAL))
+	var result_card := panel_box(cap_result_body, Vector2.ZERO, Vector2.ZERO)
+	var result_copy := VBoxContainer.new()
+	result_copy.add_theme_constant_override("separation", 9)
+	result_card.add_child(result_copy)
+	result_copy.add_child(reading_label("%s · %s    %s" % [sp["name"], coat["name"], ("S 级邂逅" if variant else String(sp["tier"]) + " 级物种")], 23, GOLD))
+	result_copy.add_child(reading_label(stars_txt, 17, MINT))
+	result_copy.add_child(reading_label("战力 %.0f    HP %d\n力 %.0f    灵 %.0f    体 %.0f    精 %.0f" % [
+		st["power"], st["hp"], st["str"], st["agi"], st["con"], st["spr"]], 17, INK))
+	result_copy.add_child(reading_label("收下后保留左侧原图与名字；右侧形象按花色匹配。", 15, MUTED))
 	# 内容可以滚动；命名和接受/放弃始终固定在可用画布的底部。
 	cap_result_controls = BoxContainer.new()
 	cap_result_controls.vertical = _portrait_mode
@@ -1843,7 +1942,7 @@ func _cap_show_result() -> void:
 	cap_result_name_row = name_row
 	name_row.add_theme_constant_override("separation", 10)
 	cap_result_controls.add_child(name_row)
-	var name_lbl := lbl("给它起个名字：", 18)
+	var name_lbl := reading_label("伙伴名字", 18)
 	name_lbl.custom_minimum_size.x = 150
 	name_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	name_row.add_child(name_lbl)
@@ -1855,7 +1954,8 @@ func _cap_show_result() -> void:
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 10)
 	cap_result_controls.add_child(actions)
-	var keep := btn("收下它", 160)
+	var keep := reading_button("收下它", 160)
+	keep.add_theme_color_override("font_color", MINT)
 	cap_keep_btn = keep
 	keep.pressed.connect(func() -> void:
 		if not _capture_session_is_current(result_session) or cap_keep_btn != keep or cap_finalize_busy or keep.disabled:
@@ -1863,7 +1963,7 @@ func _cap_show_result() -> void:
 		pet["name"] = _sanitize_pet_name(name_edit.text, String(sp["name"]))
 		_cap_finalize(pet, result_session))
 	actions.add_child(keep)
-	var drop := btn("放弃", 120)
+	var drop := reading_button("放弃", 120)
 	drop.pressed.connect(func() -> void:
 		if _capture_session_is_current(result_session) and cap_keep_btn == keep:
 			_cap_abort_session(true))
@@ -1936,11 +2036,14 @@ var care_scroll: ScrollContainer
 var care_hero: HBoxContainer
 var care_hero_tex: TextureRect
 var care_hero_info: Label
+var care_hero_name: Label
+var care_hero_level: Label
 
 func _build_petcare() -> void:
 	var s := make_screen()
 	screens["petcare"] = s
 	bg_image(s, "BG-04")
+	_reading_paper(s)
 	var back := btn("← 返回小屋", 150)
 	back.position = Vector2(20, 8)
 	back.pressed.connect(func() -> void: show_screen("home"))
@@ -1958,9 +2061,17 @@ func _build_petcare() -> void:
 	care_hero_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	care_hero_tex.custom_minimum_size = Vector2(220, 180)
 	care_hero.add_child(care_hero_tex)
-	care_hero_info = lbl("", 17)
-	care_hero_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	care_hero.add_child(care_hero_info)
+	var identity := VBoxContainer.new()
+	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	identity.alignment = BoxContainer.ALIGNMENT_CENTER
+	identity.add_theme_constant_override("separation", 7)
+	care_hero.add_child(identity)
+	care_hero_name = reading_label("", 25, GOLD)
+	care_hero_level = reading_label("", 18, MINT)
+	care_hero_info = reading_label("", 16, MUTED)
+	identity.add_child(care_hero_name)
+	identity.add_child(care_hero_level)
+	identity.add_child(care_hero_info)
 	care_scroll = ScrollContainer.new()
 	care_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	care_scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1971,7 +2082,7 @@ func _build_petcare() -> void:
 	s.add_child(care_scroll)
 	care_body = VBoxContainer.new()
 	care_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	care_body.add_theme_constant_override("separation", 10)
+	care_body.add_theme_constant_override("separation", 16)
 	care_scroll.add_child(care_body)
 	care_scroll.resized.connect(_layout_petcare)
 	care_hero.resized.connect(_layout_petcare)
@@ -2005,58 +2116,33 @@ func _refresh_petcare() -> void:
 	var src_tag := "上传照片" if String(pet.get("photo_kind","")) == "upload" else ("样本库" if String(pet.get("photo_kind","")) == "sample" else "其他")
 	if bool(pet.get("manual_corrected", false)):
 		src_tag += " · 已手动修正识别"
-	care_hero_info.text = "%s · %s（%s）· Lv%d（经验 %d/%d）\n%s ｜ 个体浮动 %.2f ｜ 形态：%s\n战力 %.0f ｜ 力 %.0f 灵 %.0f 体 %.0f 精 %.0f ｜ HP %d\n亲密度：%s %d 点 ｜ 相遇 %s · 来源 %s\n天赋技：%s——%s" % [
-		pet_display_name(pet), String(sp["name"]), String(coat["name"]), int(pet["level"]), int(pet["xp"]), GameData.xp_need(int(pet["level"])),
-		tier_badge(pet), float(pet["float"]), stage_line,
-		float(st["power"]), float(st["str"]), float(st["agi"]), float(st["con"]), float(st["spr"]), int(st["hp"]),
-		GameData.BOND_STAGES[bs], int(pet["bond"]),
-		String(pet.get("met_date", "")), src_tag,
-		String(GameData.TALENTS[sp["talent"]]["name"]), GameData.talent_desc(String(sp["talent"]), int(pet["stage"]))]
-	var photo_path := String(pet.get("photo", ""))
-	if photo_path != "" and (photo_path.begins_with("res://") or photo_path.begins_with("user://")):
-		var prow := HBoxContainer.new()
-		prow.add_theme_constant_override("separation", 12)
-		care_body.add_child(lbl("相遇档案（原图 ↔ 像素形象）", 16, Color(0.85, 0.9, 1.0)))
-		care_body.add_child(prow)
-		var meet := TextureRect.new()
-		meet.texture = load_tex(photo_path) if photo_path.begins_with("res://") else _load_user_image(photo_path)
-		meet.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		meet.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		meet.custom_minimum_size = Vector2(160, 120)
-		prow.add_child(meet)
-		var pix := TextureRect.new()
-		pix.texture = pet_texture(pet)
-		pix.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		pix.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		pix.custom_minimum_size = Vector2(160, 120)
-		if int(pet["stage"]) >= 2 and not pet_has_stage2_art(pet):
-			pix.modulate = Color(1.08, 1.05, 0.85, 1.0)
-		prow.add_child(pix)
-
+	care_hero_name.text = pet_display_name(pet)
+	care_hero_level.text = "Lv%d    经验 %d / %d" % [int(pet["level"]), int(pet["xp"]), GameData.xp_need(int(pet["level"]))]
+	care_hero_info.text = "%s · %s    %s\n%s" % [sp["name"], coat["name"], tier_badge(pet), stage_line]
 	# ---- 喂养 ----
-	care_body.add_child(lbl("喂养（食材按食性分肉/草/杂：喂对食性加成高，喂错只果腹）", 20, Color(1.0, 0.85, 0.4)))
+	care_body.add_child(reading_label("喂养", 22, SKY))
+	care_body.add_child(reading_label("食性 · %s系    喂对食材可获得更多经验与亲密度。" % sp["diet"], 16, MUTED))
 	var frow := HFlowContainer.new()
 	frow.add_theme_constant_override("h_separation", 10)
 	frow.add_theme_constant_override("v_separation", 10)
 	care_body.add_child(frow)
 	for fkey in ["meat", "grass", "mix"]:
 		var f: Dictionary = GameData.FOODS[fkey]
-		var b := btn("%s ×%d" % [String(f["name"]), State.inv(fkey)], 170)
+		var b := reading_button("%s ×%d" % [String(f["name"]), State.inv(fkey)], 170)
 		var key: String = fkey
 		b.pressed.connect(func() -> void: _feed(key))
 		frow.add_child(b)
-	care_body.add_child(lbl("它的食性：%s系" % String(sp["diet"]), 15, Color(0.75, 0.8, 0.9)))
 
 	# ---- 技能 ----
-	care_body.add_child(lbl("技能（每宠 4 位：天赋＋奇遇＋技能书所学）", 20, Color(1.0, 0.85, 0.4)))
-	var skill_lines: Array = ["天赋技：%s" % String(GameData.TALENTS[sp["talent"]]["name"])]
+	care_body.add_child(reading_label("技能", 22, SKY))
+	var skill_lines: Array = ["天赋 · %s    %s" % [GameData.TALENTS[sp["talent"]]["name"], GameData.talent_desc(String(sp["talent"]), int(pet["stage"]))]]
 	if bool(pet.get("variant", false)):
 		skill_lines.append("奇遇技：%s（变异专属·效果后续开放·不占技能位）" % String(sp["odd_skill"]))
 	for sid in pet["skills"]:
 		skill_lines.append("通用技：%s——%s" % [String(GameData.LEARNABLE[sid]["name"]), String(GameData.LEARNABLE[sid]["desc"])])
-	care_body.add_child(lbl("\n".join(skill_lines), 16, Color(0.85, 0.9, 1.0)))
+	care_body.add_child(reading_label("\n".join(skill_lines), 16, INK))
 	var slots_used: int = 1 + pet["skills"].size()  # 奇遇技不占技能位
-	care_body.add_child(lbl("技能书库存：%d ｜ 已用技能位 %d/4" % [State.inv("book"), slots_used], 15, Color(0.75, 0.8, 0.9)))
+	care_body.add_child(reading_label("技能书 %d    已用技能位 %d/4" % [State.inv("book"), slots_used], 16, MUTED))
 	var srow := HFlowContainer.new()
 	srow.add_theme_constant_override("h_separation", 10)
 	srow.add_theme_constant_override("v_separation", 10)
@@ -2064,14 +2150,14 @@ func _refresh_petcare() -> void:
 	for sid in GameData.LEARNABLE.keys():
 		if pet["skills"].has(sid):
 			continue
-		var b := btn("学「%s」" % String(GameData.LEARNABLE[sid]["name"]), 150)
+		var b := reading_button("学「%s」" % String(GameData.LEARNABLE[sid]["name"]), 150)
 		b.disabled = State.inv("book") <= 0 or slots_used >= 4
 		var key2: String = sid
 		b.pressed.connect(func() -> void: _learn(key2))
 		srow.add_child(b)
 
 	# ---- 进化 ----
-	care_body.add_child(lbl("二段进化（一段·本真形 → 二段·成熟形）", 20, Color(1.0, 0.85, 0.4)))
+	care_body.add_child(reading_label("二段进化", 22, SKY))
 	var t: Dictionary = GameData.TIER[sp["tier"]]
 	var need_lv: int = int(t["evo_lv"])
 	var lines: Array = []
@@ -2093,14 +2179,40 @@ func _refresh_petcare() -> void:
 		lines.append("进化材料 %d / 20 %s（探索掉落 20%%/场，连续 4 场未掉第 5 场必得）" % [State.inv("evo_mat"), mark_ok if mat_ok else mark_no])
 		lines.append("现实凭证（带它赢过一场探索）%s" % (mark_ok if vou_ok else mark_no))
 		can = lv_ok and mat_ok and vou_ok
-	var evo_status := lbl("\n".join(lines), 16, Color(0.85, 0.9, 1.0))
+	var evo_status := reading_label("\n".join(lines), 16, MINT if can or int(pet["stage"]) >= 2 else MUTED)
 	evo_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	care_body.add_child(evo_status)
 	if int(pet["stage"]) < 2:
-		var eb := btn("进化！", 180)
+		var eb := reading_button("进化！", 180)
 		eb.disabled = not can
 		eb.pressed.connect(_evolve)
 		care_body.add_child(eb)
+	care_body.add_child(reading_label("伙伴档案", 22, SKY))
+	care_body.add_child(reading_label("战力 %.0f    HP %d    个体浮动 %.2f\n力 %.0f    灵 %.0f    体 %.0f    精 %.0f" % [
+		st["power"], st["hp"], pet["float"], st["str"], st["agi"], st["con"], st["spr"]], 17))
+	care_body.add_child(reading_label("亲密度 · %s %d\n相遇 · %s    %s" % [
+		GameData.BOND_STAGES[bs], pet["bond"], pet.get("met_date", ""), src_tag], 16, MUTED))
+	var photo_path := String(pet.get("photo", ""))
+	if photo_path != "" and (photo_path.begins_with("res://") or photo_path.begins_with("user://")):
+		var prow := HBoxContainer.new()
+		prow.add_theme_constant_override("separation", 12)
+		care_body.add_child(reading_label("相遇照片   /   像素形象", 17, SKY))
+		care_body.add_child(prow)
+		var meet := TextureRect.new()
+		meet.texture = load_tex(photo_path) if photo_path.begins_with("res://") else _load_user_image(photo_path)
+		meet.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		meet.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		meet.custom_minimum_size = Vector2(160, 120)
+		prow.add_child(meet)
+		var pix := TextureRect.new()
+		pix.texture = pet_texture(pet)
+		pix.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pix.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		pix.custom_minimum_size = Vector2(160, 120)
+		if int(pet["stage"]) >= 2 and not pet_has_stage2_art(pet):
+			pix.modulate = Color(1.08, 1.05, 0.85, 1.0)
+		prow.add_child(pix)
+
 	var care_tail := Control.new()
 	care_tail.custom_minimum_size = Vector2(0, 28)
 	care_body.add_child(care_tail)
@@ -2232,26 +2344,21 @@ func _build_explore() -> void:
 	back.position = Vector2(20, 8)
 	back.pressed.connect(func() -> void: show_screen("home"))
 	s.add_child(back)
-	var v := VBoxContainer.new()
-	v.set_anchors_preset(Control.PRESET_FULL_RECT)
-	v.offset_left = 60
-	v.offset_right = -60
-	v.offset_top = 60
-	v.offset_bottom = -24
-	v.add_theme_constant_override("separation", 12)
-	s.add_child(v)
-	v.add_child(lbl("探索（章节按现实生境分；野怪为 NPC 动物，击败只是赶跑，不见血）", 22, Color(1.0, 0.85, 0.4)))
+	var v := _reading_page(s)
+	v.add_child(reading_label("探索", 25, GOLD))
+	v.add_child(reading_label("选择生境，带伙伴迎战野生动物。胜利后对手会离开。", 16, MUTED))
 	for ch in GameData.CHAPTERS:
 		var p := panel_box(v, Vector2.ZERO, Vector2(900, 130))
 		var pv := VBoxContainer.new()
 		p.add_child(pv)
-		pv.add_child(lbl("%s（野怪约 Lv%d 起）" % [String(ch["name"]), int(ch["base_lv"])], 20))
-		pv.add_child(lbl(String(ch["desc"]) + " 出没：" + "、".join(_wild_names(ch)), 15, Color(0.8, 0.85, 0.95)))
-		var b := btn("进入探索", 160)
+		pv.add_theme_constant_override("separation", 10)
+		pv.add_child(reading_label("%s   ·   Lv%d 起" % [String(ch["name"]), int(ch["base_lv"])], 21, SKY))
+		pv.add_child(reading_label(String(ch["desc"]) + "\n出没 · " + "、".join(_wild_names(ch)), 16, MUTED))
+		var b := reading_button("进入探索", 160)
 		var chid: String = ch["id"]
 		b.pressed.connect(func() -> void: _start_battle(chid))
 		pv.add_child(b)
-	v.add_child(lbl("溪流湿地章节为二期内容。体力制阶段 B 起启用，本验证版不启用。", 14, Color(0.65, 0.7, 0.8)))
+	v.add_child(reading_label("溪流湿地将于二期开放。当前探索无需体力。", 15, MUTED))
 
 func _wild_names(ch: Dictionary) -> PackedStringArray:
 	var out := PackedStringArray()
@@ -2285,6 +2392,12 @@ var bt_content: VBoxContainer
 var bt_enemy_info: VBoxContainer
 var bt_pet_info: VBoxContainer
 
+func _hp_fill(color: Color) -> StyleBoxFlat:
+	var bar := StyleBoxFlat.new()
+	bar.bg_color = color
+	bar.set_corner_radius_all(3)
+	return bar
+
 func _build_battle() -> void:
 	var s := make_screen()
 	screens["battle"] = s
@@ -2315,17 +2428,22 @@ func _build_battle() -> void:
 	# 敌方
 	var erow := HBoxContainer.new()
 	bt_content.add_child(erow)
+	var enemy_panel := panel_box(erow, Vector2.ZERO, Vector2.ZERO)
+	enemy_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	enemy_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var einfo := VBoxContainer.new()
+	einfo.add_theme_constant_override("separation", 8)
 	bt_enemy_info = einfo
 	einfo.custom_minimum_size.x = 460
-	erow.add_child(einfo)
-	bt_enemy_name = lbl("", 19, Color(1.0, 0.8, 0.7))
+	enemy_panel.add_child(einfo)
+	bt_enemy_name = reading_label("", 21, CORAL)
 	einfo.add_child(bt_enemy_name)
 	bt_enemy_hp = ProgressBar.new()
 	bt_enemy_hp.custom_minimum_size = Vector2(420, 22)
 	bt_enemy_hp.show_percentage = false
+	bt_enemy_hp.add_theme_stylebox_override("fill", _hp_fill(CORAL))
 	einfo.add_child(bt_enemy_hp)
-	bt_enemy_hp_lbl = lbl("", 15, Color(0.95, 0.9, 0.85))
+	bt_enemy_hp_lbl = reading_label("", 16, INK)
 	einfo.add_child(bt_enemy_hp_lbl)
 	bt_enemy_tex = TextureRect.new()
 	bt_enemy_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -2341,17 +2459,22 @@ func _build_battle() -> void:
 	bt_pet_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	bt_pet_tex.custom_minimum_size = Vector2(300, 210)
 	prow.add_child(bt_pet_tex)
+	var pet_panel := panel_box(prow, Vector2.ZERO, Vector2.ZERO)
+	pet_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pet_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var pinfo := VBoxContainer.new()
+	pinfo.add_theme_constant_override("separation", 8)
 	bt_pet_info = pinfo
 	pinfo.custom_minimum_size.x = 460
-	prow.add_child(pinfo)
-	bt_pet_name = lbl("", 19, Color(0.8, 1.0, 0.85))
+	pet_panel.add_child(pinfo)
+	bt_pet_name = reading_label("", 21, MINT)
 	pinfo.add_child(bt_pet_name)
 	bt_pet_hp = ProgressBar.new()
 	bt_pet_hp.custom_minimum_size = Vector2(420, 22)
 	bt_pet_hp.show_percentage = false
+	bt_pet_hp.add_theme_stylebox_override("fill", _hp_fill(MINT))
 	pinfo.add_child(bt_pet_hp)
-	bt_pet_hp_lbl = lbl("", 15, Color(0.85, 1.0, 0.9))
+	bt_pet_hp_lbl = reading_label("", 16, INK)
 	pinfo.add_child(bt_pet_hp_lbl)
 	# 日志：可滚动，结算/掉落行始终能看到；高度随剩余空间伸展，但不侵占底部操作区
 	var lp := panel_box(bt_content, Vector2.ZERO, Vector2(1100, 170))
@@ -2364,7 +2487,7 @@ func _build_battle() -> void:
 	bt_log_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	bt_log_scroll.resized.connect(_battle_fit_log)
 	lp.add_child(bt_log_scroll)
-	bt_log = lbl("", 16, Color(0.9, 0.93, 1.0))
+	bt_log = reading_label("", 16, INK)
 	bt_log.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bt_log.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	bt_log_scroll.add_child(bt_log)
@@ -2376,19 +2499,19 @@ func _build_battle() -> void:
 	orow.size_flags_vertical = Control.SIZE_SHRINK_END
 	orow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(orow)
-	bt_aid_btn = btn("援护技（伙伴协助/治疗）", 300)
+	bt_aid_btn = reading_button("援护技（伙伴协助/治疗）", 300)
 	bt_aid_btn.pressed.connect(_battle_aid)
 	orow.add_child(bt_aid_btn)
-	bt_swap_btn = btn("替换伙伴", 160)
+	bt_swap_btn = reading_button("替换伙伴", 160)
 	bt_swap_btn.pressed.connect(_battle_swap_menu)
 	orow.add_child(bt_swap_btn)
-	bt_flee_btn = btn("撤退", 120)
+	bt_flee_btn = reading_button("撤退", 120)
 	bt_flee_btn.pressed.connect(_battle_flee)
 	orow.add_child(bt_flee_btn)
-	bt_pause_btn = btn("暂停自动", 160)
+	bt_pause_btn = reading_button("暂停自动", 160)
 	bt_pause_btn.pressed.connect(_battle_toggle_pause)
 	orow.add_child(bt_pause_btn)
-	bt_end_btn = btn("返回探索", 160)
+	bt_end_btn = reading_button("返回探索", 160)
 	bt_end_btn.visible = false
 	bt_end_btn.pressed.connect(func() -> void:
 		if battle.has("settlement"):
@@ -2461,7 +2584,7 @@ func _start_battle(chid: String) -> void:
 	if bt_pause_btn:
 		bt_pause_btn.text = "暂停自动"
 		bt_pause_btn.disabled = false
-	bt_log_lines = ["在%s遇到了%s！战斗会自动推进，但节奏已放慢。你可以随时点「暂停自动」再使用援护技、替换伙伴或撤退。" % [String(ch["name"]), String(epet["name"])]]
+	bt_log_lines = ["在%s遇到了%s！\n战斗自动进行。可暂停、援护、替换伙伴或撤退。" % [String(ch["name"]), String(epet["name"])]]
 	_battle_sync_ui()
 	show_screen("battle")
 	bt_timer.start()
@@ -2480,14 +2603,14 @@ func _battle_sync_ui() -> void:
 		return
 	var me: Dictionary = battle["me"]
 	var foe: Dictionary = battle["foe"]
-	bt_pet_name.text = "%s Lv%d（护盾 %d）" % [String(me["name"]), int(me["pet"]["level"]), int(me["shield"])]
-	bt_enemy_name.text = String(foe["name"])
+	bt_pet_name.text = "伙伴 · %s    Lv%d" % [String(me["name"]), int(me["pet"]["level"])]
+	bt_enemy_name.text = "对手 · " + String(foe["name"])
 	bt_pet_hp.max_value = me["max_hp"]
 	bt_pet_hp.value = me["hp"]
 	bt_enemy_hp.max_value = foe["max_hp"]
 	bt_enemy_hp.value = foe["hp"]
 	if bt_pet_hp_lbl:
-		bt_pet_hp_lbl.text = "HP %d / %d" % [int(me["hp"]), int(me["max_hp"])]
+		bt_pet_hp_lbl.text = "HP  %d / %d     护盾 %d" % [int(me["hp"]), int(me["max_hp"]), int(me["shield"])]
 	if bt_enemy_hp_lbl:
 		bt_enemy_hp_lbl.text = "HP %d / %d" % [int(foe["hp"]), int(foe["max_hp"])]
 	bt_log.text = "\n".join(bt_log_lines)
@@ -2893,27 +3016,19 @@ func _build_dex() -> void:
 	back.position = Vector2(20, 8)
 	back.pressed.connect(func() -> void: show_screen("home"))
 	s.add_child(back)
-	var paper := ColorRect.new()
-	paper.color = Color(0.055, 0.075, 0.12, 0.90)
-	paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	paper.set_anchors_preset(Control.PRESET_FULL_RECT)
-	paper.offset_left = 16
-	paper.offset_right = -16
-	paper.offset_top = 56
-	paper.offset_bottom = -16
-	s.add_child(paper)
+	_reading_paper(s)
 	var scroll := ScrollContainer.new()
 	dex_scroll = scroll
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
 	scroll.offset_left = 40
 	scroll.offset_right = -40
-	scroll.offset_top = 56
-	scroll.offset_bottom = -16
+	scroll.offset_top = 68
+	scroll.offset_bottom = -24
 	s.add_child(scroll)
 	dex_body = VBoxContainer.new()
 	dex_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	dex_body.add_theme_constant_override("separation", 8)
+	dex_body.add_theme_constant_override("separation", 16)
 	scroll.add_child(dex_body)
 	scroll.resized.connect(_layout_dex)
 
@@ -2956,6 +3071,16 @@ func _dex_label(text: String, font_size: int, color := Color(0.92, 0.94, 0.98)) 
 	dex_labels.append(label)
 	return label
 
+func _coat_tile(fill: Color) -> StyleBoxFlat:
+	var tile := StyleBoxFlat.new()
+	tile.bg_color = fill
+	tile.set_corner_radius_all(5)
+	tile.content_margin_left = 10
+	tile.content_margin_right = 10
+	tile.content_margin_top = 6
+	tile.content_margin_bottom = 6
+	return tile
+
 func _refresh_dex() -> void:
 	if dex_body == null:
 		return
@@ -2973,6 +3098,7 @@ func _refresh_dex() -> void:
 		next.pressed.connect(func() -> void:
 			show_screen("capture")
 			_cap_pick_sample(sample))
+		next.add_theme_color_override("font_color", MINT)
 		dex_body.add_child(next)
 	elif not String(collection.missing_name).is_empty():
 		dex_body.add_child(_dex_label("下次拍照可以找：%s" % collection.missing_name, 18))
@@ -2984,21 +3110,32 @@ func _refresh_dex() -> void:
 		var explore := btn("去探索", 0)
 		explore.pressed.connect(show_screen.bind("explore"))
 		dex_body.add_child(explore)
+	var lit_cell := _coat_tile(Color("#21463f"))
+	var open_cell := _coat_tile(Color("#223047"))
+	var legend := HFlowContainer.new()
+	legend.add_theme_constant_override("h_separation", 24)
+	for key in [["✓ 已收服", MINT], ["· 待收服", MUTED]]:
+		var status_key := _dex_label(key[0], 16, key[1])
+		status_key.autowrap_mode = TextServer.AUTOWRAP_OFF
+		legend.add_child(status_key)
+	dex_body.add_child(legend)
 	for sid in GameData.SPECIES.keys():
 		var sp: Dictionary = GameData.SPECIES[sid]
-		dex_body.add_child(_dex_label("%s（%s 级）" % [String(sp["name"]), String(sp["tier"])], 18, Color(0.95, 0.96, 1.0)))
+		dex_body.add_child(_dex_label("%s   /   %s 级" % [String(sp["name"]), String(sp["tier"])], 21, SKY))
 		var grid := GridContainer.new()
 		grid.columns = 4
 		grid.add_theme_constant_override("h_separation", 12)
-		grid.add_theme_constant_override("v_separation", 6)
+		grid.add_theme_constant_override("v_separation", 10)
 		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		for c in GameData.COATS[sid]:
 			var key: String = sid + ":" + String(c["slug"])
 			var cell: Label
 			if dex.has(key):
-				cell = _dex_label("✓ %s" % String(c["name"]), 16, Color(0.85, 1.0, 0.8))
+				cell = _dex_label("✓  %s" % String(c["name"]), 16, MINT)
 			else:
-				cell = _dex_label("%s（未收服）" % String(c["name"]), 16, Color(0.85, 0.88, 0.95))
+				cell = _dex_label("·  %s" % String(c["name"]), 16, MUTED)
+			cell.set_meta("coat_caption", cell.text)
+			cell.add_theme_stylebox_override("normal", lit_cell if dex.has(key) else open_cell)
 			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			cell.custom_minimum_size = Vector2(240, 0)
 			grid.add_child(cell)
@@ -3032,14 +3169,7 @@ func _build_commission() -> void:
 	back.position = Vector2(20, 8)
 	back.pressed.connect(func() -> void: show_screen("home"))
 	s.add_child(back)
-	com_body = VBoxContainer.new()
-	com_body.set_anchors_preset(Control.PRESET_FULL_RECT)
-	com_body.offset_left = 60
-	com_body.offset_right = -60
-	com_body.offset_top = 60
-	com_body.offset_bottom = -24
-	com_body.add_theme_constant_override("separation", 10)
-	s.add_child(com_body)
+	com_body = _reading_page(s)
 
 func _refresh_commission() -> void:
 	if com_body == null:
@@ -3048,9 +3178,9 @@ func _refresh_commission() -> void:
 		ch.queue_free()
 	var c := State.ensure_commission()
 	var def: Dictionary = GameData.COMMISSIONS[int(c["idx"])]
-	com_body.add_child(lbl("生境委托（游戏层派发的现实拍摄目标）", 24, Color(1.0, 0.85, 0.4)))
-	com_body.add_child(lbl("今日委托：%s" % String(def["text"]), 19))
-	var how := lbl("完成方式：在现实里拍到符合条件的动物并在「收服」里完成收服（样本库选图同样计打卡）。判定只比对物种标签或生态位，不采精确坐标。完不成没有惩罚，只是拿不到当天的奖励。", 15, Color(0.8, 0.85, 0.95))
+	com_body.add_child(reading_label("生境委托", 25, GOLD))
+	com_body.add_child(reading_label("今日目标   %s" % String(def["text"]), 20, SKY))
+	var how := reading_label("实拍或使用样本收服符合条件的伙伴，即可领奖。委托不采集精确位置，错过当天也没有惩罚。", 16, MUTED)
 	how.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	com_body.add_child(how)
 	var status := "未完成"
@@ -3058,8 +3188,9 @@ func _refresh_commission() -> void:
 		status = "已完成并领取奖励"
 	elif bool(c.get("done", false)):
 		status = "已达成，待领取"
-	com_body.add_child(lbl("状态：%s" % status, 17, Color(1.0, 0.9, 0.55)))
-	var claim := btn("领取奖励（进化材料 +2 · 出战伙伴亲密度 +10）", 460)
+	com_body.add_child(reading_label(status, 18, MINT if bool(c.get("done", false)) else MUTED))
+	com_body.add_child(reading_label("奖励   进化材料 +2   ·   出战伙伴亲密度 +10", 16, INK))
+	var claim := reading_button("领取奖励", 160)
 	claim.disabled = not (bool(c.get("done", false)) and not bool(c.get("claimed", false)))
 	claim.pressed.connect(func() -> void:
 		var claimed := State.claim_commission(String(c["date"]))
@@ -3069,17 +3200,28 @@ func _refresh_commission() -> void:
 	com_body.add_child(claim)
 	var next_idx: int = int(c.get("next_idx", State.commission_idx_for_date(State.tomorrow_str())))
 	var next_def: Dictionary = GameData.COMMISSIONS[next_idx % GameData.COMMISSIONS.size()]
-	com_body.add_child(lbl("明日约定（与次日生成共用日期函数）：%s" % String(next_def["text"]), 16, Color(0.75, 0.85, 0.75)))
-	com_body.add_child(lbl(_daily_progress(c), 18))
+	com_body.add_child(reading_label("明日约定   %s" % String(next_def["text"]), 17, MUTED))
+	com_body.add_child(reading_label("今日相伴", 20, SKY))
+	var goals := HFlowContainer.new()
+	goals.add_theme_constant_override("h_separation", 22)
+	com_body.add_child(goals)
+	_daily_goals(goals, c)
 	var actions := HBoxContainer.new()
 	com_body.add_child(actions)
 	for action in [["去喂养", "petcare"], ["去探索", "explore"]]:
-		var button := btn(action[0], 140)
+		var button := reading_button(action[0], 140)
 		button.pressed.connect(show_screen.bind(action[1]))
 		actions.add_child(button)
 
-func _daily_progress(c: Dictionary) -> String:
-	return "今日相伴　喂养 %d/1　探索胜利 %d/1" % [int(bool(c.get("fed", false))), int(bool(c.get("won", false)))]
+func _daily_goals(row: HFlowContainer, commission: Dictionary) -> void:
+	for child in row.get_children():
+		row.remove_child(child)
+		child.queue_free()
+	for entry in [["fed", "喂养"], ["won", "探索胜利"]]:
+		var done := bool(commission.get(entry[0], false))
+		var goal := reading_label("%s   %d/1" % [entry[1], int(done)], 16, MINT if done else MUTED)
+		goal.autowrap_mode = TextServer.AUTOWRAP_OFF
+		row.add_child(goal)
 
 func _fit_image_long_edge(img: Image, max_side: int) -> void:
 	# 按比例缩放，长边不超过 max_side，避免 4:3 被压成正方形

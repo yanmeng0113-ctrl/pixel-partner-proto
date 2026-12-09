@@ -179,6 +179,17 @@ func _scaled_confirmation_readability() -> void:
 			smallest = minf(smallest, label.get_theme_font_size("font_size") * _css_scale())
 		_check(not main.dex_labels.is_empty() and smallest >= 14.9, "readable dex labels at " + str(css_size))
 		_check_css_button(_nodes(main.dex_body, "Button")[0], "dex collection goal")
+		_check(_css_rect(main.chrome_top).end.y <= _css_rect(main.screens["dex"]).position.y + 1, "inventory header stays above the page")
+		var grid: GridContainer = _nodes(main.dex_body, "GridContainer")[0]
+		var first_cell: Label = grid.get_child(0)
+		_check(not first_cell.text.contains("未收服") and not first_cell.text.contains("待收服"), "coat cells use the shared status key")
+		main.show_screen("petcare")
+		await _settle()
+		_check(main.care_hero_name.get_theme_color("font_color") != main.care_hero_level.get_theme_color("font_color"), "partner name and progress have distinct text roles")
+		_check(main.care_hero_info.get_theme_font_size("font_size") * _css_scale() >= 13.9, "partner identity remains readable at phone scale")
+		var feed_button: Button = _nodes(main.care_body, "Button")[0]
+		_check(feed_button.get_theme_font_size("font_size") * _css_scale() >= 13.9 and _css_rect(feed_button).size.y >= 43.9, "feeding buttons retain readable text and touch height")
+		_check(_css_rect(main.care_scroll).position.y >= _css_rect(main.care_hero).end.y - 1, "partner header leaves room for scrolling actions")
 		print("CSS_DEX ", css_size, " body_min_px=", smallest)
 		main.show_screen("capture")
 		# The exact cat/coat shown in IMG_0663, rather than a synthetic text-only fixture.
