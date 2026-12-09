@@ -108,11 +108,13 @@ export async function runKimi({ prompt, imageB64, env, fetchImpl }) {
         ],
       },
     ],
-    max_tokens: 4096, // k2.6 is a reasoning model: a 400 budget gets eaten by reasoning and returns empty content (verified live 2026-12-09)
+    // This task needs a short classification. Preserve the existing budget for other configured models.
+    ...(model === "kimi-k2.6" ? { thinking: { type: "disabled" }, max_tokens: 512 } : { max_tokens: 4096 }),
   };
 
   const res = await doFetch(KIMI_ENDPOINT, {
     method: "POST",
+    signal: AbortSignal.timeout(90_000),
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,

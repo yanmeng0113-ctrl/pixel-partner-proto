@@ -23,7 +23,7 @@ var cap_manual_corrected: bool = false
 var cap_photo_hash: String = ""
 var rng := RandomNumberGenerator.new()
 
-const UPLOAD_NOTICE := "上传前请注意：照片会发到公开演示识别接口（Cloudflare Workers），再由 Workers AI（Llama 3.2 视觉）识别物种与花色。本 Worker 自身不落盘保存照片，但会把图像交给 Workers AI；模型服务商如何保留与处理以 Cloudflare 官方条款为准。Origin 白名单只拦浏览器跨站，不是访问凭证，请勿上传敏感照片。确认后按花色匹配已有像素形象，相遇照片会压缩后只留在你当前浏览器的本地游戏档案里。请不要上传含可辨人脸或他人肖像的照片。"
+const UPLOAD_NOTICE := "选好照片后，游戏会压缩照片，经 Cloudflare Workers 发给 Kimi（Moonshot AI）识别物种与花色。Worker 不保存照片。收服后，压缩照片会保存在当前浏览器的存档里。请只选你有权使用且没有人脸的动物照片。"
 
 # 收服流程临时态
 var cap_photo_tex: Texture2D = null
@@ -206,6 +206,10 @@ func show_screen(name: String) -> void:
 	if prev == "capture" and name != "capture":
 		# 离开收服屏：作废整次收服会话（选图/识别/匹配动画）
 		_cap_abort_session(false)
+	if prev == "battle" and name != "battle":
+		bt_timer.stop()
+		_battle_hide_swap_picker()
+		battle = {}
 	match name:
 		"home": _refresh_home()
 		"petcare": _refresh_petcare()
@@ -338,6 +342,7 @@ var home_pet_info: Label
 var home_pet_row: HBoxContainer
 var home_commission_tip: Label
 var home_float_tween: Tween
+var home_scroll: ScrollContainer
 var home_root_v: VBoxContainer
 var home_mid: BoxContainer
 var home_stage_panel: PanelContainer
@@ -353,14 +358,19 @@ func _build_home() -> void:
 	var s := make_screen()
 	screens["home"] = s
 	bg_image(s, "BG-04")
+	home_scroll = ScrollContainer.new()
+	home_scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	home_scroll.offset_left = 24
+	home_scroll.offset_right = -24
+	home_scroll.offset_top = 8
+	home_scroll.offset_bottom = -16
+	home_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	s.add_child(home_scroll)
 	home_root_v = VBoxContainer.new()
-	home_root_v.set_anchors_preset(Control.PRESET_FULL_RECT)
-	home_root_v.offset_left = 24
-	home_root_v.offset_right = -24
-	home_root_v.offset_top = 8
-	home_root_v.offset_bottom = -16
+	home_root_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	home_root_v.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	home_root_v.add_theme_constant_override("separation", 10)
-	s.add_child(home_root_v)
+	home_scroll.add_child(home_root_v)
 
 	home_commission_tip = lbl("", 16, Color(1.0, 0.9, 0.55))
 	home_root_v.add_child(home_commission_tip)
@@ -505,6 +515,10 @@ func _apply_responsive_layout(portrait: bool) -> void:
 	if top_info:
 		top_info.add_theme_font_size_override("font_size", 14 if portrait else 16)
 		top_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if portrait else HORIZONTAL_ALIGNMENT_RIGHT
+	if home_scroll:
+		home_scroll.offset_bottom = -72 if portrait else -16
+	if home_commission_tip:
+		home_commission_tip.add_theme_font_size_override("font_size", 23 if portrait else 16)
 	if home_mid:
 		home_mid.vertical = portrait
 		home_mid.add_theme_constant_override("separation", 12 if portrait else 16)
@@ -523,10 +537,11 @@ func _apply_responsive_layout(portrait: bool) -> void:
 	for b in home_buttons:
 		if b == null or not is_instance_valid(b):
 			continue
+		b.add_theme_font_size_override("font_size", 26 if portrait else 20)
 		if portrait:
 			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			b.custom_minimum_size.x = 0
-			b.custom_minimum_size.y = 52
+			b.custom_minimum_size.y = 84
 		else:
 			b.size_flags_horizontal = Control.SIZE_FILL
 			if b.text in ["样本致谢", "设置 / 存档"]:
@@ -699,6 +714,8 @@ func _refresh_home() -> void:
 	else:
 		var next_idx: int = int(c.get("next_idx", State.commission_idx_for_date(State.tomorrow_str())))
 		home_commission_tip.text = "今日生境委托已领取。明日约定：" + String(GameData.COMMISSIONS[next_idx]["text"])
+	if not pet.is_empty():
+		home_commission_tip.text += "\n" + _daily_progress(c)
 	if guide_tip:
 		var gp := State.active_pet()
 		if not gp.is_empty() and bool(gp.get("guide_evo", false)) and int(gp.get("stage", 1)) < 2:
@@ -719,8 +736,8 @@ func _refresh_home() -> void:
 		home_pet_row.add_child(b)
 	_stop_home_float()
 	if pet.is_empty():
-		home_pet_tex.texture = null
-		home_pet_info.text = "还没有伙伴。去收服第一只像素拍档吧！"
+		home_pet_tex.texture = load_tex(PET_DIR + String(GameData.coat_info("cat", "orange")["pack"]) + ".png")
+		home_pet_info.text = "样本伙伴 · 橘猫　　点「收服新伙伴」开始第一次相遇。"
 		return
 	home_pet_tex.texture = pet_texture(pet)
 	var st := GameData.stats_of(pet)
@@ -868,7 +885,7 @@ func _cap_show_source_choice() -> void:
 	var v2 := VBoxContainer.new()
 	p2.add_child(v2)
 	v2.add_child(lbl("上传我的照片", 22))
-	v2.add_child(lbl("上传你自己拍的照片：识别服务会判断物种与花色，你确认后按花色匹配已有像素形象，原图进入档案。", 15, Color(0.8, 0.85, 0.95)))
+	v2.add_child(lbl("上传你自己拍的照片：识别服务会判断物种与花色，你确认后按花色匹配已有像素形象，压缩照片进入本地档案。", 15, Color(0.8, 0.85, 0.95)))
 	var bb2 := btn("选择照片上传", 200)
 	bb2.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _portrait_mode else Control.SIZE_FILL
 	bb2.pressed.connect(_cap_upload)
@@ -1241,12 +1258,12 @@ func _digest_bytes(buf: PackedByteArray) -> String:
 func _cap_recognize(img: Image) -> void:
 	_cap_clear()
 	cap_stage.add_child(lbl("正在识别这张照片…", 24, Color(1.0, 0.85, 0.4)))
-	cap_stage.add_child(lbl("照片正在发往公开演示识别接口（Workers AI），用于识别物种与花色；Worker 自身不落盘。确认后按花色匹配已有形象，不会按这张照片即时生成新形象。", 15, Color(0.8, 0.85, 0.95)))
+	cap_stage.add_child(lbl("正在由 Kimi 识别物种与花色。网络较慢时可能需要一分钟，可以返回小屋。", 15, Color(0.8, 0.85, 0.95)))
 	var small: Image = img.duplicate()
 	var max_side := 768.0
 	var sc := minf(1.0, max_side / float(maxi(small.get_width(), small.get_height())))
 	if sc < 1.0:
-		small.resize(int(small.get_width() * sc), int(small.get_height() * sc), Image.INTERPOLATE_LANCZOS)
+		small.resize(maxi(1, int(small.get_width() * sc)), maxi(1, int(small.get_height() * sc)), Image.INTERPOLATE_LANCZOS)
 	var jpg := small.save_jpg_to_buffer(0.82)
 	var payload := JSON.stringify({"image": Marshalls.raw_to_base64(jpg)})
 	# 作废旧请求：新会话绑定序号与照片摘要；旧回调不得写结果或释放新 HTTPRequest
@@ -1259,7 +1276,7 @@ func _cap_recognize(img: Image) -> void:
 	var seq := cap_recog_active_seq
 	var digest := cap_recog_digest
 	cap_http = HTTPRequest.new()
-	cap_http.timeout = 45.0
+	cap_http.timeout = 105.0  # Allow the Worker deadline (90 s) plus network transit.
 	add_child(cap_http)
 	cap_http.request_completed.connect(func(result: int, code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
 		_on_recog_done(seq, digest, result, code, headers, body))
@@ -1280,8 +1297,18 @@ func _on_recog_done(seq: int, digest: String, result: int, code: int, _headers: 
 		_recog_unavailable("识别服务暂时不可用或已超时")
 		return
 	var parsed = JSON.parse_string(body.get_string_from_utf8())
-	if code == 200 and typeof(parsed) == TYPE_DICTIONARY and bool(parsed.get("ok", false)):
+	if code == 200 and typeof(parsed) == TYPE_DICTIONARY and typeof(parsed.get("ok")) == TYPE_BOOL and parsed["ok"]:
 		if seq != cap_recog_active_seq or current_screen != "capture":
+			return
+		var species = parsed.get("species")
+		var coat = parsed.get("coat")
+		var confidence = parsed.get("confidence")
+		if (typeof(species) != TYPE_STRING or not GameData.SPECIES.has(species)
+				or typeof(coat) != TYPE_STRING or not State._coat_exists(species, coat)
+				or typeof(parsed.get("features")) != TYPE_ARRAY
+				or typeof(confidence) not in [TYPE_INT, TYPE_FLOAT]
+				or not is_finite(float(confidence)) or confidence < 0.7 or confidence > 1.0):
+			_recog_unavailable("识别结果无效，请重新选择照片。")
 			return
 		cap_species = String(parsed["species"])
 		cap_coat = String(parsed["coat"])
@@ -1290,9 +1317,7 @@ func _on_recog_done(seq: int, digest: String, result: int, code: int, _headers: 
 			var fs := String(f)
 			if _feature_usable(fs):
 				cap_recog_features.append(fs)
-		cap_recog_confidence = -1.0
-		if parsed.has("confidence") and (typeof(parsed["confidence"]) == TYPE_FLOAT or typeof(parsed["confidence"]) == TYPE_INT):
-			cap_recog_confidence = clampf(float(parsed["confidence"]), 0.0, 1.0)
+		cap_recog_confidence = float(confidence)
 		cap_unverified = false
 		cap_ai_species = cap_species
 		cap_ai_coat = cap_coat
@@ -2080,7 +2105,7 @@ func _feed(fkey: String) -> void:
 	pet["bond"] = int(pet["bond"]) + bond_gain
 	pet["tendency"]["bond"] = int(pet["tendency"]["bond"]) + 1
 	var msgs := State.gain_xp(pet, xp_gain)
-	if not State.commit_pet_update(pet, {fkey: -1}):
+	if not State.commit_pet_update(pet, {fkey: -1}, true):
 		_notify_save_result(false)
 		return
 	_refresh_top()
@@ -2354,6 +2379,9 @@ func _build_battle() -> void:
 	bt_end_btn = btn("返回探索", 160)
 	bt_end_btn.visible = false
 	bt_end_btn.pressed.connect(func() -> void:
+		if battle.has("settlement"):
+			_commit_battle_result()
+			return
 		bt_end_btn.visible = false
 		show_screen("explore"))
 	orow.add_child(bt_end_btn)
@@ -2767,12 +2795,15 @@ func _battle_flee() -> void:
 	show_screen("explore")
 
 func _battle_win() -> void:
+	if battle.is_empty() or bool(battle["over"]):
+		return
 	bt_timer.stop()
 	battle["over"] = true
-	var pet := State.get_pet(String(battle["me"]["pet"]["id"]))
+	var candidate := State.data.duplicate(true)
+	var pet := State.get_pet(String(battle["me"]["pet"]["id"]), candidate)
 	var foe_lv: int = int(battle["foe"]["pet"]["level"])
-	State.data["battles"] = int(State.data["battles"]) + 1
-	State.data["battles_won"] = int(State.data["battles_won"]) + 1
+	candidate["battles"] = int(candidate["battles"]) + 1
+	candidate["battles_won"] = int(candidate["battles_won"]) + 1
 	# 经验与亲密度
 	var xp_gain: int = 16 + foe_lv * 2
 	var msgs := State.gain_xp(pet, xp_gain)
@@ -2781,47 +2812,61 @@ func _battle_win() -> void:
 	pet["voucher"] = true  # 到对应生境实地探索获胜 = 现实凭证（演示口径）
 	pet["tendency"]["wild"] = int(pet["tendency"]["wild"]) + 1
 	pet["tendency"]["spirit"] = int(pet["tendency"]["spirit"]) + 1
-	State.update_pet(pet)
+	candidate["commission"] = State._commission_snapshot(candidate["commission"])
+	candidate["commission"]["won"] = true
 	# 掉落（GDD 第七章：食材期望 0.5–0.6/场；进化材料 20%＋4 场保底；技能书 8%＋30 场保底）
 	var drops: Array = []
 	if rng.randf() < 0.55:
 		var fk: String = ["meat", "grass", "mix"][rng.randi_range(0, 2)]
-		State.inv_add(fk, 1)
+		candidate["inventory"][fk] += 1
 		drops.append(String(GameData.FOODS[fk]["name"]) + "×1")
-	var pity: Dictionary = State.data["pity"]
+	var pity: Dictionary = candidate["pity"]
 	if rng.randf() < 0.20 or int(pity["mat_miss"]) >= 4:
-		State.inv_add("evo_mat", 1)
+		candidate["inventory"]["evo_mat"] += 1
 		pity["mat_miss"] = 0
 		drops.append("进化材料×1")
 	else:
 		pity["mat_miss"] = int(pity["mat_miss"]) + 1
 	if rng.randf() < 0.08 or int(pity["book_miss"]) >= 30:
-		State.inv_add("book", 1)
+		candidate["inventory"]["book"] += 1
 		pity["book_miss"] = 0
 		drops.append("技能书×1")
 	else:
 		pity["book_miss"] = int(pity["book_miss"]) + 1
-	State.data["pity"] = pity
-	State.save_game()
-	_refresh_top()
-	_blog("胜利！%s 获得经验 %d。掉落：%s %s" % [String(pet["name"]), xp_gain, "、".join(drops) if drops.size() > 0 else "无", " ".join(msgs)])
-	_battle_sync_ui()
-	toast("战斗胜利！回小屋看看伙伴，或继续探索。", 3.5)
-	if bt_end_btn:
-		bt_end_btn.visible = true
+	candidate["pity"] = pity
+	var message := "胜利！%s 获得经验 %d。掉落：%s %s" % [String(pet["name"]), xp_gain, "、".join(drops) if drops.size() > 0 else "无", " ".join(msgs)]
+	_settle_battle(candidate, message)
 
 func _battle_lose() -> void:
+	if battle.is_empty() or bool(battle["over"]):
+		return
 	bt_timer.stop()
 	battle["over"] = true
-	var pet := State.get_pet(String(battle["me"]["pet"]["id"]))
-	State.data["battles"] = int(State.data["battles"]) + 1
+	var candidate := State.data.duplicate(true)
+	var pet := State.get_pet(String(battle["me"]["pet"]["id"]), candidate)
+	candidate["battles"] += 1
 	State.gain_xp(pet, 4)
-	pet["battles"] = int(pet.get("battles", 0)) + 1
-	State.update_pet(pet)
-	_blog("败下阵来……但伙伴不会死亡、不会消失，喂点东西再来就好。安慰经验 +4。")
+	pet["battles"] += 1
+	_settle_battle(candidate, "败下阵来……但伙伴不会消失，喂点东西再来就好。安慰经验 +4。")
+
+func _settle_battle(candidate: Dictionary, message: String) -> void:
+	battle["settlement"] = candidate
+	battle["result_text"] = message
+	_commit_battle_result()
+
+func _commit_battle_result() -> void:
+	if not battle.has("settlement"):
+		return
+	if State.commit_transaction(battle["settlement"]):
+		battle.erase("settlement")
+		_blog(battle["result_text"])
+		bt_end_btn.text = "返回探索"
+	else:
+		_notify_save_result(false)
+		bt_end_btn.text = "重试保存"
+	bt_end_btn.visible = true
 	_battle_sync_ui()
-	if bt_end_btn:
-		bt_end_btn.visible = true
+	_publish_qa_hook()
 
 # ================= 图鉴 =================
 var dex_body: VBoxContainer
@@ -2940,32 +2985,24 @@ func _refresh_commission() -> void:
 	var claim := btn("领取奖励（进化材料 +2 · 出战伙伴亲密度 +10）", 460)
 	claim.disabled = not (bool(c.get("done", false)) and not bool(c.get("claimed", false)))
 	claim.pressed.connect(func() -> void:
-		var cc := State.ensure_commission()
-		if String(cc.get("date", "")) != State.today_str():
-			toast("委托日期已变更，请刷新后再领。", 3.5)
-			_refresh_commission()
-			return
-		if not bool(cc.get("done", false)) or bool(cc.get("claimed", false)):
-			toast("当前没有可领取的委托奖励。", 3.0)
-			_refresh_commission()
-			return
-		cc["claimed"] = true
-		State.data["commission"] = cc
-		State.inv_add("evo_mat", 2)
-		var pet := State.active_pet()
-		if not pet.is_empty():
-			pet["bond"] = int(pet["bond"]) + 10
-			pet["tendency"]["spirit"] = int(pet["tendency"]["spirit"]) + 1
-			State.update_pet(pet)
-		State.save_game()
-		_refresh_top()
-		_refresh_commission()
-		toast("委托奖励已领取！", 3.0))
+		var claimed := State.claim_commission(String(c["date"]))
+		toast("委托奖励已领取！" if claimed else State.save_error, 3.0)
+		_refresh_commission())
+
 	com_body.add_child(claim)
 	var next_idx: int = int(c.get("next_idx", State.commission_idx_for_date(State.tomorrow_str())))
 	var next_def: Dictionary = GameData.COMMISSIONS[next_idx % GameData.COMMISSIONS.size()]
 	com_body.add_child(lbl("明日约定（与次日生成共用日期函数）：%s" % String(next_def["text"]), 16, Color(0.75, 0.85, 0.75)))
-	com_body.add_child(lbl("每日探索目标（纯游戏内，可选）：赢 1 场探索战斗 / 喂食 1 次——只做提醒，不与任何惩罚挂钩。", 14, Color(0.65, 0.7, 0.8)))
+	com_body.add_child(lbl(_daily_progress(c), 18))
+	var actions := HBoxContainer.new()
+	com_body.add_child(actions)
+	for action in [["去喂养", "petcare"], ["去探索", "explore"]]:
+		var button := btn(action[0], 140)
+		button.pressed.connect(show_screen.bind(action[1]))
+		actions.add_child(button)
+
+func _daily_progress(c: Dictionary) -> String:
+	return "今日相伴　喂养 %d/1　探索胜利 %d/1" % [int(bool(c.get("fed", false))), int(bool(c.get("won", false)))]
 
 func _fit_image_long_edge(img: Image, max_side: int) -> void:
 	# 按比例缩放，长边不超过 max_side，避免 4:3 被压成正方形
@@ -2998,7 +3035,7 @@ func _build_credits() -> void:
 	v.add_theme_constant_override("separation", 10)
 	credits_layer.add_child(v)
 	v.add_child(lbl("样本照片致谢", 26, Color(1.0, 0.85, 0.4)))
-	var intro := "演示用样本照片全部来自 Wikimedia Commons，许可为 CC BY、CC BY-SA 或公有领域。作者与许可按来源页面登记；完整链接见致谢清单。\n引擎：Godot 4.4.1（MIT）。字体：Noto Sans SC 子集（OFL 1.1）。识别演示：Built with Llama（Cloudflare Workers AI）；客户端不放共享密钥。详仓 docs/THIRD-PARTY.md 与 LICENSE。"
+	var intro := "演示用样本照片全部来自 Wikimedia Commons，许可为 CC BY、CC BY-SA 或公有领域。作者与许可按来源页面登记；完整链接见致谢清单。\n引擎：Godot 4.4.1（MIT）。字体：Noto Sans SC 子集（OFL 1.1）。识别演示：Kimi（Moonshot AI），经 Cloudflare Workers 转发。详仓 docs/THIRD-PARTY.md 与 LICENSE。"
 	var credits = _load_sample_credits()
 	if typeof(credits) == TYPE_DICTIONARY and String(credits.get("intro", "")) != "":
 		intro = String(credits["intro"])
@@ -3204,7 +3241,7 @@ func _build_settings() -> void:
 	v.add_theme_constant_override("separation", 12)
 	panel.add_child(v)
 	v.add_child(lbl("设置 / 存档", 24, Color(1.0, 0.85, 0.4)))
-	v.add_child(lbl("许可：仓库 LICENSE（MIT）｜Godot MIT｜Noto CJK OFL 1.1｜Built with Llama。详见 docs/THIRD-PARTY.md。", 13, Color(0.7, 0.75, 0.85)))
+	v.add_child(lbl("许可：仓库 LICENSE（MIT）｜Godot MIT｜Noto CJK OFL 1.1。识别服务使用 Kimi。详见 docs/THIRD-PARTY.md。", 13, Color(0.7, 0.75, 0.85)))
 	v.add_child(lbl("导出含进度 JSON 与已上传照片；换域名前请先备份。Web 端会申请持久存储。也可点页面右下角「导入存档」。", 14, Color(0.8, 0.85, 0.95)))
 	var exp_b := btn("导出存档包", 240)
 	exp_b.pressed.connect(_export_save_bundle)
@@ -3278,13 +3315,19 @@ func _confirm_reset(clear_uploads: bool) -> void:
 	var yes := btn("确认重置", 160)
 	yes.pressed.connect(func() -> void:
 		layer.queue_free()
-		State.reset_game(clear_uploads)
+		if not State.reset_game(clear_uploads):
+			_notify_save_result(false)
+			return
+		var cleanup_error := State.save_error
 		_hide_settings()
 		_refresh_top()
 		_refresh_home()
 		var bak_msg := ""
 		if FileAccess.file_exists(State.SAVE_RESET_BAK_PATH):
 			bak_msg = "原存档已备份为 user://save-before-reset.json。"
+		if cleanup_error != "":
+			toast(cleanup_error, 4.5)
+			return
 		toast("存档已重置。" + ("上传照片已删除。" if clear_uploads else "上传照片已保留。") + bak_msg, 4.5)
 		_publish_qa_hook())
 	row.add_child(yes)

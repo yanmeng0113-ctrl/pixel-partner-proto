@@ -213,6 +213,16 @@ function kimiOkResponse(content) {
   };
 }
 
+test("Kimi k2.6 photo classification uses a bounded fast request", async () => {
+  const fetchImpl = mockFetchCapturing(async () => kimiOkResponse("{}"));
+  await runKimi({ prompt: "classify", imageB64: JPEG_B64, env: { KIMI_API_KEY: "test", KIMI_MODEL: "kimi-k2.6" }, fetchImpl });
+  const { init } = fetchImpl.calls[0];
+  const body = JSON.parse(init.body);
+  assert.deepEqual(body.thinking, { type: "disabled" });
+  assert.equal(body.max_tokens, 512);
+  assert.ok(init.signal instanceof AbortSignal);
+});
+
 const KIMI_ENV = { KIMI_API_KEY: "test-kimi-key", KIMI_MODEL: "test-kimi-model" };
 
 test("kimi provider builds correct request (URL, Bearer, model from env, image_url data URL, prompt passthrough) and returns content verbatim", async () => {

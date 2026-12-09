@@ -6,7 +6,7 @@
 - **旧入口（已冻结，不再更新）**：https://pixel-partner-proto.pages.dev/ —— 2026-12-09 起 Web 导出改用官方标准模板，其 `index.wasm`（约 41.7 MiB）超过 Cloudflare Pages 25 MiB 单文件上限，该站停留在最后一版 megalean 构建。
 - **发布溯源**：新流水线从通过测试的提交重新导出；包内 `build-info.json` 记录源码提交、源码树、引擎、模板和各文件 SHA256。以各站实际返回的文件为准，仓库更新不代表两个站都已发布。
 - **引擎**：Godot 4.4.1（Web 导出，thread support off）
-- **许可**：见根目录 `LICENSE`（MIT）与 `docs/THIRD-PARTY.md`（Godot MIT、Noto CJK OFL 1.1、Built with Llama）
+- **许可**：见根目录 `LICENSE`（MIT）与 `docs/THIRD-PARTY.md`（Godot MIT、Noto CJK OFL 1.1、识别服务说明）
 - **设计基线**：GDD v3.2 冻结稿（框架案/完整包存于制作目录，未随仓发布）
 
 ## 仓库内容
@@ -50,7 +50,7 @@ python3 -B qa/web_build.py verify --directory /tmp/pixel-partner-build/web --exp
 ## 已知边界（原型口径）
 
 - 上传照片在本原型中为识别物种/花色后按花色**匹配已有像素形象**，原图进入玩家当前浏览器的本地档案；不是按这张照片即时生成独一无二的像素宠。
-- 识别走公开演示接口：Worker **自身不落盘保存照片**，但会把图像发给 Cloudflare Workers AI（**Built with Llama**）；客户端不放置共享密钥。全站共同日预算 **80** 次实际调模型（不调高）；接近用尽时 Worker 打 `recog_budget_warn` / `recog_budget_exhausted` 日志（免费 Workers 日志口径，无单独付费告警通道）。
+- 识别走公开演示接口：Worker **自身不落盘保存照片**，公开站点通过 Cloudflare Workers 把压缩照片转交 **Kimi（月之暗面）** 识别；客户端不放置共享密钥。全站共同日预算 **80** 次实际调模型（不调高）；接近用尽时 Worker 打 `recog_budget_warn` / `recog_budget_exhausted` 日志（免费 Workers 日志口径，无单独付费告警通道）。
 - Origin 白名单只拦浏览器跨站，不是鉴权。不同试玩 Origin（例如未来的 `*.pages.dev` 与 `github.io`）存档不互通，需用游戏内导出/导入迁移。
 - 一期只做二段进化；溪流湿地章节为二期。本构建为 Web 验证版。
 - 样本照片来自 Wikimedia Commons，见「样本致谢」与 `docs/CREDITS.md`。

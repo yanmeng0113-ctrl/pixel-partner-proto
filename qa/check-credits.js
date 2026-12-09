@@ -192,7 +192,7 @@ for (const f of indexFiles) {
 }
 
 const expectedMd = generateMarkdown(credits);
-if (mdRaw !== expectedMd) {
+if (mdRaw.replace(/\r\n/g, "\n") !== expectedMd) {
   fail("docs/CREDITS.md 与 qa/generate-credits-md.js 根据 credits.json 生成的内容不一致；请运行 node qa/generate-credits-md.js，不要手改产物");
 }
 if (/sample_duck_01\.jpg/.test(mdRaw)) {

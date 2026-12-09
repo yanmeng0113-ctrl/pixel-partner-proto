@@ -276,6 +276,27 @@ func _check_battle(label: String) -> void:
 	main.bt_end_btn.pressed.emit()
 	_check(main.current_screen == "explore", label + " battle return action remains connected")
 
+func _check_battle_save_boundary() -> void:
+	main._start_battle("park")
+	main.bt_timer.stop()
+	var before: Dictionary = S().data.duplicate(true)
+	DirAccess.make_dir_absolute(S().SAVE_TMP_PATH)
+	main._battle_win()
+	_check(main.bt_end_btn.text == "重试保存" and S().data == before, "all battle rewards roll back on failed save")
+	var rolled: Dictionary = main.battle["settlement"].duplicate(true)
+	DirAccess.remove_absolute(S().SAVE_TMP_PATH)
+	main.bt_end_btn.pressed.emit()
+	_check(S().data == rolled and S().data["commission"].get("won", false), "retry commits same reward and daily victory")
+	main._battle_win()
+	_check(S().data == rolled and main.bt_end_btn.text == "返回探索", "completed battle cannot reward twice")
+	main.bt_end_btn.pressed.emit()
+	main._start_battle("park")
+	main._on_import_web_file_text(JSON.stringify(S().export_bundle()))
+	_check(main.current_screen == "home" and main.bt_timer.is_stopped() and main.battle.is_empty(), "import stops previous battle")
+	before = S().data.duplicate(true)
+	main._battle_round()
+	_check(S().data == before, "late battle tick cannot mutate imported progress")
+
 func _rotation_preserves_confirmation() -> void:
 	await _resize(Vector2i(1280, 720))
 	await _open_sample()
@@ -340,6 +361,7 @@ func _run() -> void:
 	await _settle()
 	_check(main.theme != null and main.theme.default_font != null and main.theme.default_font.resource_path == "res://NotoSansSC-Subset.otf", "geometry must use the production Chinese font")
 	await _check_existing_credits()
+	_check_battle_save_boundary()
 	for logical_size in LOGICAL_SIZES:
 		await _resize(logical_size)
 		var label := str(logical_size)
