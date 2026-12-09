@@ -2,8 +2,8 @@
 
 实拍收服像素宠物：遇见 → 拍照收服 → 按花色匹配已有像素形象 → 喂养培养升级 → 学技能 → 打怪探索 → 二段进化。
 
-- **在线试玩（主入口）**：https://pixel-partner-proto.pages.dev/
-- **备用入口**：https://yanmeng0113-ctrl.github.io/pixel-partner-proto/
+- **在线试玩（主入口）**：https://yanmeng0113-ctrl.github.io/pixel-partner-proto/
+- **旧入口（已冻结，不再更新）**：https://pixel-partner-proto.pages.dev/ —— 2026-12-09 起 Web 导出改用官方标准模板，其 `index.wasm`（约 41.7 MiB）超过 Cloudflare Pages 25 MiB 单文件上限，该站停留在最后一版 megalean 构建。
 - **发布溯源**：新流水线从通过测试的提交重新导出；包内 `build-info.json` 记录源码提交、源码树、引擎、模板和各文件 SHA256。以各站实际返回的文件为准，仓库更新不代表两个站都已发布。
 - **引擎**：Godot 4.4.1（Web 导出，thread support off）
 - **许可**：见根目录 `LICENSE`（MIT）与 `docs/THIRD-PARTY.md`（Godot MIT、Noto CJK OFL 1.1、Built with Llama）
@@ -24,8 +24,8 @@
 1. `git clone https://github.com/yanmeng0113-ctrl/pixel-partner-proto.git && cd pixel-partner-proto`
 2. 安装 **Godot 4.4.1**（与现网一致）。仓库已含 `game/assets/`、`game/samples/` 图片与 `game/NotoSansSC-Subset.otf`。
 3. （可选）完整 Noto Sans CJK TTC 制作源：从 Release 标签 **`source-assets-fonts`** 下载，放到 `game/` 仅供本地裁剪；**不要**打进 `pages-web-build`（导出预设已排除 `*NotoSansCJK*`）。
-4. 提交 `game/` 的改动后，运行 `python3 -B qa/web_build.py build --output /tmp/pixel-partner-build --log-dir /tmp/pixel-partner-build-logs`。输出目录必须为空。Linux x86_64 会下载并校验固定 SHA512 的官方 Godot 4.4.1；其他环境用 `--godot /absolute/path/to/godot` 指定同一版本。
-5. 构建输出含 `web/`、`build.zip` 和 `build-receipt.json`。GitHub Pages 的 `main` 流水线会自行构建并部署；Cloudflare Pages 应使用同一份已校验的 `web/`，不能用历史 Release 替代。细节：`docs/DEMO-FIXES-AND-DEPLOY.md`。
+4. 提交 `game/` 的改动后，运行 `python3 -B qa/web_build.py build --output /tmp/pixel-partner-build --log-dir /tmp/pixel-partner-build-logs`。输出目录必须为空。Linux x86_64 会下载并校验固定 SHA512 的官方 Godot 4.4.1 运行时与官方导出模板包（只取其中的 Web 无线程模板，不入库）；其他环境用 `--godot /absolute/path/to/godot` 指定同一版本。
+5. 构建输出含 `web/`、`build.zip` 和 `build-receipt.json`。GitHub Pages 的 `main` 流水线会自行构建并部署（现行唯一发布目标）；Cloudflare Pages 已停更（见顶部旧入口说明），不要再往该站发布。细节：`docs/DEMO-FIXES-AND-DEPLOY.md`。
 
 本地门槛（与 CI / 发布 gate 相同）：
 
@@ -57,7 +57,7 @@ python3 -B qa/web_build.py verify --directory /tmp/pixel-partner-build/web --exp
 
 ## 体积 / 手机
 
-- 构建门槛：`index.pck` ≤ 15 MiB；其他单文件 ≤ 25 MiB。实际大小与哈希记录在每次构建清单中。
-- Web 使用仓库内的 `web_release_nothreads_megalean.zip` 精简模板；保留启动壳和废弃 API 检查。
+- 构建门槛：`index.pck` ≤ 15 MiB；其他单文件 ≤ 100 MiB（GitHub Pages 单文件上限）。实际大小与哈希记录在每次构建清单中。
+- Web 导出使用 Godot 4.4.1 官方标准模板（高级文本服务器）：构建脚本从官方 Release 下载导出模板包、按固定 SHA512 校验后只取 Web 无线程模板，不入库；megalean/ultralean 两个旧模板 zip 仅保留作桥接 ABI 回归测试夹具，不再用于导出。保留启动壳和废弃 API 检查。
 - 手机布局新增确认页、收服结果、培养按钮、图鉴及战斗操作的几何回归；通过原生无头测试不等同于通过 iPhone Safari/WebGL 真机验收。修复范围与验证说明见 `docs/FIX-20261206-CAPTURE-SAVE-MOBILE.md`。
 - 同一张照片（内容摘要+本机盐）只能收服一次；裁剪/另存可绕过，本批不处理。

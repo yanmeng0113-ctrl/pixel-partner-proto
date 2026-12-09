@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Build the checked-out commit and verify the exact Web artifact before release.
 
-Only committed game files are exported, from a fresh git archive. Both Pages
-destinations must use the same verified web/ directory; an old Release ZIP is
-never substituted for the commit tested by this workflow.
+Only committed game files are exported, from a fresh git archive. The build
+uses the official Godot export templates (downloaded from the pinned official
+release and SHA512-verified, never stored in the repo) and is published only
+to GitHub Pages; an old Release ZIP is never substituted for the commit
+tested by this workflow.
 """
 from __future__ import annotations
 
@@ -12,23 +14,68 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
+import platform
 import re
 import subprocess
 import tarfile
 import tempfile
+import time
+import urllib.request
 import zipfile
 
 from run_godot_tests import GODOT_VERSION, download_runtime, failures, isolated_env, run_process
 
 REQUIRED = {"index.html", "index.js", "index.wasm", "index.pck"}
-TEMPLATE = "game/export_templates/web_release_nothreads_megalean.zip"
-MAX_FILE = 25 * 1024 * 1024
+# Official Godot 4.4.1 export templates, downloaded at build time (the repo
+# never stores template binaries). Only the Web nothreads template is taken
+# from the package and installed into the isolated Godot data directory.
+TEMPLATES_FILE = "Godot_v4.4.1-stable_export_templates.tpz"
+TEMPLATES_URL = f"https://github.com/godotengine/godot/releases/download/4.4.1-stable/{TEMPLATES_FILE}"
+# Official 4.4.1-stable/SHA512-SUMS.txt. Pin the checksum rather than trusting a fresh download of it.
+TEMPLATES_SHA512 = (
+    "8f461c7d6e91a0fbabfc95b1e4ca70ff1732c6f2920956a16b086ec2a85b5f7e"
+    "238baf4dbce60dcc5630fae3bcb9a1fa2ae2027b92cb495c02d082705715e441"
+)
+TEMPLATE_MEMBER = "templates/web_nothreads_release.zip"
+TEMPLATE_VERSION_MEMBER = "templates/version.txt"
+TEMPLATE_LABEL = f"official {TEMPLATES_FILE}: {TEMPLATE_MEMBER}"
+TEMPLATES_DIR_NAME = "4.4.1.stable"
+# GitHub Pages is the only publishing target: its single-file limit is 100 MiB.
+# The official template's index.wasm (~41.7 MiB) exceeds Cloudflare Pages'
+# 25 MiB single-file limit, so the pages.dev deployment stays frozen at the
+# last megalean build and is no longer updated.
+MAX_FILE = 100 * 1024 * 1024
 MAX_PCK = 15 * 1024 * 1024
 
 
 def sha256(path: Path) -> str:
     with path.open("rb") as handle:
         return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def download_templates(scratch: Path, templates_dir: Path) -> Path:
+    """Download the pinned official export-templates package into scratch and
+    extract only the Web nothreads template into templates_dir (the isolated
+    Godot data directory). Return the extracted template zip path."""
+    if platform.system() != "Linux" or platform.machine().lower() not in {"x86_64", "amd64"}:
+        raise RuntimeError("Automatic template download requires Linux x86_64.")
+    archive = scratch / TEMPLATES_FILE
+    digest = hashlib.sha512()
+    started = time.monotonic()
+    with urllib.request.urlopen(TEMPLATES_URL, timeout=60) as response, archive.open("wb") as output:
+        while chunk := response.read(4 * 1024 * 1024):
+            output.write(chunk)
+            digest.update(chunk)
+            if time.monotonic() - started > 1200:
+                raise TimeoutError("Export templates download exceeded 1200 seconds")
+    if digest.hexdigest() != TEMPLATES_SHA512:
+        raise RuntimeError("Official export templates SHA512 mismatch; refusing to use them")
+    templates_dir.mkdir(parents=True, exist_ok=True)
+    # Extract only the two known members, with no archive-controlled filesystem paths.
+    with zipfile.ZipFile(archive) as package:
+        for member, name in ((TEMPLATE_MEMBER, "web_nothreads_release.zip"), (TEMPLATE_VERSION_MEMBER, "version.txt")):
+            (templates_dir / name).write_bytes(package.read(member))
+    return templates_dir / "web_nothreads_release.zip"
 
 
 def artifact_files(directory: Path) -> dict[str, dict]:
@@ -108,9 +155,16 @@ def build(repo: Path, output: Path, log_dir: Path, godot: Path | None) -> dict:
                     raise ValueError("Unexpected entry in game source archive")
             package.extractall(work, filter="data")
         project = work / "game"
-        template_hash = sha256(work / TEMPLATE)
         binary = godot.resolve() if godot else download_runtime(work / "runtime")
         env = isolated_env(work / "user")
+        # The export preset names no custom template, so Godot uses the
+        # installed official templates. Install the pinned official Web
+        # template into the isolated data directory; the package itself is
+        # downloaded to a scratch directory beside the output (it is ~1.2 GB
+        # and must not land in the possibly small system temp filesystem).
+        templates_dir = Path(env["XDG_DATA_HOME"]) / "godot" / "export_templates" / TEMPLATES_DIR_NAME
+        with tempfile.TemporaryDirectory(prefix="pixel-partner-templates-", dir=output.parent) as template_scratch:
+            template_hash = sha256(download_templates(Path(template_scratch), templates_dir))
         version = run_process([str(binary), "--version"], work, env, 15, log_dir / "version.log")
         if failures(version) or version.output.strip() != GODOT_VERSION:
             raise ValueError("Web build requires the pinned official Godot 4.4.1 runtime")
@@ -125,9 +179,9 @@ def build(repo: Path, output: Path, log_dir: Path, godot: Path | None) -> dict:
             errors = failures(result)
             if errors:
                 raise ValueError(f"Godot {name} failed: " + "; ".join(errors))
-        # Native Godot and DOM stubs do not exercise the custom Web template's
-        # bridge ABI. Check the archived scripts against these exact JS/WASM
-        # bytes before a package can be stamped, uploaded or deployed.
+        # Native Godot and DOM stubs do not exercise the exported Web
+        # template's bridge ABI. Check the archived scripts against these
+        # exact JS/WASM bytes before a package can be stamped, uploaded or deployed.
         bridge = subprocess.run(
             ["node", str(repo / "qa/check-web-runtime-bridge.cjs"), str(project), str(web)],
             capture_output=True, text=True, timeout=30,
@@ -159,7 +213,7 @@ def build(repo: Path, output: Path, log_dir: Path, godot: Path | None) -> dict:
             "source_sha": source,
             "source_tree": tree,
             "engine_version": GODOT_VERSION,
-            "template_path": TEMPLATE,
+            "template_path": TEMPLATE_LABEL,
             "template_sha256": template_hash,
             "built_at_utc": datetime.now(timezone.utc).isoformat(),
             "files": artifact_files(web),
