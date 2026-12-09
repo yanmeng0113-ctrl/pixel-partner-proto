@@ -1,1 +1,191 @@
-Ly8g6KeG6KeJ5qih5Z6L5L6b5bqU5ZWG5o6l5Y+j77ya44CK5YOP57Sg5ouN5qGj44CL6K+G5Yir5ZCO56uvCi8vIOe7n+S4gOi/lOWbnuWAvCA9IOOAjOaooeWei+WOn+Wni+i+k+WHuuOAje+8iOWtl+espuS4suaIluW3suino+aekOWvueixoe+8ie+8jOS4jueOsOihjCBsb2dpYy5qcyDlr7kgci5yZXNwb25zZSDnmoTmtojotLnmlrnlvI/lhbzlrrnvvJoKLy8gbG9naWMuanMg5ZCO57ut55qE5oq9IEpTT04gKyBldmFsdWF0ZU1vZGVsUmVzdWx0IOagoemqjOmTvuS4gOWtl+S4jeaUueOAggovLwovLyDkvpvlupTllYbpgInmi6nvvJplbnYuUkVDT0dfUFJPVklERVIgPT09ICJkb3ViYW8iIOaXtueUqOixhuWMhe+8iOeBq+WxseaWueiIn++8ie+8jD09PSAia2ltaSIg5pe255SoIEtpbWnvvIjmnIjkuYvmmpfpnaIgTW9vbnNob3TvvInvvIwKLy8g5pyq6K6+572u5oiW5YW25a6D5YC85LiA5b6LIGxsYW1h77yI6buY6K6k6KGM5Li65LiO546w6KGM5a6M5YWo5LiA6Ie077yJ44CCCgpleHBvcnQgY29uc3QgTExBTUFfTU9ERUwgPSAiQGNmL21ldGEvbGxhbWEtMy4yLTExYi12aXNpb24taW5zdHJ1Y3QiOwpleHBvcnQgY29uc3QgRE9VQkFPX0VORFBPSU5UID0gImh0dHBzOi8vYXJrLmNuLWJlaWppbmcudm9sY2VzLmNvbS9hcGkvdjMvY2hhdC9jb21wbGV0aW9ucyI7CmV4cG9ydCBjb25zdCBLSU1JX0VORFBPSU5UID0gImh0dHBzOi8vYXBpLm1vb25zaG90LmNuL3YxL2NoYXQvY29tcGxldGlvbnMiOwovLyDljaDkvY3nvLrnnIHlgLzvvJrku4XlvZMgZW52LktJTUlfTU9ERUwg5pyq6K6+572u5pe25L2/55So77yM5LiK57q/5YmN6aG75a6e5rWL5oyR5a6a5Y+v55So55qE6KeG6KeJ5qih5Z6L5ZCN5ZCO5LulIGVudiDopobnm5bvvIzkuI3opoHmlLnov5nph4zlhYXmlbDjgIIKZXhwb3J0IGNvbnN0IEtJTUlfREVGQVVMVF9NT0RFTCA9ICJraW1pLWsyLjYiOwoKLyoqCiAqIOaMiSBiYXNlNjQg5YmN57yA57KX5Yik5Zu+54mHIG1pbWXjgIIKICogSlBFRyDprZTmlbAgRkYgRDgg4oaSIGJhc2U2NCDliY3nvIAgIi85ai8i77ybUE5HIOmtlOaVsCA4OSA1MCA0RSA0NyDihpIgYmFzZTY0IOWJjee8gCAiaVZCT1Ii44CCCiAqIOWIpOaWreS4jeS6hum7mOiupCBqcGVnIOKAlOKAlCDlvoXlrp7mtYvvvJrosYbljIXmjqXlj6Plr7kgbWltZSDkuI7lrp7pmYXmoLzlvI/kuI3kuIDoh7Tml7bnmoTlrrnlv43luqbmnKrlrp7mtYvjgIIKICovCmV4cG9ydCBmdW5jdGlvbiBkZXRlY3RJbWFnZU1pbWUoaW1hZ2VCNjQpIHsKICBjb25zdCBiNjQgPSBTdHJpbmcoaW1hZ2VCNjQgfHwgIiIpOwogIGlmIChiNjQuc3RhcnRzV2l0aCgiaVZCT1IiKSkgcmV0dXJuICJwbmciOwogIGlmIChiNjQuc3RhcnRzV2l0aCgiLzlqLyIpKSByZXR1cm4gImpwZWciOwogIC8vIOW+heWunua1i++8muaXoOazleWIpOaWreaXtum7mOiupCBqcGVnCiAgcmV0dXJuICJqcGVnIjsKfQoKZXhwb3J0IGFzeW5jIGZ1bmN0aW9uIHJ1bkxsYW1hKHsgcHJvbXB0LCBpbWFnZUI2NCwgZW52IH0pIHsKICBpZiAoIWVudiB8fCAhZW52LkFJIHx8IHR5cGVvZiBlbnYuQUkucnVuICE9PSAiZnVuY3Rpb24iKSB7CiAgICB0aHJvdyBuZXcgRXJyb3IoImxsYW1hIHByb3ZpZGVyOiBlbnYuQUkucnVuIGlzIG5vdCBhdmFpbGFibGUiKTsKICB9CiAgY29uc3QgciA9IGF3YWl0IGVudi5BSS5ydW4oTExBTUFfTU9ERUwsIHsgcHJvbXB0LCBpbWFnZTogaW1hZ2VCNjQsIG1heF90b2tlbnM6IDQwMCB9KTsKICAvLyDkuI7njrDooYwgbG9naWMuanMg5LiA6Ie077ya5Y+WIHIucmVzcG9uc2XvvIjlrZfnrKbkuLLmiJblr7nosaHvvIkKICByZXR1cm4gciA/IHIucmVzcG9uc2UgOiByOwp9CgpleHBvcnQgYXN5bmMgZnVuY3Rpb24gcnVuRG91YmFvKHsgcHJvbXB0LCBpbWFnZUI2NCwgZW52LCBmZXRjaEltcGwgfSkgewogIGNvbnN0IGFwaUtleSA9IGVudiAmJiBlbnYuQVJLX0FQSV9LRVk7CiAgY29uc3QgbW9kZWwgPSBlbnYgJiYgZW52LkFSS19NT0RFTDsKICBpZiAoIWFwaUtleSkgdGhyb3cgbmV3IEVycm9yKCJkb3ViYW8gcHJvdmlkZXI6IG1pc3NpbmcgQVJLX0FQSV9LRVkiKTsKICBpZiAoIW1vZGVsKSB0aHJvdyBuZXcgRXJyb3IoImRvdWJhbyBwcm92aWRlcjogbWlzc2luZyBBUktfTU9ERUwiKTsKICBjb25zdCBkb0ZldGNoID0gZmV0Y2hJbXBsIHx8IChlbnYgJiYgZW52Ll9fZmV0Y2gpIHx8IGdsb2JhbFRoaXMuZmV0Y2g7CiAgaWYgKHR5cGVvZiBkb0ZldGNoICE9PSAiZnVuY3Rpb24iKSB0aHJvdyBuZXcgRXJyb3IoImRvdWJhbyBwcm92aWRlcjogZmV0Y2ggaXMgbm90IGF2YWlsYWJsZSIpOwoKICBjb25zdCBtaW1lID0gZGV0ZWN0SW1hZ2VNaW1lKGltYWdlQjY0KTsKICBjb25zdCBkYXRhVXJsID0gYGRhdGE6aW1hZ2UvJHttaW1lfTtiYXNlNjQsJHtpbWFnZUI2NH1gOwogIGNvbnN0IGJvZHkgPSB7CiAgICBtb2RlbCwKICAgIG1lc3NhZ2VzOiBbCiAgICAgIHsKICAgICAgICByb2xlOiAidXNlciIsCiAgICAgICAgY29udGVudDogWwogICAgICAgICAgeyB0eXBlOiAidGV4dCIsIHRleHQ6IHByb21wdCB9LAogICAgICAgICAgeyB0eXBlOiAiaW1hZ2VfdXJsIiwgaW1hZ2VfdXJsOiB7IHVybDogZGF0YVVybCB9IH0sCiAgICAgICAgXSwKICAgICAgfSwKICAgIF0sCiAgICBtYXhfdG9rZW5zOiA0MDAsCiAgfTsKCiAgY29uc3QgcmVzID0gYXdhaXQgZG9GZXRjaChET1VCQU9fRU5EUE9JTlQsIHsKICAgIG1ldGhvZDogIlBPU1QiLAogICAgaGVhZGVyczogewogICAgICAiQ29udGVudC1UeXBlIjogImFwcGxpY2F0aW9uL2pzb24iLAogICAgICBBdXRob3JpemF0aW9uOiBgQmVhcmVyICR7YXBpS2V5fWAsCiAgICB9LAogICAgYm9keTogSlNPTi5zdHJpbmdpZnkoYm9keSksCiAgfSk7CgogIGNvbnN0IHN0YXR1cyA9IHJlcyAmJiB0eXBlb2YgcmVzLnN0YXR1cyA9PT0gIm51bWJlciIgPyByZXMuc3RhdHVzIDogMDsKICBjb25zdCBvayA9IHJlcyAmJiAodHlwZW9mIHJlcy5vayA9PT0gImJvb2xlYW4iID8gcmVzLm9rIDogc3RhdHVzID49IDIwMCAmJiBzdGF0dXMgPCAzMDApOwogIGlmICghb2spIHsKICAgIHRocm93IG5ldyBFcnJvcihgZG91YmFvIHByb3ZpZGVyOiBIVFRQICR7c3RhdHVzIHx8ICJ1bmtub3duIn1gKTsKICB9CgogIGxldCBkYXRhOwogIHRyeSB7CiAgICBkYXRhID0gYXdhaXQgcmVzLmpzb24oKTsKICB9IGNhdGNoIHsKICAgIHRocm93IG5ldyBFcnJvcigiZG91YmFvIHByb3ZpZGVyOiByZXNwb25zZSBpcyBub3QgdmFsaWQgSlNPTiIpOwogIH0KICBjb25zdCBjb250ZW50ID0gZGF0YSAmJiBkYXRhLmNob2ljZXMgJiYgZGF0YS5jaG9pY2VzWzBdICYmIGRhdGEuY2hvaWNlc1swXS5tZXNzYWdlCiAgICA/IGRhdGEuY2hvaWNlc1swXS5tZXNzYWdlLmNvbnRlbnQKICAgIDogdW5kZWZpbmVkOwogIGlmICh0eXBlb2YgY29udGVudCAhPT0gInN0cmluZyIgfHwgY29udGVudCA9PT0gIiIpIHsKICAgIHRocm93IG5ldyBFcnJvcigiZG91YmFvIHByb3ZpZGVyOiBtaXNzaW5nIGNob2ljZXNbMF0ubWVzc2FnZS5jb250ZW50Iik7CiAgfQogIHJldHVybiBjb250ZW50Owp9CgpleHBvcnQgYXN5bmMgZnVuY3Rpb24gcnVuS2ltaSh7IHByb21wdCwgaW1hZ2VCNjQsIGVudiwgZmV0Y2hJbXBsIH0pIHsKICBjb25zdCBhcGlLZXkgPSBlbnYgJiYgZW52LktJTUlfQVBJX0tFWTsKICBpZiAoIWFwaUtleSkgdGhyb3cgbmV3IEVycm9yKCJraW1pIHByb3ZpZGVyOiBtaXNzaW5nIEtJTUlfQVBJX0tFWSIpOwogIC8vIOaooeWei+WPquS7jiBlbnYuS0lNSV9NT0RFTCDor7vvvJvmnKrorr7nva7ml7bnlKggS0lNSV9ERUZBVUxUX01PREVMIOWNoOS9je+8iOS4iue6v+WJjemhu+Wunua1i+aMkeWumu+8jOingeW4uOmHj+azqOmHiu+8ieOAggogIGNvbnN0IG1vZGVsID0gKGVudiAmJiBlbnYuS0lNSV9NT0RFTCkgfHwgS0lNSV9ERUZBVUxUX01PREVMOwogIGNvbnN0IGRvRmV0Y2ggPSBmZXRjaEltcGwgfHwgKGVudiAmJiBlbnYuX19mZXRjaCkgfHwgZ2xvYmFsVGhpcy5mZXRjaDsKICBpZiAodHlwZW9mIGRvRmV0Y2ggIT09ICJmdW5jdGlvbiIpIHRocm93IG5ldyBFcnJvcigia2ltaSBwcm92aWRlcjogZmV0Y2ggaXMgbm90IGF2YWlsYWJsZSIpOwoKICBjb25zdCBtaW1lID0gZGV0ZWN0SW1hZ2VNaW1lKGltYWdlQjY0KTsKICBjb25zdCBkYXRhVXJsID0gYGRhdGE6aW1hZ2UvJHttaW1lfTtiYXNlNjQsJHtpbWFnZUI2NH1gOwogIGNvbnN0IGJvZHkgPSB7CiAgICBtb2RlbCwKICAgIG1lc3NhZ2VzOiBbCiAgICAgIHsKICAgICAgICByb2xlOiAidXNlciIsCiAgICAgICAgY29udGVudDogWwogICAgICAgICAgeyB0eXBlOiAidGV4dCIsIHRleHQ6IHByb21wdCB9LAogICAgICAgICAgeyB0eXBlOiAiaW1hZ2VfdXJsIiwgaW1hZ2VfdXJsOiB7IHVybDogZGF0YVVybCB9IH0sCiAgICAgICAgXSwKICAgICAgfSwKICAgIF0sCiAgICBtYXhfdG9rZW5zOiA0MDk2LCAvLyBrMi42IGlzIGEgcmVhc29uaW5nIG1vZGVsOiBhIDQwMCBidWRnZXQgZ2V0cyBlYXRlbiBieSByZWFzb25pbmcgYW5kIHJldHVybnMgZW1wdHkgY29udGVudCAodmVyaWZpZWQgbGl2ZSAyMDI2LTEyLTA5KQogIH07CgogIGNvbnN0IHJlcyA9IGF3YWl0IGRvRmV0Y2goS0lNSV9FTkRQT0lOVCwgewogICAgbWV0aG9kOiAiUE9TVCIsCiAgICBoZWFkZXJzOiB7CiAgICAgICJDb250ZW50LVR5cGUiOiAiYXBwbGljYXRpb24vanNvbiIsCiAgICAgIEF1dGhvcml6YXRpb246IGBCZWFyZXIgJHthcGlLZXl9YCwKICAgIH0sCiAgICBib2R5OiBKU09OLnN0cmluZ2lmeShib2R5KSwKICB9KTsKCiAgY29uc3Qgc3RhdHVzID0gcmVzICYmIHR5cGVvZiByZXMuc3RhdHVzID09PSAibnVtYmVyIiA/IHJlcy5zdGF0dXMgOiAwOwogIGNvbnN0IG9rID0gcmVzICYmICh0eXBlb2YgcmVzLm9rID09PSAiYm9vbGVhbiIgPyByZXMub2sgOiBzdGF0dXMgPj0gMjAwICYmIHN0YXR1cyA8IDMwMCk7CiAgaWYgKCFvaykgewogICAgdGhyb3cgbmV3IEVycm9yKGBraW1pIHByb3ZpZGVyOiBIVFRQICR7c3RhdHVzIHx8ICJ1bmtub3duIn1gKTsKICB9CgogIGxldCBkYXRhOwogIHRyeSB7CiAgICBkYXRhID0gYXdhaXQgcmVzLmpzb24oKTsKICB9IGNhdGNoIHsKICAgIHRocm93IG5ldyBFcnJvcigia2ltaSBwcm92aWRlcjogcmVzcG9uc2UgaXMgbm90IHZhbGlkIEpTT04iKTsKICB9CiAgY29uc3QgY29udGVudCA9IGRhdGEgJiYgZGF0YS5jaG9pY2VzICYmIGRhdGEuY2hvaWNlc1swXSAmJiBkYXRhLmNob2ljZXNbMF0ubWVzc2FnZQogICAgPyBkYXRhLmNob2ljZXNbMF0ubWVzc2FnZS5jb250ZW50CiAgICA6IHVuZGVmaW5lZDsKICBpZiAodHlwZW9mIGNvbnRlbnQgIT09ICJzdHJpbmciIHx8IGNvbnRlbnQgPT09ICIiKSB7CiAgICB0aHJvdyBuZXcgRXJyb3IoImtpbWkgcHJvdmlkZXI6IG1pc3NpbmcgY2hvaWNlc1swXS5tZXNzYWdlLmNvbnRlbnQiKTsKICB9CiAgcmV0dXJuIGNvbnRlbnQ7Cn0KCi8qKgogKiDmjIkgZW52IOmAieaLqeS+m+W6lOWVhu+8jOi/lOWbniB7IG5hbWUsIHJ1bih7cHJvbXB0LCBpbWFnZUI2NH0pIH3jgIIKICogZmV0Y2hJbXBsIOS7heS+m+WNlea1i+azqOWFpSBtb2Nr77yM5LiN5Y+R55yf5a6e6K+35rGC5pe25L2/55So44CCCiAqLwpleHBvcnQgZnVuY3Rpb24gY3JlYXRlUHJvdmlkZXIoZW52LCBmZXRjaEltcGwpIHsKICBjb25zdCB3YW50ZWQgPSBlbnYgJiYgZW52LlJFQ09HX1BST1ZJREVSOwogIGNvbnN0IG5hbWUgPSB3YW50ZWQgPT09ICJkb3ViYW8iIHx8IHdhbnRlZCA9PT0gImtpbWkiID8gd2FudGVkIDogImxsYW1hIjsKICBpZiAobmFtZSA9PT0gImRvdWJhbyIpIHsKICAgIHJldHVybiB7CiAgICAgIG5hbWUsCiAgICAgIHJ1bjogKHsgcHJvbXB0LCBpbWFnZUI2NCB9KSA9PiBydW5Eb3ViYW8oeyBwcm9tcHQsIGltYWdlQjY0LCBlbnYsIGZldGNoSW1wbCB9KSwKICAgIH07CiAgfQogIGlmIChuYW1lID09PSAia2ltaSIpIHsKICAgIHJldHVybiB7CiAgICAgIG5hbWUsCiAgICAgIHJ1bjogKHsgcHJvbXB0LCBpbWFnZUI2NCB9KSA9PiBydW5LaW1pKHsgcHJvbXB0LCBpbWFnZUI2NCwgZW52LCBmZXRjaEltcGwgfSksCiAgICB9OwogIH0KICByZXR1cm4gewogICAgbmFtZTogImxsYW1hIiwKICAgIHJ1bjogKHsgcHJvbXB0LCBpbWFnZUI2NCB9KSA9PiBydW5MbGFtYSh7IHByb21wdCwgaW1hZ2VCNjQsIGVudiB9KSwKICB9Owp9CgovKioKICog57uf5LiA5YWl5Y+j44CCCiAqIEBwYXJhbSB7b2JqZWN0fSBhcmdzCiAqIEBwYXJhbSB7c3RyaW5nfHtydW46RnVuY3Rpb259fSBbYXJncy5wcm92aWRlcl0g5L6b5bqU5ZWG5ZCN77yIImRvdWJhbyJ8ImtpbWkifCJsbGFtYSLvvInvvJvmnKrkvKDml7bor7sgZW52LlJFQ09HX1BST1ZJREVS77yb5Lmf5Y+v55u05o6l5LygIGNyZWF0ZVByb3ZpZGVyIOi/lOWbnueahOWvueixoeOAggogKiBAcGFyYW0ge3N0cmluZ30gYXJncy5wcm9tcHQKICogQHBhcmFtIHtzdHJpbmd9IGFyZ3MuaW1hZ2VCNjQgYmFzZTY0IOaXoOWJjee8gAogKiBAcGFyYW0ge29iamVjdH0gYXJncy5lbnYKICogQHBhcmFtIHtGdW5jdGlvbn0gW2FyZ3MuZmV0Y2hJbXBsXSDku4XosYbljIUvS2ltaSDkvb/nlKjvvIzljZXmtYvms6jlhaUgbW9jayBmZXRjaAogKiBAcmV0dXJucyB7UHJvbWlzZTxzdHJpbmd8b2JqZWN0Pn0g5qih5Z6L5Y6f5aeL6L6T5Ye6CiAqLwpleHBvcnQgYXN5bmMgZnVuY3Rpb24gcnVuVmlzaW9uTW9kZWwoeyBwcm92aWRlciwgcHJvbXB0LCBpbWFnZUI2NCwgZW52LCBmZXRjaEltcGwgfSA9IHt9KSB7CiAgaWYgKHByb3ZpZGVyICYmIHR5cGVvZiBwcm92aWRlciA9PT0gIm9iamVjdCIgJiYgdHlwZW9mIHByb3ZpZGVyLnJ1biA9PT0gImZ1bmN0aW9uIikgewogICAgcmV0dXJuIHByb3ZpZGVyLnJ1bih7IHByb21wdCwgaW1hZ2VCNjQgfSk7CiAgfQogIGlmICh0eXBlb2YgcHJvdmlkZXIgPT09ICJzdHJpbmciKSB7CiAgICBpZiAocHJvdmlkZXIgPT09ICJkb3ViYW8iKSByZXR1cm4gcnVuRG91YmFvKHsgcHJvbXB0LCBpbWFnZUI2NCwgZW52LCBmZXRjaEltcGwgfSk7CiAgICBpZiAocHJvdmlkZXIgPT09ICJraW1pIikgcmV0dXJuIHJ1bktpbWkoeyBwcm9tcHQsIGltYWdlQjY0LCBlbnYsIGZldGNoSW1wbCB9KTsKICAgIC8vIOacquefpeWAvOS4gOW+iyBsbGFtYe+8jOS/neivgem7mOiupOihjOS4uuS4jueOsOihjOWujOWFqOS4gOiHtAogICAgcmV0dXJuIHJ1bkxsYW1hKHsgcHJvbXB0LCBpbWFnZUI2NCwgZW52IH0pOwogIH0KICBjb25zdCBwID0gY3JlYXRlUHJvdmlkZXIoZW52LCBmZXRjaEltcGwpOwogIHJldHVybiBwLnJ1bih7IHByb21wdCwgaW1hZ2VCNjQgfSk7Cn0K
+// 视觉模型供应商接口：《像素拍档》识别后端
+// 统一返回值 = 「模型原始输出」（字符串或已解析对象），与现行 logic.js 对 r.response 的消费方式兼容：
+// logic.js 后续的抽 JSON + evaluateModelResult 校验链一字不改。
+//
+// 供应商选择：env.RECOG_PROVIDER === "doubao" 时用豆包（火山方舟），=== "kimi" 时用 Kimi（月之暗面 Moonshot），
+// 未设置或其它值一律 llama（默认行为与现行完全一致）。
+
+export const LLAMA_MODEL = "@cf/meta/llama-3.2-11b-vision-instruct";
+export const DOUBAO_ENDPOINT = "https://ark.cn-beijing.volces.com/api/v3/chat/completions";
+export const KIMI_ENDPOINT = "https://api.moonshot.cn/v1/chat/completions";
+// 占位缺省值：仅当 env.KIMI_MODEL 未设置时使用，上线前须实测挑定可用的视觉模型名后以 env 覆盖，不要改这里充数。
+export const KIMI_DEFAULT_MODEL = "kimi-k2.6";
+
+/**
+ * 按 base64 前缀粗判图片 mime。
+ * JPEG 魔数 FF D8 → base64 前缀 "/9j/"；PNG 魔数 89 50 4E 47 → base64 前缀 "iVBOR"。
+ * 判断不了默认 jpeg —— 待实测：豆包接口对 mime 与实际格式不一致时的容忍度未实测。
+ */
+export function detectImageMime(imageB64) {
+  const b64 = String(imageB64 || "");
+  if (b64.startsWith("iVBOR")) return "png";
+  if (b64.startsWith("/9j/")) return "jpeg";
+  // 待实测：无法判断时默认 jpeg
+  return "jpeg";
+}
+
+export async function runLlama({ prompt, imageB64, env }) {
+  if (!env || !env.AI || typeof env.AI.run !== "function") {
+    throw new Error("llama provider: env.AI.run is not available");
+  }
+  const r = await env.AI.run(LLAMA_MODEL, { prompt, image: imageB64, max_tokens: 400 });
+  // 与现行 logic.js 一致：取 r.response（字符串或对象）
+  return r ? r.response : r;
+}
+
+export async function runDoubao({ prompt, imageB64, env, fetchImpl }) {
+  const apiKey = env && env.ARK_API_KEY;
+  const model = env && env.ARK_MODEL;
+  if (!apiKey) throw new Error("doubao provider: missing ARK_API_KEY");
+  if (!model) throw new Error("doubao provider: missing ARK_MODEL");
+  const doFetch = fetchImpl || (env && env.__fetch) || globalThis.fetch;
+  if (typeof doFetch !== "function") throw new Error("doubao provider: fetch is not available");
+
+  const mime = detectImageMime(imageB64);
+  const dataUrl = `data:image/${mime};base64,${imageB64}`;
+  const body = {
+    model,
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: prompt },
+          { type: "image_url", image_url: { url: dataUrl } },
+        ],
+      },
+    ],
+    max_tokens: 400,
+  };
+
+  const res = await doFetch(DOUBAO_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify(body),
+  });
+
+  const status = res && typeof res.status === "number" ? res.status : 0;
+  const ok = res && (typeof res.ok === "boolean" ? res.ok : status >= 200 && status < 300);
+  if (!ok) {
+    throw new Error(`doubao provider: HTTP ${status || "unknown"}`);
+  }
+
+  let data;
+  try {
+    data = await res.json();
+  } catch {
+    throw new Error("doubao provider: response is not valid JSON");
+  }
+  const content = data && data.choices && data.choices[0] && data.choices[0].message
+    ? data.choices[0].message.content
+    : undefined;
+  if (typeof content !== "string" || content === "") {
+    throw new Error("doubao provider: missing choices[0].message.content");
+  }
+  return content;
+}
+
+export async function runKimi({ prompt, imageB64, env, fetchImpl }) {
+  const apiKey = env && env.KIMI_API_KEY;
+  if (!apiKey) throw new Error("kimi provider: missing KIMI_API_KEY");
+  // 模型只从 env.KIMI_MODEL 读；未设置时用 KIMI_DEFAULT_MODEL 占位（上线前须实测挑定，见常量注释）。
+  const model = (env && env.KIMI_MODEL) || KIMI_DEFAULT_MODEL;
+  const doFetch = fetchImpl || (env && env.__fetch) || globalThis.fetch;
+  if (typeof doFetch !== "function") throw new Error("kimi provider: fetch is not available");
+
+  const mime = detectImageMime(imageB64);
+  const dataUrl = `data:image/${mime};base64,${imageB64}`;
+  const body = {
+    model,
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: prompt },
+          { type: "image_url", image_url: { url: dataUrl } },
+        ],
+      },
+    ],
+    max_tokens: 4096, // k2.6 is a reasoning model: a 400 budget gets eaten by reasoning and returns empty content (verified live 2026-12-09)
+  };
+
+  const res = await doFetch(KIMI_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify(body),
+  });
+
+  const status = res && typeof res.status === "number" ? res.status : 0;
+  const ok = res && (typeof res.ok === "boolean" ? res.ok : status >= 200 && status < 300);
+  if (!ok) {
+    throw new Error(`kimi provider: HTTP ${status || "unknown"}`);
+  }
+
+  let data;
+  try {
+    data = await res.json();
+  } catch {
+    throw new Error("kimi provider: response is not valid JSON");
+  }
+  const content = data && data.choices && data.choices[0] && data.choices[0].message
+    ? data.choices[0].message.content
+    : undefined;
+  if (typeof content !== "string" || content === "") {
+    throw new Error("kimi provider: missing choices[0].message.content");
+  }
+  return content;
+}
+
+/**
+ * 按 env 选择供应商，返回 { name, run({prompt, imageB64}) }。
+ * fetchImpl 仅供单测注入 mock，不发真实请求时使用。
+ */
+export function createProvider(env, fetchImpl) {
+  const wanted = env && env.RECOG_PROVIDER;
+  const name = wanted === "doubao" || wanted === "kimi" ? wanted : "llama";
+  if (name === "doubao") {
+    return {
+      name,
+      run: ({ prompt, imageB64 }) => runDoubao({ prompt, imageB64, env, fetchImpl }),
+    };
+  }
+  if (name === "kimi") {
+    return {
+      name,
+      run: ({ prompt, imageB64 }) => runKimi({ prompt, imageB64, env, fetchImpl }),
+    };
+  }
+  return {
+    name: "llama",
+    run: ({ prompt, imageB64 }) => runLlama({ prompt, imageB64, env }),
+  };
+}
+
+/**
+ * 统一入口。
+ * @param {object} args
+ * @param {string|{run:Function}} [args.provider] 供应商名（"doubao"|"kimi"|"llama"）；未传时读 env.RECOG_PROVIDER；也可直接传 createProvider 返回的对象。
+ * @param {string} args.prompt
+ * @param {string} args.imageB64 base64 无前缀
+ * @param {object} args.env
+ * @param {Function} [args.fetchImpl] 仅豆包/Kimi 使用，单测注入 mock fetch
+ * @returns {Promise<string|object>} 模型原始输出
+ */
+export async function runVisionModel({ provider, prompt, imageB64, env, fetchImpl } = {}) {
+  if (provider && typeof provider === "object" && typeof provider.run === "function") {
+    return provider.run({ prompt, imageB64 });
+  }
+  if (typeof provider === "string") {
+    if (provider === "doubao") return runDoubao({ prompt, imageB64, env, fetchImpl });
+    if (provider === "kimi") return runKimi({ prompt, imageB64, env, fetchImpl });
+    // 未知值一律 llama，保证默认行为与现行完全一致
+    return runLlama({ prompt, imageB64, env });
+  }
+  const p = createProvider(env, fetchImpl);
+  return p.run({ prompt, imageB64 });
+}
