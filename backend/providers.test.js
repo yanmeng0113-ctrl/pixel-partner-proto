@@ -1,1 +1,278 @@
-aW1wb3J0IHsgdGVzdCB9IGZyb20gIm5vZGU6dGVzdCI7CmltcG9ydCBhc3NlcnQgZnJvbSAibm9kZTphc3NlcnQvc3RyaWN0IjsKaW1wb3J0IHsgcnVuVmlzaW9uTW9kZWwsIGNyZWF0ZVByb3ZpZGVyLCBydW5Eb3ViYW8sIHJ1bktpbWksIHJ1bkxsYW1hLCBkZXRlY3RJbWFnZU1pbWUsIERPVUJBT19FTkRQT0lOVCwgS0lNSV9FTkRQT0lOVCwgS0lNSV9ERUZBVUxUX01PREVMIH0gZnJvbSAiLi9wcm92aWRlcnMuanMiOwppbXBvcnQgeyBldmFsdWF0ZU1vZGVsUmVzdWx0LCBub3JtYWxpemVGZWF0dXJlcyB9IGZyb20gIi4vbG9naWMuanMiOwoKLy8gLS0tLSBoZWxwZXJzIC0tLS0KCi8vIEpQRUcgYmFzZTY0IOWJjee8gCAvOWovIO+8jFBORyDliY3nvIAgaVZCT1IKY29uc3QgSlBFR19CNjQgPSAiLzlqLzRBQVFTa1pKUmdBQkFRRUFTQUJJQUFELzJ3QkRBUC8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vMndCREFmLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy93QUFSQ0FBQkFBRURBU0lBQWhFQkF4RUIvOFFBRkFBQkFBQUFBQUFBQUFBQUFBQUFBQUFBQ2YvRUFCUVFBUUFBQUFBQUFBQUFBQUFBQUFBQUFBRC94QUFVQVFFQUFBQUFBQUFBQUFBQUFBQUFBQUFBLzhRQUZCRUJBQUFBQUFBQUFBQUFBQUFBQUFBQUFQL2FBQXdEQVFBQ0VRTVJBRDhBdndILzJRPT0iOwpjb25zdCBQTkdfQjY0ID0gImlWQk9SdzBLR2dvQUFBQU5TVWhFVWdBQUFBRUFBQUFCQ0FRQUFBQzFIQXdDQUFBQUMwbEVRVlI0Mm1QOFh3OEFBd01DQU8raXAxc0FBQUFBU1VWT1JLNUNZSUk9IjsKCmZ1bmN0aW9uIG1vY2tGZXRjaENhcHR1cmluZyhoYW5kbGVyKSB7CiAgY29uc3QgY2FsbHMgPSBbXTsKICBjb25zdCBmZXRjaEltcGwgPSBhc3luYyAodXJsLCBpbml0KSA9PiB7CiAgICBjYWxscy5wdXNoKHsgdXJsLCBpbml0IH0pOwogICAgcmV0dXJuIGhhbmRsZXIodXJsLCBpbml0KTsKICB9OwogIGZldGNoSW1wbC5jYWxscyA9IGNhbGxzOwogIHJldHVybiBmZXRjaEltcGw7Cn0KCmZ1bmN0aW9uIGRvdWJhb09rUmVzcG9uc2UoY29udGVudCkgewogIHJldHVybiB7CiAgICBvazogdHJ1ZSwKICAgIHN0YXR1czogMjAwLAogICAganNvbjogYXN5bmMgKCkgPT4gKHsgY2hvaWNlczogW3sgbWVzc2FnZTogeyBjb250ZW50IH0gfV0gfSksCiAgfTsKfQoKLy8g5LiOIGxvZ2ljLmpzIOebuOWQjOeahOa2iOi0ueaWueW8j++8muWtl+espuS4sui1sOato+WImeaKvSBKU09OIOWQjiBwYXJzZe+8jOWGjei/hyBldmFsdWF0ZU1vZGVsUmVzdWx0CmZ1bmN0aW9uIGV2YWx1YXRlUmF3KHJhdykgewogIGxldCBvYmogPSByYXc7CiAgaWYgKHR5cGVvZiByYXcgPT09ICJzdHJpbmciKSB7CiAgICBjb25zdCBtID0gcmF3Lm1hdGNoKC9ce1tcc1xTXSpcfS8pOwogICAgb2JqID0gSlNPTi5wYXJzZShtID8gbVswXSA6IHJhdyk7CiAgfQogIHJldHVybiBldmFsdWF0ZU1vZGVsUmVzdWx0KG9iaik7Cn0KCmNvbnN0IERPVUJBT19FTlYgPSB7IEFSS19BUElfS0VZOiAidGVzdC1hcmsta2V5IiwgQVJLX01PREVMOiAidGVzdC1hcmstbW9kZWwiIH07CgovLyAtLS0tIG1pbWUgZGV0ZWN0aW9uIC0tLS0KCnRlc3QoImRldGVjdEltYWdlTWltZSBkaXN0aW5ndWlzaGVzIGpwZWcvcG5nIHByZWZpeGVzIGFuZCBkZWZhdWx0cyB0byBqcGVnIiwgKCkgPT4gewogIGFzc2VydC5lcXVhbChkZXRlY3RJbWFnZU1pbWUoSlBFR19CNjQpLCAianBlZyIpOwogIGFzc2VydC5lcXVhbChkZXRlY3RJbWFnZU1pbWUoUE5HX0I2NCksICJwbmciKTsKICBhc3NlcnQuZXF1YWwoZGV0ZWN0SW1hZ2VNaW1lKCJBQUFBdW5rbm93biIpLCAianBlZyIpOwogIGFzc2VydC5lcXVhbChkZXRlY3RJbWFnZU1pbWUoIiIpLCAianBlZyIpOwp9KTsKCi8vIC0tLS0gZG91YmFvOiByZXF1ZXN0IGNvbnN0cnVjdGlvbiAtLS0tCgp0ZXN0KCJkb3ViYW8gcHJvdmlkZXIgYnVpbGRzIGNvcnJlY3QgcmVxdWVzdCAoVVJMLCBCZWFyZXIsIG1vZGVsIGZyb20gZW52LCBpbWFnZV91cmwgZGF0YSBVUkwsIHByb21wdCBwYXNzdGhyb3VnaCkiLCBhc3luYyAoKSA9PiB7CiAgY29uc3QgZmV0Y2hJbXBsID0gbW9ja0ZldGNoQ2FwdHVyaW5nKGFzeW5jICgpID0+IGRvdWJhb09rUmVzcG9uc2UoJ3sic3BlY2llcyI6ImNhdCIsImNvYXQiOiJvcmFuZ2UiLCJmZWF0dXJlcyI6WyLmqZjoibLnn63mr5siXSwiY29uZmlkZW5jZSI6MC45LCJoYXNfZmFjZSI6ZmFsc2V9JykpOwogIGNvbnN0IG91dCA9IGF3YWl0IHJ1bkRvdWJhbyh7IHByb21wdDogIlBST01QVC1URVhULTEyMyIsIGltYWdlQjY0OiBKUEVHX0I2NCwgZW52OiBET1VCQU9fRU5WLCBmZXRjaEltcGwgfSk7CiAgYXNzZXJ0LmVxdWFsKHR5cGVvZiBvdXQsICJzdHJpbmciKTsKICBhc3NlcnQuZXF1YWwoZmV0Y2hJbXBsLmNhbGxzLmxlbmd0aCwgMSk7CiAgY29uc3QgeyB1cmwsIGluaXQgfSA9IGZldGNoSW1wbC5jYWxsc1swXTsKICBhc3NlcnQuZXF1YWwodXJsLCAiaHR0cHM6Ly9hcmsuY24tYmVpamluZy52b2xjZXMuY29tL2FwaS92My9jaGF0L2NvbXBsZXRpb25zIik7CiAgYXNzZXJ0LmVxdWFsKHVybCwgRE9VQkFPX0VORFBPSU5UKTsKICBhc3NlcnQuZXF1YWwoaW5pdC5tZXRob2QsICJQT1NUIik7CiAgYXNzZXJ0LmVxdWFsKGluaXQuaGVhZGVycy5BdXRob3JpemF0aW9uLCAiQmVhcmVyIHRlc3QtYXJrLWtleSIpOwogIGNvbnN0IGJvZHkgPSBKU09OLnBhcnNlKGluaXQuYm9keSk7CiAgYXNzZXJ0LmVxdWFsKGJvZHkubW9kZWwsICJ0ZXN0LWFyay1tb2RlbCIpOwogIGFzc2VydC5lcXVhbChib2R5Lm1heF90b2tlbnMsIDQwMCk7CiAgYXNzZXJ0LmVxdWFsKEFycmF5LmlzQXJyYXkoYm9keS5tZXNzYWdlcyksIHRydWUpOwogIGFzc2VydC5lcXVhbChib2R5Lm1lc3NhZ2VzLmxlbmd0aCwgMSk7CiAgYXNzZXJ0LmVxdWFsKGJvZHkubWVzc2FnZXNbMF0ucm9sZSwgInVzZXIiKTsKICBjb25zdCBjb250ZW50ID0gYm9keS5tZXNzYWdlc1swXS5jb250ZW50OwogIGNvbnN0IHRleHRQYXJ0ID0gY29udGVudC5maW5kKChjKSA9PiBjLnR5cGUgPT09ICJ0ZXh0Iik7CiAgY29uc3QgaW1nUGFydCA9IGNvbnRlbnQuZmluZCgoYykgPT4gYy50eXBlID09PSAiaW1hZ2VfdXJsIik7CiAgYXNzZXJ0LmVxdWFsKHRleHRQYXJ0LnRleHQsICJQUk9NUFQtVEVYVC0xMjMiKTsKICBhc3NlcnQuZXF1YWwoaW1nUGFydC5pbWFnZV91cmwudXJsLCBgZGF0YTppbWFnZS9qcGVnO2Jhc2U2NCwke0pQRUdfQjY0fWApOwp9KTsKCnRlc3QoImRvdWJhbyBwcm92aWRlciB1c2VzIHBuZyBtaW1lIGZvciBQTkcgYmFzZTY0IiwgYXN5bmMgKCkgPT4gewogIGNvbnN0IGZldGNoSW1wbCA9IG1vY2tGZXRjaENhcHR1cmluZyhhc3luYyAoKSA9PiBkb3ViYW9Pa1Jlc3BvbnNlKCd7InNwZWNpZXMiOiJjYXQiLCJjb2F0IjoiYmxhY2siLCJmZWF0dXJlcyI6WyLnuq/pu5Hmr5siXSwiY29uZmlkZW5jZSI6MC45fScpKTsKICBhd2FpdCBydW5Eb3ViYW8oeyBwcm9tcHQ6ICJwIiwgaW1hZ2VCNjQ6IFBOR19CNjQsIGVudjogRE9VQkFPX0VOViwgZmV0Y2hJbXBsIH0pOwogIGNvbnN0IGJvZHkgPSBKU09OLnBhcnNlKGZldGNoSW1wbC5jYWxsc1swXS5pbml0LmJvZHkpOwogIGNvbnN0IGltZ1BhcnQgPSBib2R5Lm1lc3NhZ2VzWzBdLmNvbnRlbnQuZmluZCgoYykgPT4gYy50eXBlID09PSAiaW1hZ2VfdXJsIik7CiAgYXNzZXJ0LmVxdWFsKGltZ1BhcnQuaW1hZ2VfdXJsLnVybCwgYGRhdGE6aW1hZ2UvcG5nO2Jhc2U2NCwke1BOR19CNjR9YCk7Cn0pOwoKLy8gLS0tLSBkb3ViYW86IHN1Y2Nlc3MgKyBldmFsdWF0ZSBjaGFpbiAtLS0tCgp0ZXN0KCJkb3ViYW8gc3VjY2VzcyBjb250ZW50IGlzIHJldHVybmVkIHZlcmJhdGltIGFuZCBldmFsdWF0ZXMgdG8gb2s6dHJ1ZSBmb3IgYSB2YWxpZCBjYXQiLCBhc3luYyAoKSA9PiB7CiAgY29uc3QgcGF5bG9hZCA9ICd7InNwZWNpZXMiOiJjYXQiLCJjb2F0Ijoib3JhbmdlIiwiZmVhdHVyZXMiOlsi5qmY6Imy55+t5q+bIiwi5ZyG6ICz5py1Il0sImNvbmZpZGVuY2UiOjAuOTIsImhhc19mYWNlIjpmYWxzZX0nOwogIGNvbnN0IGZldGNoSW1wbCA9IG1vY2tGZXRjaENhcHR1cmluZyhhc3luYyAoKSA9PiBkb3ViYW9Pa1Jlc3BvbnNlKHBheWxvYWQpKTsKICBjb25zdCByYXcgPSBhd2FpdCBydW5WaXNpb25Nb2RlbCh7IHByb3ZpZGVyOiAiZG91YmFvIiwgcHJvbXB0OiAicCIsIGltYWdlQjY0OiBKUEVHX0I2NCwgZW52OiBET1VCQU9fRU5WLCBmZXRjaEltcGwgfSk7CiAgYXNzZXJ0LmVxdWFsKHJhdywgcGF5bG9hZCk7CiAgY29uc3QgcmVzdWx0ID0gZXZhbHVhdGVSYXcocmF3KTsKICBhc3NlcnQuZXF1YWwocmVzdWx0Lm9rLCB0cnVlKTsKICBhc3NlcnQuZXF1YWwocmVzdWx0LnNwZWNpZXMsICJjYXQiKTsKICBhc3NlcnQuZXF1YWwocmVzdWx0LmNvYXQsICJvcmFuZ2UiKTsKICBhc3NlcnQuZGVlcEVxdWFsKHJlc3VsdC5mZWF0dXJlcywgWyLmqZjoibLnn63mr5siLCAi5ZyG6ICz5py1Il0pOwogIGFzc2VydC5lcXVhbChyZXN1bHQuY29uZmlkZW5jZSwgMC45Mik7Cn0pOwoKdGVzdCgiZG91YmFvIGxvdyBjb25maWRlbmNlICg8MC43KSBldmFsdWF0ZXMgdG8gdW5jZXJ0YWluIiwgYXN5bmMgKCkgPT4gewogIGNvbnN0IHBheWxvYWQgPSAneyJzcGVjaWVzIjoiY2F0IiwiY29hdCI6Im9yYW5nZSIsImZlYXR1cmVzIjpbIuapmOiJsuefreavmyJdLCJjb25maWRlbmNlIjowLjUsImhhc19mYWNlIjpmYWxzZX0nOwogIGNvbnN0IGZldGNoSW1wbCA9IG1vY2tGZXRjaENhcHR1cmluZyhhc3luYyAoKSA9PiBkb3ViYW9Pa1Jlc3BvbnNlKHBheWxvYWQpKTsKICBjb25zdCByYXcgPSBhd2FpdCBydW5Eb3ViYW8oeyBwcm9tcHQ6ICJwIiwgaW1hZ2VCNjQ6IEpQRUdfQjY0LCBlbnY6IERPVUJBT19FTlYsIGZldGNoSW1wbCB9KTsKICBhc3NlcnQuZXF1YWwoZXZhbHVhdGVSYXcocmF3KS5yZWFzb24sICJ1bmNlcnRhaW4iKTsKfSk7Cgp0ZXN0KCJkb3ViYW8gaWxsZWdhbCBjb2F0IGV2YWx1YXRlcyB0byB1bmNlcnRhaW4iLCBhc3luYyAoKSA9PiB7CiAgY29uc3QgcGF5bG9hZCA9ICd7InNwZWNpZXMiOiJjYXQiLCJjb2F0IjoicHVycGxlLXNwb3R0ZWQiLCJmZWF0dXJlcyI6WyLntKvoibLmlpHngrnmr5siXSwiY29uZmlkZW5jZSI6MC45NSwiaGFzX2ZhY2UiOmZhbHNlfSc7CiAgY29uc3QgZmV0Y2hJbXBsID0gbW9ja0ZldGNoQ2FwdHVyaW5nKGFzeW5jICgpID0+IGRvdWJhb09rUmVzcG9uc2UocGF5bG9hZCkpOwogIGNvbnN0IHJhdyA9IGF3YWl0IHJ1bkRvdWJhbyh7IHByb21wdDogInAiLCBpbWFnZUI2NDogSlBFR19CNjQsIGVudjogRE9VQkFPX0VOViwgZmV0Y2hJbXBsIH0pOwogIGFzc2VydC5lcXVhbChldmFsdWF0ZVJhdyhyYXcpLnJlYXNvbiwgInVuY2VydGFpbiIpOwp9KTsKCnRlc3QoImRvdWJhbyBoYXNfZmFjZSBldmFsdWF0ZXMgdG8gZmFjZSIsIGFzeW5jICgpID0+IHsKICBjb25zdCBwYXlsb2FkID0gJ3sic3BlY2llcyI6Im5vbmUiLCJjb2F0IjoiIiwiZmVhdHVyZXMiOltdLCJjb25maWRlbmNlIjowLjk1LCJoYXNfZmFjZSI6dHJ1ZX0nOwogIGNvbnN0IGZldGNoSW1wbCA9IG1vY2tGZXRjaENhcHR1cmluZyhhc3luYyAoKSA9PiBkb3ViYW9Pa1Jlc3BvbnNlKHBheWxvYWQpKTsKICBjb25zdCByYXcgPSBhd2FpdCBydW5Eb3ViYW8oeyBwcm9tcHQ6ICJwIiwgaW1hZ2VCNjQ6IEpQRUdfQjY0LCBlbnY6IERPVUJBT19FTlYsIGZldGNoSW1wbCB9KTsKICBhc3NlcnQuZXF1YWwoZXZhbHVhdGVSYXcocmF3KS5yZWFzb24sICJmYWNlIik7Cn0pOwoKdGVzdCgiZG91YmFvIHNwZWNpZXMgbm9uZSBldmFsdWF0ZXMgdG8gbm9fYW5pbWFsIiwgYXN5bmMgKCkgPT4gewogIGNvbnN0IHBheWxvYWQgPSAneyJzcGVjaWVzIjoibm9uZSIsImNvYXQiOiIiLCJmZWF0dXJlcyI6W10sImNvbmZpZGVuY2UiOjAuOTUsImhhc19mYWNlIjpmYWxzZX0nOwogIGNvbnN0IGZldGNoSW1wbCA9IG1vY2tGZXRjaENhcHR1cmluZyhhc3luYyAoKSA9PiBkb3ViYW9Pa1Jlc3BvbnNlKHBheWxvYWQpKTsKICBjb25zdCByYXcgPSBhd2FpdCBydW5Eb3ViYW8oeyBwcm9tcHQ6ICJwIiwgaW1hZ2VCNjQ6IEpQRUdfQjY0LCBlbnY6IERPVUJBT19FTlYsIGZldGNoSW1wbCB9KTsKICBhc3NlcnQuZXF1YWwoZXZhbHVhdGVSYXcocmF3KS5yZWFzb24sICJub19hbmltYWwiKTsKfSk7Cgp0ZXN0KCJkb3ViYW8gRW5nbGlzaCBmZWF0dXJlcyBhcmUgZmlsdGVyZWQgYnkgbm9ybWFsaXplRmVhdHVyZXMiLCBhc3luYyAoKSA9PiB7CiAgY29uc3QgcGF5bG9hZCA9ICd7InNwZWNpZXMiOiJjYXQiLCJjb2F0IjoiYmxhY2siLCJmZWF0dXJlcyI6WyJibGFjayBmdXIiLCLnuq/pu5Hnn63mr5siLCJubyB0YWlsIl0sImNvbmZpZGVuY2UiOjAuOSwiaGFzX2ZhY2UiOmZhbHNlfSc7CiAgY29uc3QgZmV0Y2hJbXBsID0gbW9ja0ZldGNoQ2FwdHVyaW5nKGFzeW5jICgpID0+IGRvdWJhb09rUmVzcG9uc2UocGF5bG9hZCkpOwogIGNvbnN0IHJhdyA9IGF3YWl0IHJ1bkRvdWJhbyh7IHByb21wdDogInAiLCBpbWFnZUI2NDogSlBFR19CNjQsIGVudjogRE9VQkFPX0VOViwgZmV0Y2hJbXBsIH0pOwogIGNvbnN0IHJlc3VsdCA9IGV2YWx1YXRlUmF3KHJhdyk7CiAgYXNzZXJ0LmVxdWFsKHJlc3VsdC5vaywgdHJ1ZSk7CiAgYXNzZXJ0LmRlZXBFcXVhbChyZXN1bHQuZmVhdHVyZXMsIFsi57qv6buR55+t5q+bIl0pOwogIC8vIGRpcmVjdCBjaGVjayBhcyB3ZWxsCiAgYXNzZXJ0LmRlZXBFcXVhbChub3JtYWxpemVGZWF0dXJlcyhbImJsYWNrIGZ1ciIsICLnuq/pu5Hnn63mr5siXSksIFsi57qv6buR55+t5q+bIl0pOwp9KTsKCi8vIC0tLS0gZG91YmFvOiBlcnJvciBjYXNlcyB0aHJvdyAodXBwZXIgbGF5ZXIgbWFwcyB0byBhaV9lcnJvcikgLS0tLQoKdGVzdCgiZG91YmFvIEhUVFAgNTAwIHRocm93cyIsIGFzeW5jICgpID0+IHsKICBjb25zdCBmZXRjaEltcGwgPSBtb2NrRmV0Y2hDYXB0dXJpbmcoYXN5bmMgKCkgPT4gKHsgb2s6IGZhbHNlLCBzdGF0dXM6IDUwMCwganNvbjogYXN5bmMgKCkgPT4gKHt9KSB9KSk7CiAgYXdhaXQgYXNzZXJ0LnJlamVjdHMoCiAgICAoKSA9PiBydW5Eb3ViYW8oeyBwcm9tcHQ6ICJwIiwgaW1hZ2VCNjQ6IEpQRUdfQjY0LCBlbnY6IERPVUJBT19FTlYsIGZldGNoSW1wbCB9KSwKICAgIC81MDAvCiAgKTsKfSk7Cgp0ZXN0KCJkb3ViYW8gbWlzc2luZyBBUktfQVBJX0tFWSB0aHJvd3MiLCBhc3luYyAoKSA9PiB7CiAgY29uc3QgZmV0Y2hJbXBsID0gbW9ja0ZldGNoQ2FwdHVyaW5nKGFzeW5jICgpID0+IGRvdWJhb09rUmVzcG9uc2UoInt9IikpOwogIGF3YWl0IGFzc2VydC5yZWplY3RzKAogICAgKCkgPT4gcnVuRG91YmFvKHsgcHJvbXB0OiAicCIsIGltYWdlQjY0OiBKUEVHX0I2NCwgZW52OiB7IEFSS19NT0RFTDogInRlc3QtYXJrLW1vZGVsIiB9LCBmZXRjaEltcGwgfSksCiAgICAvQVJLX0FQSV9LRVkvCiAgKTsKICBhc3NlcnQuZXF1YWwoZmV0Y2hJbXBsLmNhbGxzLmxlbmd0aCwgMCk7Cn0pOwoKdGVzdCgiZG91YmFvIG1pc3NpbmcgQVJLX01PREVMIHRocm93cyIsIGFzeW5jICgpID0+IHsKICBjb25zdCBmZXRjaEltcGwgPSBtb2NrRmV0Y2hDYXB0dXJpbmcoYXN5bmMgKCkgPT4gZG91YmFvT2tSZXNwb25zZSgie30iKSk7CiAgYXdhaXQgYXNzZXJ0LnJlamVjdHMoCiAgICAoKSA9PiBydW5Eb3ViYW8oeyBwcm9tcHQ6ICJwIiwgaW1hZ2VCNjQ6IEpQRUdfQjY0LCBlbnY6IHsgQVJLX0FQSV9LRVk6ICJ0ZXN0LWFyay1rZXkiIH0sIGZldGNoSW1wbCB9KSwKICAgIC9BUktfTU9ERUwvCiAgKTsKICBhc3NlcnQuZXF1YWwoZmV0Y2hJbXBsLmNhbGxzLmxlbmd0aCwgMCk7Cn0pOwoKdGVzdCgiZG91YmFvIG1pc3NpbmcgY2hvaWNlcyBpbiByZXNwb25zZSB0aHJvd3MiLCBhc3luYyAoKSA9PiB7CiAgY29uc3QgZmV0Y2hJbXBsID0gbW9ja0ZldGNoQ2FwdHVyaW5nKGFzeW5jICgpID0+ICh7IG9rOiB0cnVlLCBzdGF0dXM6IDIwMCwganNvbjogYXN5bmMgKCkgPT4gKHt9KSB9KSk7CiAgYXdhaXQgYXNzZXJ0LnJlamVjdHMoCiAgICAoKSA9PiBydW5Eb3ViYW8oeyBwcm9tcHQ6ICJwIiwgaW1hZ2VCNjQ6IEpQRUdfQjY0LCBlbnY6IERPVUJBT19FTlYsIGZldGNoSW1wbCB9KSwKICAgIC9jaG9pY2VzLwogICk7CiAgY29uc3QgZmV0Y2hJbXBsMiA9IG1vY2tGZXRjaENhcHR1cmluZyhhc3luYyAoKSA9PiAoeyBvazogdHJ1ZSwgc3RhdHVzOiAyMDAsIGpzb246IGFzeW5jICgpID0+ICh7IGNob2ljZXM6IFtdIH0pIH0pKTsKICBhd2FpdCBhc3NlcnQucmVqZWN0cygKICAgICgpID0+IHJ1bkRvdWJhbyh7IHByb21wdDogInAiLCBpbWFnZUI2NDogSlBFR19CNjQsIGVudjogRE9VQkFPX0VOViwgZmV0Y2hJbXBsOiBmZXRjaEltcGwyIH0pLAogICAgL2Nob2ljZXMvCiAgKTsKfSk7CgovLyAtLS0tIGxsYW1hIHByb3ZpZGVyIHBhc3N0aHJvdWdoIC0tLS0KCnRlc3QoImxsYW1hIHByb3ZpZGVyIHBhc3NlcyB0aHJvdWdoIGVudi5BSS5ydW4gd2l0aCBvcmlnaW5hbCBtb2RlbCBhbmQgcGFyYW1zIiwgYXN5bmMgKCkgPT4gewogIGNvbnN0IGNhbGxzID0gW107CiAgY29uc3QgZW52ID0gewogICAgQUk6IHsKICAgICAgcnVuOiBhc3luYyAobW9kZWwsIHBhcmFtcykgPT4gewogICAgICAgIGNhbGxzLnB1c2goeyBtb2RlbCwgcGFyYW1zIH0pOwogICAgICAgIHJldHVybiB7IHJlc3BvbnNlOiAneyJzcGVjaWVzIjoiZG9nIiwiY29hdCI6InNoaWJhIiwiZmVhdHVyZXMiOlsi5p+054qs5q+b6ImyIl0sImNvbmZpZGVuY2UiOjAuODh9JyB9OwogICAgICB9LAogICAgfSwKICB9OwogIGNvbnN0IHJhdyA9IGF3YWl0IHJ1bkxsYW1hKHsgcHJvbXB0OiAiSEVMTE8tUFJPTVBUIiwgaW1hZ2VCNjQ6IEpQRUdfQjY0LCBlbnYgfSk7CiAgYXNzZXJ0LmVxdWFsKHJhdywgJ3sic3BlY2llcyI6ImRvZyIsImNvYXQiOiJzaGliYSIsImZlYXR1cmVzIjpbIuaftOeKrOavm+iJsiJdLCJjb25maWRlbmNlIjowLjg4fScpOwogIGFzc2VydC5lcXVhbChjYWxscy5sZW5ndGgsIDEpOwogIGFzc2VydC5lcXVhbChjYWxsc1swXS5tb2RlbCwgIkBjZi9tZXRhL2xsYW1hLTMuMi0xMWItdmlzaW9uLWluc3RydWN0Iik7CiAgYXNzZXJ0LmRlZXBFcXVhbChjYWxsc1swXS5wYXJhbXMsIHsgcHJvbXB0OiAiSEVMTE8tUFJPTVBUIiwgaW1hZ2U6IEpQRUdfQjY0LCBtYXhfdG9rZW5zOiA0MDAgfSk7CiAgLy8gYWxzbyB2aWEgdW5pZmllZCBlbnRyeSB3aXRoIG5vIHByb3ZpZGVyIHNwZWNpZmllZCAoZGVmYXVsdHMgdG8gbGxhbWEpCiAgY29uc3QgcmF3MiA9IGF3YWl0IHJ1blZpc2lvbk1vZGVsKHsgcHJvbXB0OiAiSEVMTE8tUFJPTVBUIiwgaW1hZ2VCNjQ6IEpQRUdfQjY0LCBlbnYgfSk7CiAgYXNzZXJ0LmVxdWFsKHJhdzIsIHJhdyk7CiAgYXNzZXJ0LmVxdWFsKGNhbGxzLmxlbmd0aCwgMik7CiAgLy8gY3JlYXRlUHJvdmlkZXIgZGVmYXVsdHMgdG8gbGxhbWEgd2hlbiBSRUNPR19QUk9WSURFUiBpcyB1bnNldC9vdGhlcgogIGFzc2VydC5lcXVhbChjcmVhdGVQcm92aWRlcihlbnYpLm5hbWUsICJsbGFtYSIpOwogIGFzc2VydC5lcXVhbChjcmVhdGVQcm92aWRlcih7IC4uLkRPVUJBT19FTlYsIFJFQ09HX1BST1ZJREVSOiAiZG91YmFvIiB9KS5uYW1lLCAiZG91YmFvIik7CiAgYXNzZXJ0LmVxdWFsKGNyZWF0ZVByb3ZpZGVyKHsgUkVDT0dfUFJPVklERVI6ICJzb21ldGhpbmctZWxzZSIgfSkubmFtZSwgImxsYW1hIik7Cn0pOwoKLy8gLS0tLSBraW1pIHByb3ZpZGVyIC0tLS0KCmZ1bmN0aW9uIGtpbWlPa1Jlc3BvbnNlKGNvbnRlbnQpIHsKICByZXR1cm4gewogICAgb2s6IHRydWUsCiAgICBzdGF0dXM6IDIwMCwKICAgIGpzb246IGFzeW5jICgpID0+ICh7IGNob2ljZXM6IFt7IG1lc3NhZ2U6IHsgY29udGVudCB9IH1dIH0pLAogIH07Cn0KCmNvbnN0IEtJTUlfRU5WID0geyBLSU1JX0FQSV9LRVk6ICJ0ZXN0LWtpbWkta2V5IiwgS0lNSV9NT0RFTDogInRlc3Qta2ltaS1tb2RlbCIgfTsKCnRlc3QoImtpbWkgcHJvdmlkZXIgYnVpbGRzIGNvcnJlY3QgcmVxdWVzdCAoVVJMLCBCZWFyZXIsIG1vZGVsIGZyb20gZW52LCBpbWFnZV91cmwgZGF0YSBVUkwsIHByb21wdCBwYXNzdGhyb3VnaCkgYW5kIHJldHVybnMgY29udGVudCB2ZXJiYXRpbSIsIGFzeW5jICgpID0+IHsKICBjb25zdCBwYXlsb2FkID0gJ3sic3BlY2llcyI6ImRvZyIsImNvYXQiOiJib3JkZXJjb2xsaWUiLCJmZWF0dXJlcyI6WyLpu5Hnmb3mi7zoibIiLCLlsJbogLPmnLUiXSwiY29uZmlkZW5jZSI6MC45MSwiaGFzX2ZhY2UiOmZhbHNlfSc7CiAgY29uc3QgZmV0Y2hJbXBsID0gbW9ja0ZldGNoQ2FwdHVyaW5nKGFzeW5jICgpID0+IGtpbWlPa1Jlc3BvbnNlKHBheWxvYWQpKTsKICBjb25zdCBvdXQgPSBhd2FpdCBydW5LaW1pKHsgcHJvbXB0OiAiUFJPTVBULVRFWFQtNDU2IiwgaW1hZ2VCNjQ6IEpQRUdfQjY0LCBlbnY6IEtJTUlfRU5WLCBmZXRjaEltcGwgfSk7CiAgYXNzZXJ0LmVxdWFsKG91dCwgcGF5bG9hZCk7CiAgYXNzZXJ0LmVxdWFsKGZldGNoSW1wbC5jYWxscy5sZW5ndGgsIDEpOwogIGNvbnN0IHsgdXJsLCBpbml0IH0gPSBmZXRjaEltcGwuY2FsbHNbMF07CiAgYXNzZXJ0LmVxdWFsKHVybCwgImh0dHBzOi8vYXBpLm1vb25zaG90LmNuL3YxL2NoYXQvY29tcGxldGlvbnMiKTsKICBhc3NlcnQuZXF1YWwodXJsLCBLSU1JX0VORFBPSU5UKTsKICBhc3NlcnQuZXF1YWwoaW5pdC5tZXRob2QsICJQT1NUIik7CiAgYXNzZXJ0LmVxdWFsKGluaXQuaGVhZGVycy5BdXRob3JpemF0aW9uLCAiQmVhcmVyIHRlc3Qta2ltaS1rZXkiKTsKICBjb25zdCBib2R5ID0gSlNPTi5wYXJzZShpbml0LmJvZHkpOwogIGFzc2VydC5lcXVhbChib2R5Lm1vZGVsLCAidGVzdC1raW1pLW1vZGVsIik7CiAgYXNzZXJ0LmVxdWFsKGJvZHkubWF4X3Rva2VucywgNDA5Nik7IC8vIGtpbWkgazIuNiByZWFzb25pbmcgYnVkZ2V0LCB2ZXJpZmllZCBsaXZlIDIwMjYtMTItMDkKICBhc3NlcnQuZXF1YWwoYm9keS5tZXNzYWdlcy5sZW5ndGgsIDEpOwogIGFzc2VydC5lcXVhbChib2R5Lm1lc3NhZ2VzWzBdLnJvbGUsICJ1c2VyIik7CiAgY29uc3QgdGV4dFBhcnQgPSBib2R5Lm1lc3NhZ2VzWzBdLmNvbnRlbnQuZmluZCgoYykgPT4gYy50eXBlID09PSAidGV4dCIpOwogIGNvbnN0IGltZ1BhcnQgPSBib2R5Lm1lc3NhZ2VzWzBdLmNvbnRlbnQuZmluZCgoYykgPT4gYy50eXBlID09PSAiaW1hZ2VfdXJsIik7CiAgYXNzZXJ0LmVxdWFsKHRleHRQYXJ0LnRleHQsICJQUk9NUFQtVEVYVC00NTYiKTsKICBhc3NlcnQuZXF1YWwoaW1nUGFydC5pbWFnZV91cmwudXJsLCBgZGF0YTppbWFnZS9qcGVnO2Jhc2U2NCwke0pQRUdfQjY0fWApOwogIC8vIHJldHVybmVkIGNvbnRlbnQgcGFzc2VzIHRoZSB1bmNoYW5nZWQgZXZhbHVhdGUgY2hhaW4KICBjb25zdCByZXN1bHQgPSBldmFsdWF0ZVJhdyhvdXQpOwogIGFzc2VydC5lcXVhbChyZXN1bHQub2ssIHRydWUpOwogIGFzc2VydC5lcXVhbChyZXN1bHQuc3BlY2llcywgImRvZyIpOwogIGFzc2VydC5lcXVhbChyZXN1bHQuY29hdCwgImJvcmRlcmNvbGxpZSIpOwp9KTsKCnRlc3QoImtpbWkgcHJvdmlkZXIgZmFsbHMgYmFjayB0byBLSU1JX0RFRkFVTFRfTU9ERUwgcGxhY2Vob2xkZXIgd2hlbiBLSU1JX01PREVMIGlzIHVuc2V0LCBhbmQgcm91dGVzIHZpYSBydW5WaXNpb25Nb2RlbC9jcmVhdGVQcm92aWRlciIsIGFzeW5jICgpID0+IHsKICBjb25zdCBmZXRjaEltcGwgPSBtb2NrRmV0Y2hDYXB0dXJpbmcoYXN5bmMgKCkgPT4ga2ltaU9rUmVzcG9uc2UoJ3sic3BlY2llcyI6ImNhdCIsImNvYXQiOiJibGFjayIsImZlYXR1cmVzIjpbIue6r+m7keefreavmyJdLCJjb25maWRlbmNlIjowLjl9JykpOwogIGNvbnN0IHJhdyA9IGF3YWl0IHJ1blZpc2lvbk1vZGVsKHsgcHJvdmlkZXI6ICJraW1pIiwgcHJvbXB0OiAicCIsIGltYWdlQjY0OiBKUEVHX0I2NCwgZW52OiB7IEtJTUlfQVBJX0tFWTogInRlc3Qta2ltaS1rZXkiIH0sIGZldGNoSW1wbCB9KTsKICBjb25zdCBib2R5ID0gSlNPTi5wYXJzZShmZXRjaEltcGwuY2FsbHNbMF0uaW5pdC5ib2R5KTsKICBhc3NlcnQuZXF1YWwoYm9keS5tb2RlbCwgS0lNSV9ERUZBVUxUX01PREVMKTsKICBhc3NlcnQuZXF1YWwoS0lNSV9ERUZBVUxUX01PREVMLCAia2ltaS1rMi42Iik7IC8vIHZlcmlmaWVkIGxpdmUgMjAyNi0xMi0wOTsgdGhlIHYxIHZpc2lvbiBwcmV2aWV3IHJldHVybnMgNDA0IG9uIHRoaXMgYWNjb3VudAogIGFzc2VydC5lcXVhbChldmFsdWF0ZVJhdyhyYXcpLm9rLCB0cnVlKTsKICBhc3NlcnQuZXF1YWwoY3JlYXRlUHJvdmlkZXIoeyAuLi5LSU1JX0VOViwgUkVDT0dfUFJPVklERVI6ICJraW1pIiB9KS5uYW1lLCAia2ltaSIpOwp9KTsKCnRlc3QoImtpbWkgbWlzc2luZyBLSU1JX0FQSV9LRVkgdGhyb3dzIGFuZCBkb2VzIG5vdCBmZXRjaCIsIGFzeW5jICgpID0+IHsKICBjb25zdCBmZXRjaEltcGwgPSBtb2NrRmV0Y2hDYXB0dXJpbmcoYXN5bmMgKCkgPT4ga2ltaU9rUmVzcG9uc2UoInt9IikpOwogIGF3YWl0IGFzc2VydC5yZWplY3RzKAogICAgKCkgPT4gcnVuS2ltaSh7IHByb21wdDogInAiLCBpbWFnZUI2NDogSlBFR19CNjQsIGVudjogeyBLSU1JX01PREVMOiAidGVzdC1raW1pLW1vZGVsIiB9LCBmZXRjaEltcGwgfSksCiAgICAvS0lNSV9BUElfS0VZLwogICk7CiAgYXNzZXJ0LmVxdWFsKGZldGNoSW1wbC5jYWxscy5sZW5ndGgsIDApOwp9KTsKCnRlc3QoImtpbWkgSFRUUCA1MDAgdGhyb3dzIiwgYXN5bmMgKCkgPT4gewogIGNvbnN0IGZldGNoSW1wbCA9IG1vY2tGZXRjaENhcHR1cmluZyhhc3luYyAoKSA9PiAoeyBvazogZmFsc2UsIHN0YXR1czogNTAwLCBqc29uOiBhc3luYyAoKSA9PiAoe30pIH0pKTsKICBhd2FpdCBhc3NlcnQucmVqZWN0cygKICAgICgpID0+IHJ1bktpbWkoeyBwcm9tcHQ6ICJwIiwgaW1hZ2VCNjQ6IEpQRUdfQjY0LCBlbnY6IEtJTUlfRU5WLCBmZXRjaEltcGwgfSksCiAgICAvNTAwLwogICk7Cn0pOwoKdGVzdCgia2ltaSB1cHN0cmVhbSBleGNlcHRpb24gKGZldGNoIHJlamVjdHMpIHByb3BhZ2F0ZXMgYXMgYSB0aHJvdyIsIGFzeW5jICgpID0+IHsKICBjb25zdCBmZXRjaEltcGwgPSBtb2NrRmV0Y2hDYXB0dXJpbmcoYXN5bmMgKCkgPT4geyB0aHJvdyBuZXcgRXJyb3IoIm5ldHdvcmsgZG93biIpOyB9KTsKICBhd2FpdCBhc3NlcnQucmVqZWN0cygKICAgICgpID0+IHJ1bktpbWkoeyBwcm9tcHQ6ICJwIiwgaW1hZ2VCNjQ6IEpQRUdfQjY0LCBlbnY6IEtJTUlfRU5WLCBmZXRjaEltcGwgfSksCiAgICAvbmV0d29yayBkb3duLwogICk7Cn0pOwo=
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { runVisionModel, createProvider, runDoubao, runKimi, runLlama, detectImageMime, DOUBAO_ENDPOINT, KIMI_ENDPOINT, KIMI_DEFAULT_MODEL } from "./providers.js";
+import { evaluateModelResult, normalizeFeatures } from "./logic.js";
+
+// ---- helpers ----
+
+// JPEG base64 前缀 /9j/ ，PNG 前缀 iVBOR
+const JPEG_B64 = "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q==";
+const PNG_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+
+function mockFetchCapturing(handler) {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    return handler(url, init);
+  };
+  fetchImpl.calls = calls;
+  return fetchImpl;
+}
+
+function doubaoOkResponse(content) {
+  return {
+    ok: true,
+    status: 200,
+    json: async () => ({ choices: [{ message: { content } }] }),
+  };
+}
+
+// 与 logic.js 相同的消费方式：字符串走正则抽 JSON 后 parse，再过 evaluateModelResult
+function evaluateRaw(raw) {
+  let obj = raw;
+  if (typeof raw === "string") {
+    const m = raw.match(/\{[\s\S]*\}/);
+    obj = JSON.parse(m ? m[0] : raw);
+  }
+  return evaluateModelResult(obj);
+}
+
+const DOUBAO_ENV = { ARK_API_KEY: "test-ark-key", ARK_MODEL: "test-ark-model" };
+
+// ---- mime detection ----
+
+test("detectImageMime distinguishes jpeg/png prefixes and defaults to jpeg", () => {
+  assert.equal(detectImageMime(JPEG_B64), "jpeg");
+  assert.equal(detectImageMime(PNG_B64), "png");
+  assert.equal(detectImageMime("AAAAunknown"), "jpeg");
+  assert.equal(detectImageMime(""), "jpeg");
+});
+
+// ---- doubao: request construction ----
+
+test("doubao provider builds correct request (URL, Bearer, model from env, image_url data URL, prompt passthrough)", async () => {
+  const fetchImpl = mockFetchCapturing(async () => doubaoOkResponse('{"species":"cat","coat":"orange","features":["橘色短毛"],"confidence":0.9,"has_face":false}'));
+  const out = await runDoubao({ prompt: "PROMPT-TEXT-123", imageB64: JPEG_B64, env: DOUBAO_ENV, fetchImpl });
+  assert.equal(typeof out, "string");
+  assert.equal(fetchImpl.calls.length, 1);
+  const { url, init } = fetchImpl.calls[0];
+  assert.equal(url, "https://ark.cn-beijing.volces.com/api/v3/chat/completions");
+  assert.equal(url, DOUBAO_ENDPOINT);
+  assert.equal(init.method, "POST");
+  assert.equal(init.headers.Authorization, "Bearer test-ark-key");
+  const body = JSON.parse(init.body);
+  assert.equal(body.model, "test-ark-model");
+  assert.equal(body.max_tokens, 400);
+  assert.equal(Array.isArray(body.messages), true);
+  assert.equal(body.messages.length, 1);
+  assert.equal(body.messages[0].role, "user");
+  const content = body.messages[0].content;
+  const textPart = content.find((c) => c.type === "text");
+  const imgPart = content.find((c) => c.type === "image_url");
+  assert.equal(textPart.text, "PROMPT-TEXT-123");
+  assert.equal(imgPart.image_url.url, `data:image/jpeg;base64,${JPEG_B64}`);
+});
+
+test("doubao provider uses png mime for PNG base64", async () => {
+  const fetchImpl = mockFetchCapturing(async () => doubaoOkResponse('{"species":"cat","coat":"black","features":["纯黑毛"],"confidence":0.9}'));
+  await runDoubao({ prompt: "p", imageB64: PNG_B64, env: DOUBAO_ENV, fetchImpl });
+  const body = JSON.parse(fetchImpl.calls[0].init.body);
+  const imgPart = body.messages[0].content.find((c) => c.type === "image_url");
+  assert.equal(imgPart.image_url.url, `data:image/png;base64,${PNG_B64}`);
+});
+
+// ---- doubao: success + evaluate chain ----
+
+test("doubao success content is returned verbatim and evaluates to ok:true for a valid cat", async () => {
+  const payload = '{"species":"cat","coat":"orange","features":["橘色短毛","圆耳朵"],"confidence":0.92,"has_face":false}';
+  const fetchImpl = mockFetchCapturing(async () => doubaoOkResponse(payload));
+  const raw = await runVisionModel({ provider: "doubao", prompt: "p", imageB64: JPEG_B64, env: DOUBAO_ENV, fetchImpl });
+  assert.equal(raw, payload);
+  const result = evaluateRaw(raw);
+  assert.equal(result.ok, true);
+  assert.equal(result.species, "cat");
+  assert.equal(result.coat, "orange");
+  assert.deepEqual(result.features, ["橘色短毛", "圆耳朵"]);
+  assert.equal(result.confidence, 0.92);
+});
+
+test("doubao low confidence (<0.7) evaluates to uncertain", async () => {
+  const payload = '{"species":"cat","coat":"orange","features":["橘色短毛"],"confidence":0.5,"has_face":false}';
+  const fetchImpl = mockFetchCapturing(async () => doubaoOkResponse(payload));
+  const raw = await runDoubao({ prompt: "p", imageB64: JPEG_B64, env: DOUBAO_ENV, fetchImpl });
+  assert.equal(evaluateRaw(raw).reason, "uncertain");
+});
+
+test("doubao illegal coat evaluates to uncertain", async () => {
+  const payload = '{"species":"cat","coat":"purple-spotted","features":["紫色斑点毛"],"confidence":0.95,"has_face":false}';
+  const fetchImpl = mockFetchCapturing(async () => doubaoOkResponse(payload));
+  const raw = await runDoubao({ prompt: "p", imageB64: JPEG_B64, env: DOUBAO_ENV, fetchImpl });
+  assert.equal(evaluateRaw(raw).reason, "uncertain");
+});
+
+test("doubao has_face evaluates to face", async () => {
+  const payload = '{"species":"none","coat":"","features":[],"confidence":0.95,"has_face":true}';
+  const fetchImpl = mockFetchCapturing(async () => doubaoOkResponse(payload));
+  const raw = await runDoubao({ prompt: "p", imageB64: JPEG_B64, env: DOUBAO_ENV, fetchImpl });
+  assert.equal(evaluateRaw(raw).reason, "face");
+});
+
+test("doubao species none evaluates to no_animal", async () => {
+  const payload = '{"species":"none","coat":"","features":[],"confidence":0.95,"has_face":false}';
+  const fetchImpl = mockFetchCapturing(async () => doubaoOkResponse(payload));
+  const raw = await runDoubao({ prompt: "p", imageB64: JPEG_B64, env: DOUBAO_ENV, fetchImpl });
+  assert.equal(evaluateRaw(raw).reason, "no_animal");
+});
+
+test("doubao English features are filtered by normalizeFeatures", async () => {
+  const payload = '{"species":"cat","coat":"black","features":["black fur","纯黑短毛","no tail"],"confidence":0.9,"has_face":false}';
+  const fetchImpl = mockFetchCapturing(async () => doubaoOkResponse(payload));
+  const raw = await runDoubao({ prompt: "p", imageB64: JPEG_B64, env: DOUBAO_ENV, fetchImpl });
+  const result = evaluateRaw(raw);
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.features, ["纯黑短毛"]);
+  // direct check as well
+  assert.deepEqual(normalizeFeatures(["black fur", "纯黑短毛"]), ["纯黑短毛"]);
+});
+
+// ---- doubao: error cases throw (upper layer maps to ai_error) ----
+
+test("doubao HTTP 500 throws", async () => {
+  const fetchImpl = mockFetchCapturing(async () => ({ ok: false, status: 500, json: async () => ({}) }));
+  await assert.rejects(
+    () => runDoubao({ prompt: "p", imageB64: JPEG_B64, env: DOUBAO_ENV, fetchImpl }),
+    /500/
+  );
+});
+
+test("doubao missing ARK_API_KEY throws", async () => {
+  const fetchImpl = mockFetchCapturing(async () => doubaoOkResponse("{}"));
+  await assert.rejects(
+    () => runDoubao({ prompt: "p", imageB64: JPEG_B64, env: { ARK_MODEL: "test-ark-model" }, fetchImpl }),
+    /ARK_API_KEY/
+  );
+  assert.equal(fetchImpl.calls.length, 0);
+});
+
+test("doubao missing ARK_MODEL throws", async () => {
+  const fetchImpl = mockFetchCapturing(async () => doubaoOkResponse("{}"));
+  await assert.rejects(
+    () => runDoubao({ prompt: "p", imageB64: JPEG_B64, env: { ARK_API_KEY: "test-ark-key" }, fetchImpl }),
+    /ARK_MODEL/
+  );
+  assert.equal(fetchImpl.calls.length, 0);
+});
+
+test("doubao missing choices in response throws", async () => {
+  const fetchImpl = mockFetchCapturing(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+  await assert.rejects(
+    () => runDoubao({ prompt: "p", imageB64: JPEG_B64, env: DOUBAO_ENV, fetchImpl }),
+    /choices/
+  );
+  const fetchImpl2 = mockFetchCapturing(async () => ({ ok: true, status: 200, json: async () => ({ choices: [] }) }));
+  await assert.rejects(
+    () => runDoubao({ prompt: "p", imageB64: JPEG_B64, env: DOUBAO_ENV, fetchImpl: fetchImpl2 }),
+    /choices/
+  );
+});
+
+// ---- llama provider passthrough ----
+
+test("llama provider passes through env.AI.run with original model and params", async () => {
+  const calls = [];
+  const env = {
+    AI: {
+      run: async (model, params) => {
+        calls.push({ model, params });
+        return { response: '{"species":"dog","coat":"shiba","features":["柴犬毛色"],"confidence":0.88}' };
+      },
+    },
+  };
+  const raw = await runLlama({ prompt: "HELLO-PROMPT", imageB64: JPEG_B64, env });
+  assert.equal(raw, '{"species":"dog","coat":"shiba","features":["柴犬毛色"],"confidence":0.88}');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].model, "@cf/meta/llama-3.2-11b-vision-instruct");
+  assert.deepEqual(calls[0].params, { prompt: "HELLO-PROMPT", image: JPEG_B64, max_tokens: 400 });
+  // also via unified entry with no provider specified (defaults to llama)
+  const raw2 = await runVisionModel({ prompt: "HELLO-PROMPT", imageB64: JPEG_B64, env });
+  assert.equal(raw2, raw);
+  assert.equal(calls.length, 2);
+  // createProvider defaults to llama when RECOG_PROVIDER is unset/other
+  assert.equal(createProvider(env).name, "llama");
+  assert.equal(createProvider({ ...DOUBAO_ENV, RECOG_PROVIDER: "doubao" }).name, "doubao");
+  assert.equal(createProvider({ RECOG_PROVIDER: "something-else" }).name, "llama");
+});
+
+// ---- kimi provider ----
+
+function kimiOkResponse(content) {
+  return {
+    ok: true,
+    status: 200,
+    json: async () => ({ choices: [{ message: { content } }] }),
+  };
+}
+
+const KIMI_ENV = { KIMI_API_KEY: "test-kimi-key", KIMI_MODEL: "test-kimi-model" };
+
+test("kimi provider builds correct request (URL, Bearer, model from env, image_url data URL, prompt passthrough) and returns content verbatim", async () => {
+  const payload = '{"species":"dog","coat":"bordercollie","features":["黑白拼色","尖耳朵"],"confidence":0.91,"has_face":false}';
+  const fetchImpl = mockFetchCapturing(async () => kimiOkResponse(payload));
+  const out = await runKimi({ prompt: "PROMPT-TEXT-456", imageB64: JPEG_B64, env: KIMI_ENV, fetchImpl });
+  assert.equal(out, payload);
+  assert.equal(fetchImpl.calls.length, 1);
+  const { url, init } = fetchImpl.calls[0];
+  assert.equal(url, "https://api.moonshot.cn/v1/chat/completions");
+  assert.equal(url, KIMI_ENDPOINT);
+  assert.equal(init.method, "POST");
+  assert.equal(init.headers.Authorization, "Bearer test-kimi-key");
+  const body = JSON.parse(init.body);
+  assert.equal(body.model, "test-kimi-model");
+  assert.equal(body.max_tokens, 4096); // kimi k2.6 reasoning budget, verified live 2026-12-09
+  assert.equal(body.messages.length, 1);
+  assert.equal(body.messages[0].role, "user");
+  const textPart = body.messages[0].content.find((c) => c.type === "text");
+  const imgPart = body.messages[0].content.find((c) => c.type === "image_url");
+  assert.equal(textPart.text, "PROMPT-TEXT-456");
+  assert.equal(imgPart.image_url.url, `data:image/jpeg;base64,${JPEG_B64}`);
+  // returned content passes the unchanged evaluate chain
+  const result = evaluateRaw(out);
+  assert.equal(result.ok, true);
+  assert.equal(result.species, "dog");
+  assert.equal(result.coat, "bordercollie");
+});
+
+test("kimi provider falls back to KIMI_DEFAULT_MODEL placeholder when KIMI_MODEL is unset, and routes via runVisionModel/createProvider", async () => {
+  const fetchImpl = mockFetchCapturing(async () => kimiOkResponse('{"species":"cat","coat":"black","features":["纯黑短毛"],"confidence":0.9}'));
+  const raw = await runVisionModel({ provider: "kimi", prompt: "p", imageB64: JPEG_B64, env: { KIMI_API_KEY: "test-kimi-key" }, fetchImpl });
+  const body = JSON.parse(fetchImpl.calls[0].init.body);
+  assert.equal(body.model, KIMI_DEFAULT_MODEL);
+  assert.equal(KIMI_DEFAULT_MODEL, "kimi-k2.6"); // verified live 2026-12-09; the v1 vision preview returns 404 on this account
+  assert.equal(evaluateRaw(raw).ok, true);
+  assert.equal(createProvider({ ...KIMI_ENV, RECOG_PROVIDER: "kimi" }).name, "kimi");
+});
+
+test("kimi missing KIMI_API_KEY throws and does not fetch", async () => {
+  const fetchImpl = mockFetchCapturing(async () => kimiOkResponse("{}"));
+  await assert.rejects(
+    () => runKimi({ prompt: "p", imageB64: JPEG_B64, env: { KIMI_MODEL: "test-kimi-model" }, fetchImpl }),
+    /KIMI_API_KEY/
+  );
+  assert.equal(fetchImpl.calls.length, 0);
+});
+
+test("kimi HTTP 500 throws", async () => {
+  const fetchImpl = mockFetchCapturing(async () => ({ ok: false, status: 500, json: async () => ({}) }));
+  await assert.rejects(
+    () => runKimi({ prompt: "p", imageB64: JPEG_B64, env: KIMI_ENV, fetchImpl }),
+    /500/
+  );
+});
+
+test("kimi upstream exception (fetch rejects) propagates as a throw", async () => {
+  const fetchImpl = mockFetchCapturing(async () => { throw new Error("network down"); });
+  await assert.rejects(
+    () => runKimi({ prompt: "p", imageB64: JPEG_B64, env: KIMI_ENV, fetchImpl }),
+    /network down/
+  );
+});
