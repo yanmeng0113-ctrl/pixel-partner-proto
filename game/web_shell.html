@@ -96,6 +96,7 @@ body {
 #pp-bar { width: min(420px, 86vw); height: 14px; background: #243049; border-radius: 8px; overflow: hidden; }
 #pp-bar > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #6aa8ff, #9b7bff); transition: width .2s; }
 #pp-status { font-size: 14px; opacity: .85; }
+#pp-boot-retry { min-height: 44px; padding: 0 22px; border: 0; border-radius: 6px; background: #ffd27a; color: #171c28; font: inherit; cursor: pointer; }
 /* portrait layout is implemented in-game; no input-blocking rotate overlay */
 .pp-warn { color: #ffb4a0; }
 .pp-err { color: #ff8a80; font-weight: 600; }
@@ -282,11 +283,12 @@ $GODOT_HEAD_INCLUDE
 </div>
 <div id="pp-boot">
 	<h1>《像素拍档》加载中</h1>
-	<p>建议在 Wi‑Fi 下打开。首次约需下载数十 MB 游戏包，请耐心等待。</p>
+	<p>首次进入需要下载游戏资源，建议使用 Wi-Fi。</p>
 	<div id="pp-bar"><i id="pp-bar-fill"></i></div>
 	<div id="pp-status">准备中…</div>
 	<p id="pp-gl" class="pp-warn" hidden>当前环境缺少 WebGL2，无法运行本游戏（这是浏览器/环境限制，不是资源下载失败）。请换用较新的 Chrome / Safari / Edge，或在支持 WebGL2 的设备上打开。</p>
 	<p id="pp-fail" class="pp-err" hidden></p>
+	<button type="button" id="pp-boot-retry" hidden>重新加载</button>
 </div>
 
 <div id="pp-photo-overlay" aria-hidden="true">
@@ -384,7 +386,6 @@ $GODOT_HEAD_INCLUDE
 <script>
 const GODOT_CONFIG = $GODOT_CONFIG;
 const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
-const engine = new Engine(GODOT_CONFIG);
 
 (function () {
 	const statusOverlay = document.getElementById('status');
@@ -395,6 +396,8 @@ const engine = new Engine(GODOT_CONFIG);
 	const statusEl = document.getElementById('pp-status');
 	const failEl = document.getElementById('pp-fail');
 	const glEl = document.getElementById('pp-gl');
+	const retry = document.getElementById('pp-boot-retry');
+	retry.addEventListener('click', () => window.location.reload());
 
 	let initializing = true;
 	let statusMode = '';
@@ -446,7 +449,7 @@ const engine = new Engine(GODOT_CONFIG);
 		});
 	}
 
-	function displayFailureNotice(err) {
+	function displayFailureNotice(err, allowRetry = true) {
 		console.error(err);
 		let msg;
 		if (err instanceof Error) {
@@ -460,14 +463,20 @@ const engine = new Engine(GODOT_CONFIG);
 		setStatusMode('notice');
 		initializing = false;
 		setBootStatus(msg, true);
+		retry.hidden = !allowRetry;
 	}
 
 	function fmt(n) {
 		if (!n || n <= 0) return '';
 		const mb = n / (1024 * 1024);
-		return (mb >= 10 ? mb.toFixed(0) : mb.toFixed(1)) + ' MB';
+		return (mb >= 10 ? mb.toFixed(0) : mb.toFixed(1)) + ' MiB';
 	}
 
+	if (typeof Engine === 'undefined') {
+		displayFailureNotice('游戏引擎未能加载，请检查网络后重试。');
+		return;
+	}
+	const engine = new Engine(GODOT_CONFIG);
 	const missing = Engine.getMissingFeatures({
 		threads: GODOT_THREADS_ENABLED,
 	});
@@ -502,7 +511,7 @@ const engine = new Engine(GODOT_CONFIG);
 			const missingMsg = isWebGL
 				? '环境缺少 WebGL2，无法启动游戏。\n' + missing.join('\n')
 				: '启动所需能力缺失：\n' + missing.join('\n');
-			displayFailureNotice(missingMsg);
+			displayFailureNotice(missingMsg, false);
 		}
 	} else {
 		setStatusMode('progress');
@@ -513,9 +522,10 @@ const engine = new Engine(GODOT_CONFIG);
 				if (current > 0 && total > 0) {
 					statusProgress.value = current;
 					statusProgress.max = total;
-					const pct = Math.min(99, Math.round(current / total * 100));
+					const complete = current >= total;
+					const pct = complete ? 100 : Math.floor(current / total * 100);
 					if (fill) fill.style.width = pct + '%';
-					setBootStatus('已加载 ' + fmt(current) + ' / ' + fmt(total) + '（' + pct + '%）', false);
+					setBootStatus(complete ? '资源已加载，正在启动游戏…' : '已加载 ' + fmt(current) + ' / ' + fmt(total) + '（' + pct + '%）', false);
 				} else {
 					statusProgress.removeAttribute('value');
 					statusProgress.removeAttribute('max');

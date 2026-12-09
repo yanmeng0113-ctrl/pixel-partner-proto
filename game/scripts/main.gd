@@ -341,6 +341,7 @@ var home_pet_tex: TextureRect
 var home_pet_info: Label
 var home_pet_row: HBoxContainer
 var home_commission_tip: Label
+var home_dex_button: Button
 var home_float_tween: Tween
 var home_scroll: ScrollContainer
 var home_root_v: VBoxContainer
@@ -414,10 +415,10 @@ func _build_home() -> void:
 	b3.pressed.connect(func() -> void: show_screen("petcare"))
 	home_side.add_child(b3)
 	home_buttons.append(b3)
-	var b4 := btn("图鉴", 280)
-	b4.pressed.connect(func() -> void: show_screen("dex"))
-	home_side.add_child(b4)
-	home_buttons.append(b4)
+	home_dex_button = btn("图鉴", 280)
+	home_dex_button.pressed.connect(func() -> void: show_screen("dex"))
+	home_side.add_child(home_dex_button)
+	home_buttons.append(home_dex_button)
 	var b5 := btn("生境委托", 280)
 	b5.pressed.connect(func() -> void: show_screen("commission"))
 	home_side.add_child(b5)
@@ -693,7 +694,12 @@ func _layout_dex() -> void:
 	var available := maxf(size.x - 80.0 - dex_scroll.get_v_scroll_bar().get_combined_minimum_size().x, 1.0)
 	var columns := clampi(int(floor((available + 12.0) / 252.0)), 1, 4)
 	for child in dex_body.get_children():
-		if child is GridContainer and not child.is_queued_for_deletion():
+		if child.is_queued_for_deletion():
+			continue
+		if child is Button:
+			child.custom_minimum_size.y = 84 if _portrait_mode else 48
+			child.add_theme_font_size_override("font_size", 26 if _portrait_mode else 20)
+		elif child is GridContainer:
 			child.columns = columns
 			for cell in child.get_children():
 				cell.custom_minimum_size.x = minf(240.0, available)
@@ -705,6 +711,8 @@ func _refresh_home() -> void:
 		return
 	var pet := State.active_pet()
 	# 委托提示
+	var collection := _collection_progress()
+	home_dex_button.text = "图鉴 · %d/%d 花色" % [collection.lit.size(), collection.total]
 	var c := State.ensure_commission()
 	var cdef: Dictionary = GameData.COMMISSIONS[int(c["idx"])]
 	if bool(c.get("done", false)) and not bool(c.get("claimed", false)):
@@ -864,7 +872,7 @@ func _cap_show_source_choice() -> void:
 	_web_clear_upload_session()
 	_cap_clear()
 	cap_stage.add_child(lbl("遇见 · 拍照收服", 26, Color(1.0, 0.85, 0.4)))
-	cap_stage.add_child(lbl("把现实里的小动物拍下来，确认物种与花色后，将按花色匹配已有像素形象；相遇照片（压缩后）进入本地档案。同一张照片只能收服一次（裁剪/另存另算，本批不处理）。演示用完样本请重置存档。", 16, Color(0.8, 0.85, 0.95)))
+	cap_stage.add_child(lbl("每张照片可以收服一只伙伴。确认物种与花色后，相遇照片会保存在本机档案。想遇见新的花色，可以去图鉴看看下一位伙伴。", 16, Color(0.8, 0.85, 0.95)))
 	cap_choice_row = BoxContainer.new()
 	cap_choice_row.vertical = _portrait_mode
 	cap_choice_row.add_theme_constant_override("separation", 12 if _portrait_mode else 16)
@@ -2895,15 +2903,66 @@ func _build_dex() -> void:
 	scroll.add_child(dex_body)
 	scroll.resized.connect(_layout_dex)
 
+func _collection_progress() -> Dictionary:
+	var flags: Dictionary = State.data.get("dex", {})
+	var owned := {}
+	var used_photos := {}
+	for pet in State.pets():
+		owned[String(pet["species"]) + ":" + String(pet["coat"])] = true
+		used_photos[String(pet.get("photo", ""))] = true
+		used_photos[String(pet.get("photo_hash", ""))] = true
+	var lit := {}
+	var seen_species := {}
+	var total := 0
+	var missing_name := ""
+	for species in GameData.COATS:
+		for coat in GameData.COATS[species]:
+			total += 1
+			var key := "%s:%s" % [species, coat["slug"]]
+			if flags.get(key, false) or owned.has(key):
+				lit[key] = true
+				seen_species[species] = true
+			elif missing_name.is_empty():
+				missing_name = "%s · %s" % [GameData.SPECIES[species]["name"], coat["name"]]
+	var next_sample: Dictionary = {}
+	for entry in sample_entries:
+		var file := String(entry["file"])
+		if lit.has("%s:%s" % [entry["species"], entry["coat"]]) or used_photos.has("res://samples/" + file) or used_photos.has("sample|" + file):
+			continue
+		if not seen_species.has(entry["species"]):
+			next_sample = entry
+			break
+		if next_sample.is_empty():
+			next_sample = entry
+	return {"lit": lit, "total": total, "next_sample": next_sample, "missing_name": missing_name}
+
 func _refresh_dex() -> void:
 	if dex_body == null:
 		return
 	for ch in dex_body.get_children():
 		ch.queue_free()
-	dex_body.add_child(lbl("图鉴 · 身边册（按梯度陈列、花色分格、变异专区）", 22, Color(1.0, 0.85, 0.4)))
-	var dex: Dictionary = State.data.get("dex", {})
-	var got := 0
-	var total := 0
+	var collection := _collection_progress()
+	var dex: Dictionary = collection.lit
+	dex_body.add_child(lbl("身边图鉴 · 已点亮 %d / %d 种花色" % [dex.size(), collection.total], 22, Color(1.0, 0.85, 0.4)))
+	var sample: Dictionary = collection.next_sample
+	if not sample.is_empty():
+		var species := String(sample["species"])
+		var coat := GameData.coat_info(species, String(sample["coat"]))
+		var next := btn("样本相遇 · %s · %s" % [GameData.SPECIES[species]["name"], coat["name"]], 0)
+		next.pressed.connect(func() -> void:
+			show_screen("capture")
+			_cap_pick_sample(sample))
+		dex_body.add_child(next)
+	elif not String(collection.missing_name).is_empty():
+		dex_body.add_child(lbl("下次拍照可以找：%s" % collection.missing_name, 18))
+		var capture := btn("去拍照收服", 0)
+		capture.pressed.connect(show_screen.bind("capture"))
+		dex_body.add_child(capture)
+	else:
+		dex_body.add_child(lbl("花色已集齐！带伙伴去探索吧。", 18))
+		var explore := btn("去探索", 0)
+		explore.pressed.connect(show_screen.bind("explore"))
+		dex_body.add_child(explore)
 	for sid in GameData.SPECIES.keys():
 		var sp: Dictionary = GameData.SPECIES[sid]
 		dex_body.add_child(lbl("%s（%s 级）" % [String(sp["name"]), String(sp["tier"])], 18, Color(0.95, 0.96, 1.0)))
@@ -2913,11 +2972,9 @@ func _refresh_dex() -> void:
 		grid.add_theme_constant_override("v_separation", 6)
 		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		for c in GameData.COATS[sid]:
-			total += 1
 			var key: String = sid + ":" + String(c["slug"])
 			var cell: Label
 			if dex.has(key):
-				got += 1
 				cell = lbl("✓ %s" % String(c["name"]), 16, Color(0.85, 1.0, 0.8))
 			else:
 				cell = lbl("%s（未收服）" % String(c["name"]), 16, Color(0.85, 0.88, 0.95))
@@ -2925,7 +2982,6 @@ func _refresh_dex() -> void:
 			cell.custom_minimum_size = Vector2(240, 0)
 			grid.add_child(cell)
 		dex_body.add_child(grid)
-	dex_body.add_child(lbl("已点亮 %d / %d 格" % [got, total], 17, Color(1.0, 0.9, 0.55)))
 	# 变异专区（无变异时也保留标题，避免标题空许）
 	var vars: Array = []
 	for p in State.pets():

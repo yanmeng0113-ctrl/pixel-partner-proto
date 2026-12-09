@@ -5,6 +5,7 @@ extends SceneTree
 # Confirmation, matching, cancellation and keeping all use real UI signals.
 const SAMPLE_FILE := "sample_cat_tabby_01.jpg"
 const UPLOAD_FILE := "sample_dog_goldenretriever_01.jpg"
+const GAME_DATA = preload("res://scripts/gamedata.gd")
 const CONFIRM_TEXT := "确认无误 · 匹配已有形象"
 const SAMPLE_NAME := "QA-Sample"
 const UPLOAD_NAME := "QA-Upload"
@@ -188,6 +189,43 @@ func _check_upload_lock_and_change_coat() -> bool:
 	print("PASS upload_species_lock_and_coat_edit")
 	return true
 
+func _check_collection_goals() -> bool:
+	var st := S()
+	var original: Dictionary = st.data.duplicate(true)
+	# Simulate an older save with a real pet but only partial collection flags.
+	st.data["dex"] = {"cat:tabby": false, "cat:black": false, "unknown:coat": true}
+	var progress: Dictionary = main._collection_progress()
+	if not _check(progress.lit.size() == 1 and progress.lit.has("cat:tabby"), "count roster and valid unlocked coats only"):
+		return false
+	var next: Dictionary = progress.next_sample
+	if not _check(next.species != "cat", "offer a new species before another cat coat"):
+		return false
+	main.show_screen("dex")
+	var actions := _nodes(main.dex_body, "Button")
+	if not _check(actions.size() == 1, "one collection action"):
+		return false
+	actions[0].pressed.emit()
+	await _settle()
+	if not _check(main.current_screen == "capture" and main.cap_photo_ref == "res://samples/" + String(next.file) and _button(main.cap_stage, CONFIRM_TEXT) != null, "suggested sample opens normal confirmation"):
+		return false
+	for entry in main.sample_entries:
+		st.data.dex["%s:%s" % [entry.species, entry.coat]] = true
+	main.show_screen("dex")
+	await _settle()
+	if not await _press(main.dex_body, "去拍照收服") or not _check(main.current_screen == "capture", "sample library complete leads to capture"):
+		return false
+	for sid in GAME_DATA.COATS:
+		for coat in GAME_DATA.COATS[sid]:
+			st.data.dex["%s:%s" % [sid, coat.slug]] = true
+	main.show_screen("dex")
+	await _settle()
+	if not await _press(main.dex_body, "去探索") or not _check(main.current_screen == "explore", "full collection opens exploration"):
+		return false
+	st.data = original
+	main.show_screen("home")
+	print("PASS collection_revisit_and_completion")
+	return true
+
 func _flows() -> bool:
 	if not await _open_sample() or not _check_sample_lock():
 		return false
@@ -219,6 +257,8 @@ func _flows() -> bool:
 	if not _reload_and_check(1, String(sample["id"]), SAMPLE_NAME, "res://samples/" + SAMPLE_FILE):
 		return false
 	print("PASS sample_confirm_match_rename_keep_reload")
+	if not await _check_collection_goals():
+		return false
 	var expected_hash := "sample|" + SAMPLE_FILE
 	# 同一样本再走完整收服：结果页应直接拦截，或收下也不增员
 	if not await _open_sample():
