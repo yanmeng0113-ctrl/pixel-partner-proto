@@ -260,6 +260,11 @@ body {
 	opacity: 0.35;
 	cursor: not-allowed;
 }
+#pp-save-status {
+	position: fixed; left: 12px; bottom: max(12px, env(safe-area-inset-bottom)); z-index: 42;
+	max-width: calc(100vw - 140px); padding: 6px 10px; border-radius: 6px;
+	background: #182236; color: #ffd27a; font-size: 14px; pointer-events: none;
+}
 </style>
 $GODOT_HEAD_INCLUDE
 </head>
@@ -309,6 +314,72 @@ $GODOT_HEAD_INCLUDE
 
 <button type="button" id="pp-import-entry" title="游戏启动完成后可用" disabled hidden aria-disabled="true">导入存档</button>
 
+<div id="pp-save-status" role="status" aria-live="polite" hidden></div>
+<script id="pp-durable-save">
+(function () {
+	const status = document.getElementById('pp-save-status');
+	let serial = 0;
+	let timer = 0;
+	function guard(event) {
+		event.preventDefault();
+		event.returnValue = true;
+	}
+	// The pinned Godot 4.4.1 template stores user:// on the /userfs IDBFS mount.
+	// Read the committed record only. The engine remains the sole database writer.
+	function readCommitted(path) {
+		return new Promise((resolve, reject) => {
+			const open = indexedDB.open('/userfs');
+			open.onupgradeneeded = () => open.transaction.abort();
+			open.onerror = () => reject(open.error);
+			open.onsuccess = () => {
+				const db = open.result;
+				try {
+					const tx = db.transaction('FILE_DATA', 'readonly');
+					const read = tx.objectStore('FILE_DATA').get(path);
+					tx.oncomplete = () => { db.close(); resolve(read.result?.contents); };
+					tx.onabort = () => { db.close(); reject(tx.error); };
+				} catch (error) { db.close(); reject(error); }
+			};
+		});
+	}
+	window.ppConfirmSave = function (path, expected) {
+		const current = ++serial;
+		clearTimeout(timer);
+		window.addEventListener('beforeunload', guard);
+		status.hidden = false;
+		status.dataset.state = 'pending';
+		status.textContent = '正在保存进度，请稍候…';
+		const deadline = Date.now() + 20000;
+		function unconfirmed() {
+			if (current !== serial) return;
+			status.dataset.state = 'unconfirmed';
+			status.textContent = '未确认存档。请到设置重试或导出备份。';
+		}
+		async function check() {
+			if (current !== serial) return;
+			try {
+				const bytes = await readCommitted(path);
+				if (current !== serial) return;
+				if (bytes) {
+					const hash = await crypto.subtle.digest('SHA-256', bytes);
+					if (current !== serial) return;
+					const hex = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+					if (hex === expected) {
+						window.removeEventListener('beforeunload', guard);
+						status.dataset.state = 'saved';
+						status.textContent = '进度已保存';
+						timer = setTimeout(() => { if (current === serial) status.hidden = true; }, 1200);
+						return;
+					}
+				}
+				if (Date.now() >= deadline) unconfirmed();
+				else timer = setTimeout(check, 400);
+			} catch (_) { unconfirmed(); }
+		}
+		timer = setTimeout(check, 100);
+	};
+})();
+</script>
 <script src="$GODOT_URL"></script>
 <script>
 const GODOT_CONFIG = $GODOT_CONFIG;

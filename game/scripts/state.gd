@@ -382,7 +382,8 @@ func save_game() -> bool:
 		return false
 	if had_pending_archive:
 		load_warning = "原始异常存档已单独保留，可导入已有的存档包。"
-	if not _write_bytes_checked(SAVE_TMP_PATH, JSON.stringify(data).to_utf8_buffer()):
+	var save_text := JSON.stringify(data)
+	if not _write_bytes_checked(SAVE_TMP_PATH, save_text.to_utf8_buffer()):
 		save_error = "临时存档未完整写入，原进度未替换。请重试或导出备份。"
 		emit_signal("state_changed")
 		return false
@@ -433,6 +434,9 @@ func save_game() -> bool:
 	# 新档就位后再删备份
 	if FileAccess.file_exists(SAVE_BAK_PATH):
 		da.remove("save.json.bak")
+	if OS.has_feature("web"):
+		var path := ProjectSettings.globalize_path(SAVE_PATH)
+		JavaScriptBridge.eval("window.ppConfirmSave(%s, %s)" % [JSON.stringify(path), JSON.stringify(save_text.sha256_text())], true)
 	emit_signal("state_changed")
 	return true
 
