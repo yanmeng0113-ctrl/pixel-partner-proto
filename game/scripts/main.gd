@@ -1258,7 +1258,7 @@ func _digest_bytes(buf: PackedByteArray) -> String:
 func _cap_recognize(img: Image) -> void:
 	_cap_clear()
 	cap_stage.add_child(lbl("正在识别这张照片…", 24, Color(1.0, 0.85, 0.4)))
-	cap_stage.add_child(lbl("正在由 Kimi 识别物种与花色。确认后会匹配已有的像素伙伴。", 15, Color(0.8, 0.85, 0.95)))
+	cap_stage.add_child(lbl("正在由 Kimi 识别物种与花色。网络较慢时可能需要一分钟，可以返回小屋。", 15, Color(0.8, 0.85, 0.95)))
 	var small: Image = img.duplicate()
 	var max_side := 768.0
 	var sc := minf(1.0, max_side / float(maxi(small.get_width(), small.get_height())))
@@ -1276,7 +1276,7 @@ func _cap_recognize(img: Image) -> void:
 	var seq := cap_recog_active_seq
 	var digest := cap_recog_digest
 	cap_http = HTTPRequest.new()
-	cap_http.timeout = 45.0
+	cap_http.timeout = 105.0  # Allow the Worker deadline (90 s) plus network transit.
 	add_child(cap_http)
 	cap_http.request_completed.connect(func(result: int, code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
 		_on_recog_done(seq, digest, result, code, headers, body))
@@ -1303,7 +1303,11 @@ func _on_recog_done(seq: int, digest: String, result: int, code: int, _headers: 
 		var species = parsed.get("species")
 		var coat = parsed.get("coat")
 		var confidence = parsed.get("confidence")
-		if typeof(species) != TYPE_STRING or not GameData.SPECIES.has(species) or typeof(coat) != TYPE_STRING or not State._coat_exists(species, coat) or typeof(parsed.get("features")) != TYPE_ARRAY or typeof(confidence) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(confidence)) or confidence < 0.7 or confidence > 1.0:
+		if (typeof(species) != TYPE_STRING or not GameData.SPECIES.has(species)
+				or typeof(coat) != TYPE_STRING or not State._coat_exists(species, coat)
+				or typeof(parsed.get("features")) != TYPE_ARRAY
+				or typeof(confidence) not in [TYPE_INT, TYPE_FLOAT]
+				or not is_finite(float(confidence)) or confidence < 0.7 or confidence > 1.0):
 			_recog_unavailable("识别结果无效，请重新选择照片。")
 			return
 		cap_species = String(parsed["species"])
