@@ -51,6 +51,9 @@ func load_game() -> void:
 	var recovering_backup := not FileAccess.file_exists(SAVE_PATH) and FileAccess.file_exists(SAVE_BAK_PATH)
 	if recovering_backup:
 		source_path = SAVE_BAK_PATH
+		# A prior process may have archived the corrupt primary but not this backup.
+		# Rebuild the preservation gate before migration can discard recovery material.
+		_recovery_backup_pending = true
 	if not FileAccess.file_exists(source_path):
 		data = default_data()
 		return
@@ -103,16 +106,43 @@ func _archive_recovery_backup() -> bool:
 	if not FileAccess.file_exists(SAVE_BAK_PATH):
 		_recovery_backup_pending = false
 		return true
-	# Move rather than read/rewrite: even an unreadable file keeps all its original bytes.
-	# Recovery archives are never reused as the rolling save.json.bak destination.
+	# Keep the fixed recovery source until a new primary is committed. Moving it
+	# away here would lose automatic recovery if writing the new primary then fails.
+	var src := FileAccess.open(SAVE_BAK_PATH, FileAccess.READ)
+	if src == null:
+		return false
+	var size := src.get_length()
+	var raw := src.get_buffer(size)
+	var read_error := src.get_error()
+	src.close()
+	if read_error != OK or raw.size() != size:
+		return false
+	# Publish only a verified complete copy, never a partial recovery archive.
 	var stamp := Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "-")
 	var prefix := "save-recovery-" + stamp
 	var name := prefix + ".json"
 	var suffix := 1
-	while FileAccess.file_exists("user://" + name) or DirAccess.dir_exists_absolute("user://" + name):
+	while (FileAccess.file_exists("user://" + name) or DirAccess.dir_exists_absolute("user://" + name)
+			or FileAccess.file_exists("user://" + name + ".tmp") or DirAccess.dir_exists_absolute("user://" + name + ".tmp")):
 		name = prefix + "-" + str(suffix) + ".json"
 		suffix += 1
-	if _rename_save_file("save.json.bak", name) != OK:
+	var staging_name := name + ".tmp"
+	var staging_path := "user://" + staging_name
+	if not _write_bytes_checked(staging_path, raw):
+		DirAccess.remove_absolute(staging_path)
+		return false
+	var staged := FileAccess.open(staging_path, FileAccess.READ)
+	if staged == null:
+		DirAccess.remove_absolute(staging_path)
+		return false
+	var copy_complete := staged.get_length() == raw.size() and staged.get_buffer(raw.size()) == raw
+	var copy_error := staged.get_error()
+	staged.close()
+	if not copy_complete or copy_error != OK:
+		DirAccess.remove_absolute(staging_path)
+		return false
+	if _rename_save_file(staging_name, name) != OK:
+		DirAccess.remove_absolute(staging_path)
 		return false
 	_recovery_backup_pending = false
 	return true
@@ -377,7 +407,7 @@ func save_game() -> bool:
 		emit_signal("state_changed")
 		return false
 	if not _archive_recovery_backup():
-		save_error = "无法单独保留原始备份，本次未写入默认进度。请重试保存，原文件未改动。"
+		save_error = "无法单独保留原始备份，本次未写入新进度。请重试保存，原文件未改动。"
 		emit_signal("state_changed")
 		return false
 	if had_pending_archive:

@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location("godot_runner", Path(__file__).with_name("run_godot_tests.py"))
 runner = importlib.util.module_from_spec(SPEC)
@@ -76,6 +77,37 @@ class GodotRunnerTests(unittest.TestCase):
             self.assertEqual(
                 (root / "copy/qa/save_transaction_main.gd").read_text(), "save_transaction_main.gd",
             )
+
+    def test_restart_gate_keeps_user_files_between_processes_and_rejects_failed_phase(self):
+        for fail_phase in (None, "blocked_restart_and_write_failure"):
+            with self.subTest(fail_phase=fail_phase), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                project = root / "prepared"
+                project.mkdir()
+                original = '[application]\nconfig/name="Fixture"\n[autoload]\nState="*res://scripts/state.gd"\n'
+                (project / "project.godot").write_text(original)
+                calls = []
+
+                def fake_process(command, cwd, env, timeout, log):
+                    fixture, phase = command[-2:]
+                    calls.append((fixture, phase, cwd, env["XDG_DATA_HOME"]))
+                    marker = f"SAVE_RECOVERY_RESTART_PASS {fixture} {phase}"
+                    output = marker + ("\nSCRIPT ERROR: fixture failed" if fixture == "valid" and phase == fail_phase else "")
+                    return runner.Result(0, output)
+
+                with patch.object(runner, "run_process", side_effect=fake_process), patch("builtins.print"):
+                    result = runner.run_save_recovery_restart(Path("godot"), project, root / "case", root, 60)
+                self.assertEqual(result["passed"], fail_phase is None)
+                self.assertEqual((project / "project.godot").read_text(), original)
+                for fixture in ("valid", "needs_sanitizing", "copy_guards", "archive_name_collisions"):
+                    group = [call for call in calls if call[0] == fixture]
+                    self.assertEqual(len({call[2] for call in group}), 1)
+                    self.assertEqual(len({call[3] for call in group}), 1)
+                    self.assertNotIn('State="', (group[0][2] / "project.godot").read_text())
+                self.assertNotEqual(calls[0][3], calls[-1][3])
+                if fail_phase:
+                    self.assertNotIn(("valid", "retry_restart"), [(call[0], call[1]) for call in calls])
+                    self.assertTrue(any(stage["errors"] for stage in result["stages"]))
 
 
 if __name__ == "__main__":
