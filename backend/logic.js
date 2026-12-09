@@ -1,3 +1,5 @@
+import { runVisionModel } from "./providers.js";
+
 // 逻辑模块（非常量入口）。workerd 入口是 worker.js，只导出 RecogLimiterDO 与 default。
 // 《像素拍档》识别后端：接收照片 base64 → 预检 → Workers AI 视觉模型识别物种/花色/关键特征 → 校验归一化后返回
 // 合同：POST /recognize {"image":"<base64,无data:前缀>"}
@@ -591,8 +593,8 @@ export default {
       }
       let out;
       try {
-        const r = await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", { prompt: PROMPT, image: b64, max_tokens: 400 });
-        out = r.response;
+        // 供应商选择读 env.RECOG_PROVIDER："doubao" 用豆包、"kimi" 用 Kimi，未设置或其它值一律 llama（默认行为与现行完全一致）
+        out = await runVisionModel({ provider: env && env.RECOG_PROVIDER, prompt: PROMPT, imageB64: b64, env });
       } catch (e) {
         return json({ ok: false, reason: "ai_error" }, 200, cors);
       }
