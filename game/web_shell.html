@@ -403,6 +403,14 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 	let statusMode = '';
 	let bootFailed = false;
 	let gameStarted = false;
+	let retryTimer;
+	let downloaded = 0;
+
+	function waitForProgress() {
+		clearTimeout(retryTimer);
+		retry.hidden = true;
+		retryTimer = setTimeout(() => { retry.hidden = false; }, 30000);
+	}
 
 	function setBootStatus(text, isError) {
 		if (bootFailed && !isError) return;
@@ -450,6 +458,7 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 	}
 
 	function displayFailureNotice(err, allowRetry = true) {
+		if (retryTimer !== undefined) clearTimeout(retryTimer);
 		console.error(err);
 		let msg;
 		if (err instanceof Error) {
@@ -516,9 +525,14 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 	} else {
 		setStatusMode('progress');
 		setBootStatus('正在加载引擎与游戏包…', false);
+		waitForProgress();
 		engine.startGame({
 			'onProgress': function (current, total) {
 				if (bootFailed) return;
+				if (current > downloaded) {
+					downloaded = current;
+					waitForProgress();
+				}
 				if (current > 0 && total > 0) {
 					statusProgress.value = current;
 					statusProgress.max = total;
@@ -534,6 +548,8 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 			},
 		}).then(() => {
 			gameStarted = true;
+			clearTimeout(retryTimer);
+			retry.hidden = true;
 			setStatusMode('hidden');
 			if (fill) fill.style.width = '100%';
 			setBootStatus('启动成功', false);

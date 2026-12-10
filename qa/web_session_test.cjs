@@ -27,14 +27,14 @@ assert.ok(importStart >= 0, 'missing import shell IIFE');
 const importJs = html.slice(importStart, html.indexOf('</script>', importStart));
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-test('a missing engine script leaves a visible retry and one click reloads', () => {
+function bootHarness(environment = {}) {
   const start = html.indexOf("(function () {\n\tconst statusOverlay = ");
   assert.ok(start > 0 && start < importStart);
   const elements = new Map();
   function getElementById(id) {
     if (!elements.has(id)) {
       elements.set(id, {
-        hidden: true, style: {}, classList: { add() {} }, appendChild() {},
+        hidden: true, style: {}, classList: { add() {} }, appendChild() {}, remove() {}, removeAttribute() {},
         addEventListener(event, cb) { this[event] = cb; },
       });
     }
@@ -44,13 +44,50 @@ test('a missing engine script leaves a visible retry and one click reloads', () 
   vm.runInNewContext(html.slice(start, importStart), {
     document: { getElementById, createTextNode: text => text, createElement: () => ({}) },
     console: { error() {} }, window: { location: { reload() { reloads += 1; } } },
+    ...environment,
   });
-  const retry = getElementById('pp-boot-retry');
+  return { getElementById, retry: getElementById('pp-boot-retry'), reloads: () => reloads };
+}
+
+test('a missing engine script leaves a visible retry and one click reloads', () => {
+  const { retry, getElementById, reloads } = bootHarness();
   assert.equal(retry.hidden, false);
   assert.match(getElementById('pp-status').textContent, /引擎未能加载/);
-  assert.equal(reloads, 0);
+  assert.equal(reloads(), 0);
   retry.click();
-  assert.equal(reloads, 1);
+  assert.equal(reloads(), 1);
+});
+
+test('a stalled game download offers a manual retry and can still finish', async () => {
+  let timer, progress, complete;
+  class Engine {
+    static getMissingFeatures() { return []; }
+    startGame(options) {
+      progress = options.onProgress;
+      return new Promise(resolve => { complete = resolve; });
+    }
+  }
+  const { retry, reloads } = bootHarness({
+    Engine, GODOT_CONFIG: {}, GODOT_THREADS_ENABLED: false,
+    setTimeout(fn, delay) { if (delay === 30000) timer = fn; return fn; },
+    clearTimeout(id) { if (id === timer) timer = null; },
+  });
+  progress(2, 40);
+  const atTwo = timer;
+  progress(2, 40);
+  assert.equal(timer, atTwo);
+  timer();
+  assert.equal(retry.hidden, false);
+  assert.equal(reloads(), 0);
+  progress(3, 40);
+  assert.equal(retry.hidden, true);
+  assert.notEqual(timer, atTwo);
+  timer();
+  complete();
+  await flush();
+  assert.equal(timer, null);
+  assert.equal(retry.hidden, true);
+  assert.equal(reloads(), 0);
 });
 
 function uploadHarness(options = {}) {
