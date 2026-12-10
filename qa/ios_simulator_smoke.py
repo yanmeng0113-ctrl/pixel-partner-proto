@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import time
 from urllib.request import urlopen
@@ -34,7 +35,8 @@ def main():
     sim("openurl", udid, URL)
     evidence = OUT / "screen.png"
     try:
-        for attempt in range(15):
+        reopened = False
+        for attempt in range(12):
             time.sleep(7)
             sim("io", udid, "screenshot", str(evidence))
             words = run(str(ocr), str(evidence))
@@ -42,12 +44,24 @@ def main():
             found = [w for w in ("宠物小屋", "收服新伙伴", "探索战斗", "生境委托", "图鉴", "样本伙伴", "切换出战伙伴", "进度已保存") if w in text]
             receipt["samples"].append({"seconds": round(time.monotonic()-start, 1), "home_labels": found, "ocr": words})
             print(receipt["samples"][-1], flush=True)
+            if "加载中" in text:
+                shutil.copyfile(evidence, OUT / "loading.png")
             if len(found) >= 2:
                 receipt["home_visible"] = True
                 return
+            if not reopened and attempt >= 1 and "Maps" in words and "Settings" in words:
+                reopened = True
+                receipt["reopened_from_springboard"] = True
+                sim("openurl", udid, URL)
         raise RuntimeError("Home screen could not be verified from the simulator display")
     finally:
         (OUT / "ios.json").write_text(json.dumps(receipt, ensure_ascii=False, indent=2))
+        if not receipt.get("home_visible"):
+            with (OUT / "simulator.log").open("w") as log:
+                subprocess.run(["xcrun", "simctl", "spawn", udid, "log", "show", "--last", "6m",
+                                "--style", "compact", "--predicate",
+                                '(eventMessage CONTAINS[c] "jetsam" OR eventMessage CONTAINS[c] "termination") AND (eventMessage CONTAINS[c] "Safari" OR eventMessage CONTAINS[c] "WebContent")'],
+                               stdout=log, stderr=subprocess.STDOUT, timeout=40)
         # The artifact contains the receipt and screenshot, not the compiled helper.
         ocr.unlink(missing_ok=True)
 
