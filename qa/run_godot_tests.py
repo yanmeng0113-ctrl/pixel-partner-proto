@@ -41,6 +41,7 @@ TESTS = {
     "upload_mailbox_test": "UPLOAD_MAILBOX_PASS",
     "sample_capture_flow_test": "SAMPLE_CAPTURE_FLOW_PASS",
     "save_transaction_test": "SAVE_TRANSACTION_PASS",
+    "save_recovery_restart_test": "SAVE_RECOVERY_RESTART_PASS",
     "import_session_boundary_test": "IMPORT_SESSION_BOUNDARY_PASS",
     "mobile_layout_test": "MOBILE_LAYOUT_PASS",
 }
@@ -147,7 +148,10 @@ def isolate_project(project: Path, name: str) -> None:
 
 def isolated_env(root: Path) -> dict[str, str]:
     env = os.environ.copy()
-    for variable, folder in [("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache")]:
+    folders = [("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache")]
+    if os.name == "nt":
+        folders.extend([("APPDATA", "data"), ("LOCALAPPDATA", "cache")])
+    for variable, folder in folders:
         directory = root / folder
         directory.mkdir(parents=True, exist_ok=True)
         env[variable] = str(directory)
@@ -164,6 +168,43 @@ def prepare_project(repo: Path, project: Path, tests: list[str]) -> None:
         for support in TEST_SUPPORT.get(name, []):
             shutil.copy2(repo / "qa" / support, project / "qa" / support)
     isolate_project(project, "import")
+
+
+def run_save_recovery_restart(binary: Path, project: Path, case: Path, logs: Path, timeout: float) -> dict:
+    """Keep save files between real processes, without an eager State autoload consuming them."""
+    name = "save_recovery_restart_test"
+    stages = []
+    restart_phases = ("prepare", "blocked_restart_and_write_failure", "restart_while_write_blocked", "retry_restart", "steady_reload")
+    fixtures = {
+        "valid": restart_phases,
+        "needs_sanitizing": restart_phases,
+        "corrupt_primary_write_ok": ("recover_immediately", "steady_reload"),
+        "copy_guards": ("copy_guards",),
+        "archive_name_collisions": ("archive_name_collisions",),
+    }
+    for fixture, phases in fixtures.items():
+        fixture_root = case / fixture
+        target = fixture_root / "game"
+        shutil.copytree(project, target)
+        isolate_project(target, f"{name}-{fixture}")
+        config = target / "project.godot"
+        text, count = re.subn(r'(?m)^State="\*res://scripts/state\.gd"\n?', "", config.read_text(encoding="utf-8"))
+        if count != 1:
+            raise RuntimeError("Recovery restart fixture requires exactly one production State autoload")
+        config.write_text(text, encoding="utf-8")
+        env = isolated_env(fixture_root / "user")
+        for phase in phases:
+            result = run_process(
+                [str(binary), "--headless", "--path", str(target), "--script", f"res://qa/{name}.gd", "--", fixture, phase],
+                target, env, timeout, logs / f"{name}-{fixture}-{phase}.log",
+            )
+            errors = failures(result, f"{TESTS[name]} {fixture} {phase}")
+            stages.append({"fixture": fixture, "phase": phase, "exit_code": result.returncode, "timed_out": result.timed_out, "passed": not errors, "errors": errors})
+            if errors:
+                print(result.output, flush=True)
+                # Later phases require the prior phase's on-disk fixture to be valid.
+                break
+    return {"name": name, "passed": all(stage["passed"] for stage in stages), "stages": stages}
 
 
 def main() -> int:
@@ -201,6 +242,11 @@ def main() -> int:
             for name in selected:
                 # Reuse verified import/class/font caches, but never share mutable saves.
                 case = work / name
+                if name == "save_recovery_restart_test":
+                    result = run_save_recovery_restart(binary, project, case, logs, args.timeout)
+                    summary["tests"].append(result)
+                    print(f"{'PASS' if result['passed'] else 'FAIL'} {name}", flush=True)
+                    continue
                 target = case / "game"
                 shutil.copytree(project, target)
                 isolate_project(target, name)
