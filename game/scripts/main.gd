@@ -970,6 +970,8 @@ func _cap_abort_session(reset_ui: bool = true) -> void:
 	cap_ai_species = ""
 	cap_ai_coat = ""
 	cap_manual_corrected = false
+	# 确认页会藏起网页右下「导入存档」；作废收服会话（含从确认页直接返回小屋）时恢复。
+	_set_import_entry_suppressed(false)
 	if reset_ui and current_screen == "capture":
 		_cap_show_source_choice()
 
@@ -1100,7 +1102,11 @@ func _eval_upload_js(code: String) -> Variant:
 		return null
 	return JavaScriptBridge.eval(code, true)
 
+# 记录最近一次要求的状态，供原生 QA 断言（原生环境没有网页「导入存档」）。
+var import_entry_suppressed := false
+
 func _set_import_entry_suppressed(suppressed: bool) -> void:
+	import_entry_suppressed = suppressed
 	if not OS.has_feature("web"):
 		return
 	_eval_upload_js(

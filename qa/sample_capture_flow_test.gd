@@ -229,6 +229,16 @@ func _check_collection_goals() -> bool:
 func _flows() -> bool:
 	if not await _open_sample() or not _check_sample_lock():
 		return false
+	# 确认页藏起网页右下「导入存档」；直接点左上「← 返回小屋」后必须恢复。
+	if not _check(main.import_entry_suppressed, "confirmation must suppress the HTML import entry"):
+		return false
+	if not await _press(main, "← 返回小屋"):
+		return false
+	if not _check(main.current_screen == "home" and not main.import_entry_suppressed, "returning home from confirmation must restore the HTML import entry"):
+		return false
+	print("PASS import_entry_restored_after_confirm_back_home")
+	if not await _open_sample():
+		return false
 	# Leave while the real match Tween is still pending; its callback cannot reopen results.
 	if not await _press(main.cap_stage, CONFIRM_TEXT) or not await _press(main, "← 返回小屋"):
 		return false
