@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<!-- deploy-stamp:2026-12-07-save-session-guards -->
+<!-- deploy-stamp:2026-12-10-iphone-upload-confirm -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
 <title>$GODOT_PROJECT_NAME</title>
@@ -23,6 +23,10 @@ body {
 }
 #canvas:focus {
 	outline: none;
+}
+/* iOS Safari: WebGL canvas keeps eating touches above HTML overlays unless blocked. */
+#canvas.pp-overlay-block {
+	pointer-events: none !important;
 }
 #status, #status-splash, #status-progress {
 	position: absolute;
@@ -129,7 +133,23 @@ body {
 }
 #pp-photo-card h2 { margin: 0 0 12px; font-size: 20px; color: #ffd27a; }
 #pp-photo-card p { margin: 10px 0 14px; font-size: 14px; line-height: 1.5; }
-#pp-photo-label { display: block; margin: 14px 0 8px; font-size: 16px; font-weight: 600; }
+#pp-photo-label {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	margin: 14px 0 10px;
+	min-height: 48px;
+	padding: 10px 14px;
+	box-sizing: border-box;
+	border-radius: 10px;
+	background: linear-gradient(90deg, #6aa8ff, #9b7bff);
+	color: #0f1420;
+	font-size: 16px;
+	font-weight: 700;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+#pp-photo-label:active { filter: brightness(0.96); }
 #pp_file_input {
 	/* Keep the actual file control visible and tappable; no synthetic click is needed. */
 	display: block;
@@ -297,6 +317,7 @@ $GODOT_HEAD_INCLUDE
 		<p id="pp-photo-help">选好后，压缩照片将经 Cloudflare Workers 发给 Kimi（月之暗面）识别。也可以返回游戏，使用内置样本。请使用不含人物面孔、你有权上传的宠物照片，支持 JPEG、PNG、WebP；HEIC 会先尝试由浏览器读取。</p>
 		<label id="pp-photo-label" for="pp_file_input">选择照片或拍照</label>
 		<div id="pp-photo-input-slot"></div>
+		<p id="pp-photo-hint" style="margin:8px 0 0;font-size:13px;color:#9eb0cc;">也可点下方系统文件框。选好后会自动继续识别。</p>
 		<p id="pp-photo-status" role="status" aria-live="polite"></p>
 		<button type="button" id="pp-photo-cancel">取消 · 返回游戏</button>
 	</div>
@@ -706,13 +727,26 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 
 	window.__PP_importReady = false;
 
+	window.__PP_importEntrySuppressed = false;
+
+	function ppApplyImportEntryVisibility() {
+		if (!entryBtn) return;
+		var show = !!window.__PP_importReady && !window.__PP_importEntrySuppressed;
+		entryBtn.disabled = !show;
+		entryBtn.hidden = !show;
+		entryBtn.setAttribute('aria-disabled', show ? 'false' : 'true');
+		entryBtn.title = window.__PP_importReady ? '导入存档包（网页入口）' : '游戏启动完成后可用';
+	}
+
 	window.__PP_setImportEntryEnabled = function (on) {
 		window.__PP_importReady = !!on;
-		if (!entryBtn) return;
-		entryBtn.disabled = !on;
-		entryBtn.hidden = !on;
-		entryBtn.setAttribute('aria-disabled', on ? 'false' : 'true');
-		entryBtn.title = on ? '导入存档包（网页入口）' : '游戏启动完成后可用';
+		ppApplyImportEntryVisibility();
+	};
+
+	// 确认页等游戏内底栏操作期间暂时藏起，避免挡住「确认无误」
+	window.__PP_setImportEntrySuppressed = function (on) {
+		window.__PP_importEntrySuppressed = !!on;
+		ppApplyImportEntryVisibility();
 	};
 
 	// 引擎未启用前保持禁用/隐藏，避免加载失败屏上误点

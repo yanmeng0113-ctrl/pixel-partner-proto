@@ -1,7 +1,7 @@
 extends Control
 
 ## 《像素拍档》主界面与全部流程（单场景，代码构建 UI）
-## deploy-stamp: 2026-12-07-save-session-guards
+## deploy-stamp: 2026-12-10-iphone-upload-confirm
 ## 核心循环：遇见→拍照收服→匹配已有形象→喂养培养升级→学技能→打怪探索→二段进化＋生境委托
 
 const PET_DIR := "res://assets/pets/"
@@ -683,7 +683,9 @@ func _layout_capture() -> void:
 		cap_home_back.add_theme_font_size_override("font_size", button_font)
 		cap_home_back.custom_minimum_size = Vector2(150, touch_height)
 		cap_stage.offset_top = cap_home_back.position.y + touch_height + (12.0 / display_scale if phone else 4.0)
-		cap_stage.offset_bottom = -maxf(72.0, ceilf(72.0 / display_scale)) if phone else -24.0
+		# 预留 HTML「导入存档」+ iOS 底栏安全区；确认页同时会 suppress 导入钮。
+		var bottom_css := _html_bottom_reserve_css() if phone else 24.0
+		cap_stage.offset_bottom = -maxf(bottom_css, ceilf(bottom_css / display_scale)) if phone else -24.0
 		cap_confirm_row.vertical = compact
 		cap_confirm_row.add_theme_constant_override("separation", ceili(12.0 / display_scale) if phone else 16)
 		var photo_height := 340.0
@@ -693,7 +695,8 @@ func _layout_capture() -> void:
 			photo_height = clampf(available_width / maxf(aspect, 0.1), 160.0 / display_scale, max_photo_height)
 		cap_photo_rect.custom_minimum_size = Vector2(0, photo_height) if compact else Vector2(430, 340)
 		cap_photo_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL if compact else Control.SIZE_FILL
-		cap_confirm_panel.custom_minimum_size = Vector2.ZERO if compact else Vector2(560, 340)
+		# 窄屏给确认栏明确宽度，避免 Autowrap 在宽度为 0 时一字竖排。
+		cap_confirm_panel.custom_minimum_size = Vector2(maxf(available_width - 8.0, 0.0), 0) if compact else Vector2(560, 340)
 		cap_confirm_text.add_theme_constant_override("separation", ceili(6.0 / display_scale) if phone else 8)
 		var panel_style := cap_confirm_panel.get_theme_stylebox("panel") as StyleBoxFlat
 		panel_style.content_margin_left = ceilf(12.0 / display_scale) if phone else 14.0
@@ -711,11 +714,16 @@ func _layout_capture() -> void:
 		cap_confirm_ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL if phone else Control.SIZE_FILL
 		cap_confirm_back.size_flags_horizontal = Control.SIZE_EXPAND_FILL if cap_confirm_actions.vertical else Control.SIZE_FILL
 		_fit_scroll_body(cap_confirm_scroll, cap_confirm_body, available_width)
+		for text_label in cap_confirm_labels:
+			text_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	elif is_instance_valid(cap_home_back):
 		cap_home_back.add_theme_font_size_override("font_size", 20)
 		cap_home_back.custom_minimum_size = Vector2(150, 48)
 		cap_stage.offset_top = 56 if _portrait_mode else 60
-		cap_stage.offset_bottom = -72 if _portrait_mode else -24
+		var reserve := _html_bottom_reserve_css() if _portrait_mode else 24.0
+		var display_scale := _ui_display_scale()
+		cap_stage.offset_bottom = -maxf(reserve, ceilf(reserve / display_scale)) if _portrait_mode else -24.0
 	if is_instance_valid(cap_result_controls) and is_instance_valid(cap_result_name_edit):
 		cap_result_controls.vertical = _portrait_mode
 		cap_result_name_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -926,6 +934,7 @@ func _cap_clear() -> void:
 	cap_result_name_edit = null
 	for ch in cap_stage.get_children():
 		ch.queue_free()
+	_set_import_entry_suppressed(false)
 	_layout_capture()
 
 func _capture_session_is_current(expected_session: int) -> bool:
@@ -961,6 +970,8 @@ func _cap_abort_session(reset_ui: bool = true) -> void:
 	cap_ai_species = ""
 	cap_ai_coat = ""
 	cap_manual_corrected = false
+	# 确认页会藏起网页右下「导入存档」；作废收服会话（含从确认页直接返回小屋）时恢复。
+	_set_import_entry_suppressed(false)
 	if reset_ui and current_screen == "capture":
 		_cap_show_source_choice()
 
@@ -968,7 +979,7 @@ func _cap_show_source_choice() -> void:
 	_web_clear_upload_session()
 	_cap_clear()
 	cap_stage.add_child(lbl("遇见 · 拍照收服", 26, Color(1.0, 0.85, 0.4)))
-	cap_stage.add_child(lbl("每张照片可以收服一只伙伴。确认物种与花色后，相遇照片会保存在本机档案。想遇见新的花色，可以去图鉴看看下一位伙伴。", 16, Color(0.8, 0.85, 0.95)))
+	cap_stage.add_child(lbl("同一张照片只能收服一次。确认物种与花色后，相遇照片会保存在本机档案。想遇见新的花色，可以去图鉴看看下一位伙伴。", 16, Color(0.8, 0.85, 0.95)))
 	cap_choice_row = BoxContainer.new()
 	cap_choice_row.vertical = _portrait_mode
 	cap_choice_row.add_theme_constant_override("separation", 12 if _portrait_mode else 16)
@@ -1091,6 +1102,39 @@ func _eval_upload_js(code: String) -> Variant:
 		return null
 	return JavaScriptBridge.eval(code, true)
 
+# 记录最近一次要求的状态，供原生 QA 断言（原生环境没有网页「导入存档」）。
+var import_entry_suppressed := false
+
+func _set_import_entry_suppressed(suppressed: bool) -> void:
+	import_entry_suppressed = suppressed
+	if not OS.has_feature("web"):
+		return
+	_eval_upload_js(
+		"window.__PP_setImportEntrySuppressed && window.__PP_setImportEntrySuppressed(%s);"
+		% ("true" if suppressed else "false")
+	)
+
+func _html_bottom_reserve_css() -> float:
+	# 导入钮约 40px + 底边距（含 iOS safe-area）+ 余量。非 Web 用固定值。
+	if not OS.has_feature("web"):
+		return 96.0
+	var raw = JavaScriptBridge.eval("""
+	(function(){
+		var safe = 0;
+		try {
+			var probe = document.createElement('div');
+			probe.style.cssText = 'position:absolute;visibility:hidden;padding-bottom:env(safe-area-inset-bottom,0px);';
+			document.body.appendChild(probe);
+			safe = parseFloat(getComputedStyle(probe).paddingBottom) || 0;
+			probe.remove();
+		} catch (e) {}
+		return Math.max(96, 40 + Math.max(12, safe) + 20);
+	})();
+	""", true)
+	if typeof(raw) in [TYPE_FLOAT, TYPE_INT] and float(raw) > 0.0:
+		return float(raw)
+	return 96.0
+
 func _web_clear_upload_session() -> void:
 	cap_upload_token += 1
 	if _upload_poll_timer != null:
@@ -1106,6 +1150,13 @@ func _web_clear_upload_session() -> void:
 			try { delete window.__pp_upload_mailbox; } catch(e) { window.__pp_upload_mailbox = null; }
 			var old = document.getElementById('pp_file_input');
 			if (old) { old.onchange = null; old.oncancel = null; old.remove(); }
+			var overlay = document.getElementById('pp-photo-overlay');
+			if (overlay) {
+				overlay.classList.remove('open');
+				overlay.setAttribute('aria-hidden', 'true');
+			}
+			var canvas = document.getElementById('canvas');
+			if (canvas) canvas.classList.remove('pp-overlay-block');
 		})();
 	""")
 
@@ -1132,6 +1183,12 @@ func _web_pick_file() -> void:
 		function isCurrent() {
 			return !session.cancelled && window.__pp_upload_session === session;
 		}
+		function setCanvasBlocked(on) {
+			var canvas = document.getElementById('canvas');
+			if (!canvas) return;
+			if (on) canvas.classList.add('pp-overlay-block');
+			else canvas.classList.remove('pp-overlay-block');
+		}
 		function cleanup() {
 			session.cancelled = true;
 			if (session.cancelImage) session.cancelImage();
@@ -1146,6 +1203,7 @@ func _web_pick_file() -> void:
 				overlay.classList.remove('open');
 				overlay.setAttribute('aria-hidden', 'true');
 			}
+			setCanvasBlocked(false);
 			try { delete window.__pp_upload_session; } catch(e) { window.__pp_upload_session = null; }
 		}
 		function deliver(value) {
@@ -1246,7 +1304,8 @@ func _web_pick_file() -> void:
 		overlay.addEventListener('click', onBackdrop);
 		document.addEventListener('keydown', onKey);
 		slot.appendChild(i);
-		if (status) status.textContent = '选好照片后会继续识别；关闭系统选择器或点取消可返回。';
+		if (status) status.textContent = '点紫色按钮或下方文件框选图；关闭系统选择器或点取消可返回。';
+		setCanvasBlocked(true);
 		overlay.classList.add('open');
 		overlay.setAttribute('aria-hidden', 'false');
 		// Opening this layer needs no activation. Only the next physical input/label tap
@@ -1671,8 +1730,11 @@ func _cap_show_confirm() -> void:
 	if cap_from_upload:
 		var notice := _cap_confirm_label(UPLOAD_NOTICE, 14, 14, Color(1.0, 0.88, 0.6))
 		body.add_child(notice)
+	_set_import_entry_suppressed(true)
 	scroll.resized.connect(_layout_capture)
 	_layout_capture()
+	# 首帧滚动区宽高可能尚未落稳；再排一次，避免窄宽导致中文一字竖排。
+	call_deferred("_layout_capture")
 
 func _cap_rebuild_coats() -> void:
 	cap_coat_opt.clear()

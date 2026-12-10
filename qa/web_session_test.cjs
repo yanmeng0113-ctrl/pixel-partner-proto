@@ -124,8 +124,8 @@ function uploadHarness(options = {}) {
       canvases.push(canvas); return canvas;
     },
   };
-  for (const id of ['pp-photo-overlay', 'pp-photo-input-slot', 'pp-photo-cancel', 'pp-photo-status']) {
-    if (html.includes(`id="${id}"`)) nodes.set(id, element('div', id));
+  for (const id of ['pp-photo-overlay', 'pp-photo-input-slot', 'pp-photo-cancel', 'pp-photo-status', 'canvas']) {
+    if (id === 'canvas' || html.includes(`id="${id}"`)) nodes.set(id, element(id === 'canvas' ? 'canvas' : 'div', id));
   }
   if (nodes.has('pp-photo-overlay')) {
     for (const id of ['pp-photo-input-slot', 'pp-photo-cancel', 'pp-photo-status']) nodes.get(id).parentNode = nodes.get('pp-photo-overlay');
@@ -216,6 +216,16 @@ function importHarness() {
   function state() { return { event: window.__pp_import_event, payload: window.__pp_import_payload, open: window.__PP_importOverlayOpen() }; }
   return { window, readers, begin, select, complete, fail, state };
 }
+
+test('photo overlay blocks canvas pointer events until cleanup', async () => {
+  const h = uploadHarness();
+  const canvas = h.nodes.get('canvas');
+  h.begin('A');
+  assert.equal(canvas.classList.contains('pp-overlay-block'), true);
+  h.clear();
+  assert.equal(canvas.classList.contains('pp-overlay-block'), false);
+  assert.equal(h.nodes.get('pp-photo-overlay').classList.contains('open'), false);
+});
 
 test('normal upload delivers its own photo once and releases its bitmap', async () => {
   const h = uploadHarness(), pending = h.begin('A').select();

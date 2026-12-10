@@ -159,7 +159,7 @@ func _check_scaled_confirmation(label: String) -> void:
 	for text_label in main.cap_confirm_labels:
 		_check(text_label.get_theme_font_size("font_size") * scale >= 13.9, label + ": caption/privacy must render at least 14 CSS px: " + text_label.text.substr(0, 20))
 	var actions := _css_rect(main.cap_confirm_actions)
-	_check(actions.end.y <= root.size.y - 71.0, label + ": keep CSS space below controls for HTML import entry")
+	_check(actions.end.y <= root.size.y - 95.0, label + ": keep CSS space below controls for HTML import entry and iOS safe area")
 	if main._portrait_mode:
 		var texture: Texture2D = main.cap_photo_rect.texture
 		var photo := _css_rect(main.cap_photo_rect)
