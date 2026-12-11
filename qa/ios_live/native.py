@@ -85,7 +85,8 @@ def procids():
     return result
 def open_formal(cold=False):
     # Launch first. Open asynchronously so a slow LaunchServices return cannot hide the display.
-    sim("launch",udid,bundle,timeout=100)
+    subprocess.Popen(["xcrun","simctl","launch",udid,bundle],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    time.sleep(8)
     opener=subprocess.Popen(["xcrun","simctl","openurl",udid,site],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     tag="cold" if cold else "first"
     start=time.monotonic()
@@ -110,9 +111,13 @@ def open_formal(cold=False):
                 if close:
                     try: tap(close["x"],close["y"])
                     except Exception: print("Alert did not accept the tap; reopening Safari",flush=True)
-                sim("terminate",udid,bundle)
-                time.sleep(2)
-                sim("launch",udid,bundle,timeout=90)
+                # Reload the foreground page after dismissing the WebGL alert.
+                # If Safari still has the alert, terminate the simulator app and re-open the URL.
+                try: sim("terminate",udid,bundle,timeout=30)
+                except Exception: pass
+                time.sleep(3)
+                subprocess.Popen(["xcrun","simctl","launch",udid,bundle],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                time.sleep(8)
                 subprocess.Popen(["xcrun","simctl","openurl",udid,site],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                 time.sleep(8)
                 continue

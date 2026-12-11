@@ -1,7 +1,7 @@
 name: Safari orange photo acceptance
 on:
   push:
-    branches: [qa/ios-safari-live-20261211-v3]
+    branches: [qa/ios-safari-live-20261211-reload]
 permissions:
   contents: read
 concurrency:
@@ -10,7 +10,7 @@ concurrency:
 jobs:
   safari:
     if: github.event.created && github.run_attempt == 1 && startsWith(github.event.head_commit.message, 'qa(ios-once):')
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 36
     steps:
       - uses: actions/checkout@v4
@@ -44,8 +44,6 @@ jobs:
           wait "$deps"
           wait "$boot" || { cat "$RUNNER_TEMP/evidence/boot.txt"; exit 1; }
           cat "$RUNNER_TEMP/evidence/boot.txt"
-          phone="$(python3 -c 'import os,json;print(json.load(open(os.environ["RUNNER_TEMP"]+"/evidence/device.json"))["udid"])')"
-          open -g -a "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID "$phone" || true
       - name: Select in Photos, recognize once, keep, force quit and reopen
         run: |
           export NODE_PATH="$RUNNER_TEMP/ios-tools/node_modules"
