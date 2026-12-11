@@ -37,7 +37,11 @@ def frame(name):
     return file
 def ocr(name):
     p=frame(name)
-    values=json.loads(run([tmp/"ios-ocr",p],80))
+    bitmap=cv2.imread(str(p))
+    h,w=bitmap.shape[:2]
+    preview=tmp/"ocr-frame.png"
+    cv2.imwrite(str(preview),cv2.resize(bitmap,(650,round(h*650/w)),interpolation=cv2.INTER_AREA))
+    values=json.loads(run([tmp/"ios-ocr",preview],80))
     (out/(name+".json")).write_text(json.dumps(values,ensure_ascii=False))
     return p,values
 def tap(fx,fy):
@@ -90,13 +94,28 @@ def open_formal(cold=False):
     browser_went_away=False
     recovery_used=False
     try:
-        while time.monotonic()-start<230:
-            _,values=ocr(tag+"-safari")
+        while time.monotonic()-start<320:
+            screen,values=ocr(tag+"-safari")
             texts=[v["text"] for v in values]
             if texts!=recent:
                 print(tag,"SCREEN",str(texts)[:300],flush=True)
                 recent=texts
             if match(values,["收服新伙伴","宠物小屋","探索战斗"]):return
+            if match(values,["WebGL context lost","context lost","please reload the page"]):
+                times=record.get("webglDialogs",0)+1
+                note("webglDialogs",times)
+                (out/(tag+"-webgl-dialog-"+str(times)+".png")).write_bytes(screen.read_bytes())
+                if times>1:raise RuntimeError("Safari WebGL context lost again after reopening the production game")
+                close=match(values,["Close","OK","关闭","好"])
+                if close:
+                    try: tap(close["x"],close["y"])
+                    except Exception: print("Alert did not accept the tap; reopening Safari",flush=True)
+                sim("terminate",udid,bundle)
+                time.sleep(2)
+                sim("launch",udid,bundle,timeout=90)
+                subprocess.Popen(["xcrun","simctl","openurl",udid,site],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                time.sleep(8)
+                continue
             retry=match(values,["重新加载","点此重试"])
             if retry and not recovery_used:
                 recovery_used=True
@@ -105,14 +124,16 @@ def open_formal(cold=False):
                 continue
             intro=match(values,["Start Browsing","Continue","Not Now","Got It"])
             if intro:tap(intro["x"],intro["y"]);time.sleep(2);continue
-            if not address_attempt and time.monotonic()-start>20 and match(values,["Start Page","Favorites","Search or enter website","Search or Website Name"]):
+            if not address_attempt and time.monotonic()-start>85 and match(values,["Start Page","Favorites","Search or enter website","Search or Website Name"]):
                 address_attempt=True
                 field=match(values,["Search or enter website","Search or Website Name","Search or enter"])
-                if field:tap(field["x"],field["y"])
-                else:tap(.5,.906)
-                time.sleep(1)
-                action("type",site)
-                action("key","40")
+                try:
+                    if field:tap(field["x"],field["y"])
+                    else:tap(.5,.906)
+                    time.sleep(1)
+                    action("type",site)
+                    action("key","40")
+                except Exception:print("Address field changed while Safari was loading",flush=True)
             if match(values,["Calendar","Reminders"]) and match(values,["Messages","Maps","Settings"]):
                 browser_went_away=True
                 if time.monotonic()-start>30 and not recovery_used:
