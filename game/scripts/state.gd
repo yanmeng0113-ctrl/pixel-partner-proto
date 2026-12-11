@@ -706,6 +706,23 @@ func _import_schema_valid(bundle: Dictionary) -> bool:
 			return false
 	return true
 
+func _valid_import_photo(raw: PackedByteArray) -> bool:
+	var image := Image.new()
+	if raw.size() >= 3 and raw[0] == 0xff and raw[1] == 0xd8 and raw[2] == 0xff:
+		return image.load_jpg_from_buffer(raw) == OK and not image.is_empty()
+	if raw.size() >= 8 and raw.slice(0, 8) == PackedByteArray([137, 80, 78, 71, 13, 10, 26, 10]):
+		return image.load_png_from_buffer(raw) == OK and not image.is_empty()
+	if raw.size() >= 12 and raw.slice(0, 4).get_string_from_ascii() == "RIFF" and raw.slice(8, 12).get_string_from_ascii() == "WEBP":
+		return image.load_webp_from_buffer(raw) == OK and not image.is_empty()
+	return false
+
+func _import_photo_reference_valid(pet: Dictionary, uploads: Dictionary) -> bool:
+	var path := String(pet.get("photo", ""))
+	var name := path.get_file()
+	if pet.get("photo_kind") == "upload":
+		return path == UPLOAD_DIR + "/" + name and uploads.has(name)
+	return path.is_empty() or (path == "res://samples/" + name and ResourceLoader.exists(path, "Texture2D"))
+
 func import_bundle(bundle: Dictionary) -> bool:
 	# Validate every known field and the complete JSON tree before touching data or photos.
 	# Unknown JSON-compatible fields remain allowed for forward-compatible metadata.
@@ -734,10 +751,11 @@ func import_bundle(bundle: Dictionary) -> bool:
 	var staged: Dictionary = data.duplicate(true)
 	# 恢复当前内存，等照片暂存与 JSON 都成功后再切换
 	data = old_data
-	var ups = bundle.get("uploads", {})
-	if typeof(ups) != TYPE_DICTIONARY:
-		save_error = "存档包照片列表无效，已取消导入。"
-		return false
+	var ups: Dictionary = bundle.get("uploads", {})
+	for pet in staged["pets"]:
+		if not _import_photo_reference_valid(pet, ups):
+			save_error = "伙伴「%s」的照片引用无效，已取消导入，原进度与照片未改动。" % pet["name"]
+			return false
 	# 新照片只写到尚未使用的路径。同名但内容不同则改新档引用，绝不覆盖旧照片。
 	# JSON 是唯一提交点；提交前中断最多留下未引用的新文件，不会改变旧档引用的照片。
 	var created_photos: Array = []
@@ -749,9 +767,9 @@ func import_bundle(bundle: Dictionary) -> bool:
 			save_error = "存档包包含无效照片条目，已取消导入。"
 			return false
 		var raw := Marshalls.base64_to_raw(String(ups[k]))
-		if raw.is_empty():
+		if not _valid_import_photo(raw):
 			discard_uncommitted_photos(created_photos)
-			save_error = "存档包中的照片「%s」无法解码，已取消导入。" % safe
+			save_error = "存档包中的照片「%s」不是有效图片，已取消导入，原进度与照片未改动。" % safe
 			return false
 		var path := store_photo_without_overwrite(safe, raw, created_photos)
 		if path == "":
