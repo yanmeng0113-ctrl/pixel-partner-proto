@@ -172,6 +172,18 @@ func _check_scaled_confirmation(label: String) -> void:
 func _scaled_confirmation_readability() -> void:
 	for css_size in CSS_SIZES:
 		await _resize_css(css_size)
+		main.show_screen("capture")
+		await _settle()
+		for label in _nodes(main.cap_stage, "Label"):
+			_check(label.get_theme_font_size("font_size") * _css_scale() >= 13.9, "source text on " + str(css_size) + ": " + label.text.left(16))
+			_fits_width(label, main.cap_stage.get_global_rect(), "capture source")
+		for action in _nodes(main.cap_stage, "Button") + [main.cap_home_back]:
+			_check(_css_rect(action).size.y >= 43.9, "capture source touch height on " + str(css_size) + ": " + action.text)
+		var source_scroll: ScrollContainer = _nodes(main.cap_stage, "ScrollContainer")[0]
+		var credits := _button(main.cap_stage, "样本致谢")
+		source_scroll.ensure_control_visible(credits)
+		await _settle()
+		_inside(credits, source_scroll.get_global_rect(), "last source action reachable on " + str(css_size))
 		main.show_screen("dex")
 		await _settle()
 		var smallest := INF
@@ -378,7 +390,19 @@ func _run() -> void:
 	main = scene.instantiate()
 	root.add_child(main)
 	await _settle()
+	pet["variant"] = true
+	pet["unverified"] = true
+	main._refresh_home()
+	_check(main.home_pet_info.text.count("邂逅") == 1 and main.home_pet_info.text.contains("未验证"), "home shows rarity once while preserving the verification label")
+	_check(main.pet_display_name(pet).contains("变异"), "collection names retain rarity without a separate badge")
+	pet["variant"] = false
+	pet["unverified"] = false
+	main._refresh_home()
 	_check(main.theme != null and main.theme.default_font != null and main.theme.default_font.resource_path == "res://NotoSansSC-Subset.otf", "geometry must use the production Chinese font")
+	var supported: String = main.theme.default_font.get_supported_chars()
+	for character in main.UPLOAD_NOTICE:
+		if character.unicode_at(0) >= 0x3000:
+			_check(supported.contains(character), "upload notice has a glyph for " + character)
 	await _check_existing_credits()
 	_check_battle_save_boundary()
 	for logical_size in LOGICAL_SIZES:

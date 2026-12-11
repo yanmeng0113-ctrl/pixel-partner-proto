@@ -51,30 +51,35 @@ func load_game() -> void:
 	var recovering_backup := not FileAccess.file_exists(SAVE_PATH) and FileAccess.file_exists(SAVE_BAK_PATH)
 	if recovering_backup:
 		source_path = SAVE_BAK_PATH
+		# A prior process may have archived the corrupt primary but not this backup.
+		# Rebuild the preservation gate before migration can discard recovery material.
+		_recovery_backup_pending = true
 	if not FileAccess.file_exists(source_path):
 		data = default_data()
 		return
-	var f := FileAccess.open(source_path, FileAccess.READ)
-	if f == null:
+	var read := _read_save_file(source_path)
+	if read.has("error"):
 		if recovering_backup:
-			_use_defaults_preserving_recovery("备份存档暂时无法读取。")
-			return
-		_fail_load_with_backup("存档暂时无法读取。")
-		return
-	var parsed = JSON.parse_string(f.get_as_text())
-	f.close()
-	if typeof(parsed) != TYPE_DICTIONARY:
-		if recovering_backup:
-			_use_defaults_preserving_recovery("备份存档无法解析。")
-			return
-		_fail_load_with_backup("存档无法解析。")
-		return
-	if not _json_tree_valid(parsed) or not _save_schema_valid(parsed):
-		if recovering_backup:
-			_use_defaults_preserving_recovery("备份存档字段类型无效。")
+			_use_defaults_preserving_recovery("备份存档" + read["error"])
 		else:
-			_fail_load_with_backup("存档字段类型无效。")
+			_fail_load_with_backup("存档" + read["error"])
 		return
+	_load_parsed_save(read["data"], recovering_backup)
+
+func _read_save_file(path: String) -> Dictionary:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return {"error": "暂时无法读取。"}
+	var json := JSON.new()
+	var result := json.parse(file.get_as_text())
+	file.close()
+	if result != OK or typeof(json.data) != TYPE_DICTIONARY:
+		return {"error": "无法解析。"}
+	if not _json_tree_valid(json.data) or not _save_schema_valid(json.data):
+		return {"error": "字段类型无效。"}
+	return {"data": json.data}
+
+func _load_parsed_save(parsed: Dictionary, recovering_backup: bool) -> void:
 	data = migrate_save(parsed)
 	var warn := _sanitize_pets()
 	_sanitize_active_pet()
@@ -82,6 +87,8 @@ func load_game() -> void:
 	if recovering_backup:
 		if save_game():
 			load_warning = "上次保存中断，已从备份恢复原进度。" + warn
+		elif _corrupt_save_pending or _recovery_backup_pending:
+			load_warning = "已从备份读取原进度。原始文件仍保留，暂停自动保存。请重试或导出备份。" + warn
 		else:
 			load_warning = "已从备份读取原进度，但仍无法写入存档，请先导出备份。" + warn
 	elif warn != "":
@@ -103,16 +110,43 @@ func _archive_recovery_backup() -> bool:
 	if not FileAccess.file_exists(SAVE_BAK_PATH):
 		_recovery_backup_pending = false
 		return true
-	# Move rather than read/rewrite: even an unreadable file keeps all its original bytes.
-	# Recovery archives are never reused as the rolling save.json.bak destination.
+	# Keep the fixed recovery source until a new primary is committed. Moving it
+	# away here would lose automatic recovery if writing the new primary then fails.
+	var src := FileAccess.open(SAVE_BAK_PATH, FileAccess.READ)
+	if src == null:
+		return false
+	var size := src.get_length()
+	var raw := src.get_buffer(size)
+	var read_error := src.get_error()
+	src.close()
+	if read_error != OK or raw.size() != size:
+		return false
+	# Publish only a verified complete copy, never a partial recovery archive.
 	var stamp := Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "-")
 	var prefix := "save-recovery-" + stamp
 	var name := prefix + ".json"
 	var suffix := 1
-	while FileAccess.file_exists("user://" + name) or DirAccess.dir_exists_absolute("user://" + name):
+	while (FileAccess.file_exists("user://" + name) or DirAccess.dir_exists_absolute("user://" + name)
+			or FileAccess.file_exists("user://" + name + ".tmp") or DirAccess.dir_exists_absolute("user://" + name + ".tmp")):
 		name = prefix + "-" + str(suffix) + ".json"
 		suffix += 1
-	if _rename_save_file("save.json.bak", name) != OK:
+	var staging_name := name + ".tmp"
+	var staging_path := "user://" + staging_name
+	if not _write_bytes_checked(staging_path, raw):
+		DirAccess.remove_absolute(staging_path)
+		return false
+	var staged := FileAccess.open(staging_path, FileAccess.READ)
+	if staged == null:
+		DirAccess.remove_absolute(staging_path)
+		return false
+	var copy_complete := staged.get_length() == raw.size() and staged.get_buffer(raw.size()) == raw
+	var copy_error := staged.get_error()
+	staged.close()
+	if not copy_complete or copy_error != OK:
+		DirAccess.remove_absolute(staging_path)
+		return false
+	if _rename_save_file(staging_name, name) != OK:
+		DirAccess.remove_absolute(staging_path)
 		return false
 	_recovery_backup_pending = false
 	return true
@@ -130,11 +164,17 @@ func migrate_save(old_data: Dictionary) -> Dictionary:
 	return merged
 
 func _fail_load_with_backup(reason: String) -> void:
-	data = default_data()
 	_corrupt_save_pending = true
 	# A remaining rolling backup may be the only recoverable progress. Preserve it
-	# independently too, before a successful default save can remove save.json.bak.
+	# independently too, before a new primary can replace save.json.bak.
 	_recovery_backup_pending = FileAccess.file_exists(SAVE_BAK_PATH)
+	if _recovery_backup_pending:
+		var backup := _read_save_file(SAVE_BAK_PATH)
+		if backup.has("data"):
+			_load_parsed_save(backup["data"], true)
+			load_warning = reason + load_warning
+			return
+	data = default_data()
 	var saved := save_game()
 	if _corrupt_save_pending:
 		load_warning = reason + "原始存档仍保留，暂停自动保存；可重试保存或导入已有存档包。"
@@ -377,7 +417,7 @@ func save_game() -> bool:
 		emit_signal("state_changed")
 		return false
 	if not _archive_recovery_backup():
-		save_error = "无法单独保留原始备份，本次未写入默认进度。请重试保存，原文件未改动。"
+		save_error = "无法单独保留原始备份，本次未写入新进度。请重试保存，原文件未改动。"
 		emit_signal("state_changed")
 		return false
 	if had_pending_archive:
