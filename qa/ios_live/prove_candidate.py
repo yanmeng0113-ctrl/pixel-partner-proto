@@ -14,7 +14,7 @@ tmp = Path(os.environ['RUNNER_TEMP'])
 out = tmp/'proof'
 web = next((tmp/'candidate').rglob('build-info.json')).parent
 info = json.loads((web/'build-info.json').read_bytes())
-assert info['source_tree'] == '8f1ee1987675836bbf81da958c4adc156bb56210'
+assert info['source_tree'] == 'd4f3a681dabc273d30bdb1131227814a4867ba55'
 for f,s in info['files'].items():
     assert hashlib.sha256((web/f).read_bytes()).hexdigest()==s['sha256']
 seen=[]
@@ -44,7 +44,8 @@ def main():
         ver=tuple(map(int,re.findall(r'\d+',osver.split('.iOS-')[-1])))
         for d in phones:
             if d['name'].startswith('iPhone'):
-                choices.append(((ver[0]==18,d['name']=='iPhone 16',ver),osver,d))
+                preferred = 26 if os.environ.get('RUNNER_LABEL') == 'macos-15-intel' else 18
+                choices.append(((ver[0]==preferred,d['name']=='iPhone 16','Pro' not in d['name'],ver),osver,d))
     _,run,phone=max(choices,key=lambda x:x[0])
     udid=phone['udid'];note('phone',[phone['name'],run,udid])
     if phone['state']!='Booted':sim('boot',udid,timeout=180)
