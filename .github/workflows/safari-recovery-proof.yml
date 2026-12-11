@@ -1,0 +1,37 @@
+name: iPhone Safari recovery candidate
+on:
+  push:
+    branches: [qa/safari-recovery-proof-20261211]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  simulator:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 48751867481
+          github-token: ${{ github.token }}
+          pattern: web-build-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/candidate
+      - name: Open unmodified candidate in Mobile Safari
+        run: |
+          mkdir -p "$RUNNER_TEMP/proof"
+          xcrun swiftc qa/ios_live/ocr.swift -o "$RUNNER_TEMP/ocr"
+          python3 -u qa/ios_live/prove_candidate.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safari-proof-${{ matrix.runner }}
+          path: ${{ runner.temp }}/proof
+          retention-days: 7
