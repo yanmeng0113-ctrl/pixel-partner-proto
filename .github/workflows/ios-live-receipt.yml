@@ -1,7 +1,7 @@
 name: Safari orange photo acceptance
 on:
   push:
-    branches: [qa/ios-safari-live-20261211-v1]
+    branches: [qa/ios-safari-live-20261211-v2]
 permissions:
   contents: read
 concurrency:
@@ -19,21 +19,34 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Boot an isolated iPhone and prepare touch automation
         run: |
           mkdir -p "$RUNNER_TEMP/evidence"
+          selected="$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          if [ -n "$selected" ]; then sudo xcode-select --switch "$selected/Contents/Developer"; fi
+          xcodebuild -version
           python3 -u qa/ios_live/boot.py > "$RUNNER_TEMP/evidence/boot.txt" 2>&1 &
           boot=$!
-          npm install --prefix "$RUNNER_TEMP/ios-tools" appium@3.1.2 > "$RUNNER_TEMP/npm.log" 2>&1 || { tail -20 "$RUNNER_TEMP/npm.log"; exit 1; }
-          "$RUNNER_TEMP/ios-tools/node_modules/.bin/appium" driver install xcuitest@10.13.2
+          npm install --prefix "$RUNNER_TEMP/ios-tools" appium-remote-debugger@15.2.0 > "$RUNNER_TEMP/npm.log" 2>&1 &
+          deps=$!
+          curl -fLsS --retry 2 https://github.com/cameroncooke/AXe/releases/download/v2.2.0/AXe-macOS-v2.2.0-universal.tar.gz -o "$RUNNER_TEMP/axe.tar.gz"
+          echo "456772eeec29cc3a4bcdf7f8fa46dfea39aa5e21350feea027e7e7c2f1c76922  $RUNNER_TEMP/axe.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/axe-tools"; tar xzf "$RUNNER_TEMP/axe.tar.gz" -C "$RUNNER_TEMP/axe-tools"
+          axe="$(find "$RUNNER_TEMP/axe-tools" -type f -name axe | head -1)"
+          "$axe" --version
+          echo "AXE_PATH=$axe" >> "$GITHUB_ENV"
+          python3 -m pip -q install numpy==1.26.4 opencv-python-headless==4.11.0.86
+          xcrun swiftc qa/ios_live/ocr.swift -o "$RUNNER_TEMP/ios-ocr"
+          wait "$deps"
           wait "$boot" || { cat "$RUNNER_TEMP/evidence/boot.txt"; exit 1; }
           cat "$RUNNER_TEMP/evidence/boot.txt"
       - name: Select in Photos, recognize once, keep, force quit and reopen
         run: |
-          "$RUNNER_TEMP/ios-tools/node_modules/.bin/appium" --address 127.0.0.1 --port 4723 --log-level warn > "$RUNNER_TEMP/appium.log" 2>&1 &
-          automation=$!
-          trap 'kill "$automation" 2>/dev/null || true' EXIT
-          python3 -u qa/ios_live/safari.py
+          export NODE_PATH="$RUNNER_TEMP/ios-tools/node_modules"
+          python3 -u qa/ios_live/native.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
