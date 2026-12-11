@@ -390,6 +390,14 @@ func _run() -> void:
 	main = scene.instantiate()
 	root.add_child(main)
 	await _settle()
+	pet["variant"] = true
+	pet["unverified"] = true
+	main._refresh_home()
+	_check(main.home_pet_info.text.count("邂逅") == 1 and main.home_pet_info.text.contains("未验证"), "home shows rarity once while preserving the verification label")
+	_check(main.pet_display_name(pet).contains("变异"), "collection names retain rarity without a separate badge")
+	pet["variant"] = false
+	pet["unverified"] = false
+	main._refresh_home()
 	_check(main.theme != null and main.theme.default_font != null and main.theme.default_font.resource_path == "res://NotoSansSC-Subset.otf", "geometry must use the production Chinese font")
 	await _check_existing_credits()
 	_check_battle_save_boundary()

@@ -393,10 +393,9 @@ func panel_box(parent: Control, pos: Vector2, size: Vector2) -> PanelContainer:
 	parent.add_child(p)
 	return p
 
-func pet_display_name(pet: Dictionary) -> String:
-	var sp: Dictionary = GameData.SPECIES[pet["species"]]
+func pet_display_name(pet: Dictionary, include_variant := true) -> String:
 	var s: String = pet["name"]
-	if bool(pet.get("variant", false)):
+	if include_variant and bool(pet.get("variant", false)):
 		s += "（变异·S级邂逅）"
 	if bool(pet.get("unverified", false)):
 		s += "（未验证）"
@@ -877,7 +876,7 @@ func _refresh_home() -> void:
 	var st := GameData.stats_of(pet)
 	var bs := GameData.bond_stage_of(int(pet["bond"]))
 	home_pet_info.text = "%s · Lv%d %s · %s\n战力 %.0f ｜ 亲密度 %s（%d）｜ 形态 %s" % [
-		pet_display_name(pet), int(pet["level"]), GameData.SPECIES[pet["species"]]["name"],
+		pet_display_name(pet, false), int(pet["level"]), GameData.SPECIES[pet["species"]]["name"],
 		tier_badge(pet), float(st["power"]), GameData.BOND_STAGES[bs], int(pet["bond"]),
 		"二段·成熟形" if int(pet["stage"]) >= 2 else "一段·本真形"]
 	# 待机浮动（程序位移表现，GDD 第六章口径）；刷新前已停掉旧 Tween，避免叠加
@@ -2199,7 +2198,7 @@ func _refresh_petcare() -> void:
 	var src_tag := "上传照片" if String(pet.get("photo_kind","")) == "upload" else ("样本库" if String(pet.get("photo_kind","")) == "sample" else "其他")
 	if bool(pet.get("manual_corrected", false)):
 		src_tag += " · 已手动修正识别"
-	care_hero_name.text = pet_display_name(pet)
+	care_hero_name.text = pet_display_name(pet, false)
 	care_hero_level.text = "Lv%d    经验 %d / %d" % [int(pet["level"]), int(pet["xp"]), GameData.xp_need(int(pet["level"]))]
 	care_hero_info.text = "%s · %s    %s\n%s" % [sp["name"], coat["name"], tier_badge(pet), stage_line]
 	# ---- 喂养 ----
