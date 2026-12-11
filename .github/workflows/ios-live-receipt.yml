@@ -1,0 +1,42 @@
+name: Safari orange photo acceptance
+on:
+  push:
+    branches: [qa/ios-safari-live-20261211-v1]
+permissions:
+  contents: read
+concurrency:
+  group: ios-orange-20261211
+  cancel-in-progress: false
+jobs:
+  safari:
+    if: github.event.created && github.run_attempt == 1 && startsWith(github.event.head_commit.message, 'qa(ios-once):')
+    runs-on: macos-15-intel
+    timeout-minutes: 36
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Boot an isolated iPhone and prepare touch automation
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence"
+          python3 -u qa/ios_live/boot.py > "$RUNNER_TEMP/evidence/boot.txt" 2>&1 &
+          boot=$!
+          npm install --prefix "$RUNNER_TEMP/ios-tools" appium@3.1.2 > "$RUNNER_TEMP/npm.log" 2>&1 || { tail -20 "$RUNNER_TEMP/npm.log"; exit 1; }
+          "$RUNNER_TEMP/ios-tools/node_modules/.bin/appium" driver install xcuitest@10.13.2
+          wait "$boot" || { cat "$RUNNER_TEMP/evidence/boot.txt"; exit 1; }
+          cat "$RUNNER_TEMP/evidence/boot.txt"
+      - name: Select in Photos, recognize once, keep, force quit and reopen
+        run: |
+          "$RUNNER_TEMP/ios-tools/node_modules/.bin/appium" --address 127.0.0.1 --port 4723 --log-level warn > "$RUNNER_TEMP/appium.log" 2>&1 &
+          automation=$!
+          trap 'kill "$automation" 2>/dev/null || true' EXIT
+          python3 -u qa/ios_live/safari.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-live-receipt
+          path: ${{ runner.temp }}/evidence
+          retention-days: 5
