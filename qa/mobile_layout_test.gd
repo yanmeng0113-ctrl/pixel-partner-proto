@@ -399,6 +399,10 @@ func _run() -> void:
 	pet["unverified"] = false
 	main._refresh_home()
 	_check(main.theme != null and main.theme.default_font != null and main.theme.default_font.resource_path == "res://NotoSansSC-Subset.otf", "geometry must use the production Chinese font")
+	var supported: String = main.theme.default_font.get_supported_chars()
+	for character in main.UPLOAD_NOTICE:
+		if character.unicode_at(0) >= 0x3000:
+			_check(supported.contains(character), "upload notice has a glyph for " + character)
 	await _check_existing_credits()
 	_check_battle_save_boundary()
 	for logical_size in LOGICAL_SIZES:

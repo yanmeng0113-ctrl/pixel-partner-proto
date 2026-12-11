@@ -32,7 +32,7 @@ var cap_manual_corrected: bool = false
 var cap_photo_hash: String = ""
 var rng := RandomNumberGenerator.new()
 
-const UPLOAD_NOTICE := "请选择有权使用且不含人脸的动物照片。\n游戏压缩照片，经 Cloudflare Workers 发给 Kimi（月之暗面）识别物种和花色。\nWorker 不保存照片。收服后，压缩照片存入本机浏览器的存档。"
+const UPLOAD_NOTICE := "请选择有权使用且不含人脸的动物照片。\n压缩照片经 Cloudflare Workers 发给 Kimi（Moonshot AI），识别物种与花色。\n收服后，照片保存在本机浏览器。Worker 不保存照片。"
 
 # 收服流程临时态
 var cap_photo_tex: Texture2D = null
@@ -870,7 +870,7 @@ func _refresh_home() -> void:
 	_stop_home_float()
 	if pet.is_empty():
 		home_pet_tex.texture = load_tex(PET_DIR + String(GameData.coat_info("cat", "orange")["pack"]) + ".png")
-		home_pet_info.text = "样本伙伴 · 橘猫　　点「收服新伙伴」开始第一次相遇。"
+		home_pet_info.text = "样本伙伴 · 橘猫\n点「收服新伙伴」开始第一次相遇。"
 		return
 	home_pet_tex.texture = pet_texture(pet)
 	var st := GameData.stats_of(pet)
