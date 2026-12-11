@@ -247,6 +247,17 @@ func btn(text: String, min_w: int = 0) -> Button:
 		b.custom_minimum_size.x = 96
 	return b
 
+func _style_capture_action(button: Button) -> void:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.16, 0.32, 0.25)
+	style.border_color = MINT
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(8)
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	button.add_theme_stylebox_override("normal", style)
+	button.add_theme_color_override("font_color", INK)
+
 func reading_button(text: String, min_w: int) -> Button:
 	var button := btn(text, min_w)
 	button.add_to_group("reading_buttons")
@@ -401,6 +412,7 @@ func tier_badge(pet: Dictionary) -> String:
 var home_pet_tex: TextureRect
 var home_pet_info: Label
 var home_pet_row: HBoxContainer
+var home_roster: VBoxContainer
 var home_commission_tip: Label
 var home_goals: HFlowContainer
 var home_dex_button: Button
@@ -456,7 +468,7 @@ func _build_home() -> void:
 	home_stage_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var stage_v := VBoxContainer.new()
 	home_stage_panel.add_child(stage_v)
-	var stage_title := lbl("宠物小屋", 20, Color(1.0, 0.85, 0.4))
+	var stage_title := reading_label("宠物小屋", 20, SKY)
 	stage_v.add_child(stage_title)
 	home_pet_tex = TextureRect.new()
 	home_pet_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -473,6 +485,7 @@ func _build_home() -> void:
 	home_mid.add_child(home_side)
 	home_buttons.clear()
 	var b1 := btn("收服新伙伴", 280)
+	_style_capture_action(b1)
 	b1.pressed.connect(func() -> void: show_screen("capture"))
 	home_side.add_child(b1)
 	home_buttons.append(b1)
@@ -492,12 +505,14 @@ func _build_home() -> void:
 	b5.pressed.connect(func() -> void: show_screen("commission"))
 	home_side.add_child(b5)
 	home_buttons.append(b5)
-	home_side.add_child(reading_label("切换出战伙伴", 16, SKY))
+	home_roster = VBoxContainer.new()
+	home_side.add_child(home_roster)
+	home_roster.add_child(reading_label("切换出战伙伴", 16, SKY))
 	var pet_scroll := ScrollContainer.new()
 	pet_scroll.custom_minimum_size = Vector2(280, 56)
 	pet_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	pet_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	home_side.add_child(pet_scroll)
+	home_roster.add_child(pet_scroll)
 	home_pet_row = HBoxContainer.new()
 	home_pet_row.add_theme_constant_override("separation", 6)
 	pet_scroll.add_child(home_pet_row)
@@ -723,6 +738,9 @@ func _layout_capture() -> void:
 		cap_stage.offset_top = 56 if _portrait_mode else 60
 		var reserve := _html_bottom_reserve_css() if _portrait_mode else 24.0
 		var display_scale := _ui_display_scale()
+		if is_instance_valid(cap_choice_row):
+			_size_reading_button(cap_home_back)
+			cap_stage.offset_top = maxf(cap_stage.offset_top, cap_home_back.position.y + cap_home_back.custom_minimum_size.y + 8.0)
 		cap_stage.offset_bottom = -maxf(reserve, ceilf(reserve / display_scale)) if _portrait_mode else -24.0
 	if is_instance_valid(cap_result_controls) and is_instance_valid(cap_result_name_edit):
 		cap_result_controls.vertical = _portrait_mode
@@ -836,10 +854,11 @@ func _refresh_home() -> void:
 		else:
 			guide_tip.visible = false
 	# 伙伴切换行
+	home_roster.visible = State.pets().size() > 1
 	for ch in home_pet_row.get_children():
 		ch.queue_free()
 	for p in State.pets():
-		var b := btn(String(p["name"]), 0)
+		var b := reading_button(String(p["name"]), 0)
 		if p["id"] == pet.get("id", ""):
 			b.text = "▶" + String(p["name"])
 		b.pressed.connect(func(pid := String(p["id"])) -> void:
@@ -913,6 +932,7 @@ func _refresh_capture() -> void:
 	_cap_show_source_choice()
 
 func _cap_clear() -> void:
+	cap_choice_row = null
 	cap_keep_btn = null
 	cap_confirm_row = null
 	cap_confirm_scroll = null
@@ -978,21 +998,30 @@ func _cap_abort_session(reset_ui: bool = true) -> void:
 func _cap_show_source_choice() -> void:
 	_web_clear_upload_session()
 	_cap_clear()
-	cap_stage.add_child(lbl("遇见 · 拍照收服", 26, Color(1.0, 0.85, 0.4)))
-	cap_stage.add_child(lbl("同一张照片只能收服一次。确认物种与花色后，相遇照片会保存在本机档案。想遇见新的花色，可以去图鉴看看下一位伙伴。", 16, Color(0.8, 0.85, 0.95)))
+	var paper := panel_box(cap_stage, Vector2.ZERO, Vector2.ZERO)
+	paper.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	paper.add_child(scroll)
+	var body := VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 16)
+	scroll.add_child(body)
+	body.add_child(reading_label("遇见 · 拍照收服", 26, GOLD))
+	body.add_child(reading_label("同一张照片只能收服一次。确认后，相遇照片会保存在本机档案。", 16))
 	cap_choice_row = BoxContainer.new()
 	cap_choice_row.vertical = _portrait_mode
 	cap_choice_row.add_theme_constant_override("separation", 12 if _portrait_mode else 16)
 	cap_choice_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cap_stage.add_child(cap_choice_row)
+	body.add_child(cap_choice_row)
 	var p1 := panel_box(cap_choice_row, Vector2.ZERO, Vector2(380, 220))
 	p1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var v1 := VBoxContainer.new()
 	p1.add_child(v1)
 	v1.add_theme_constant_override("separation", 10)
-	v1.add_child(lbl("样本照片库", 22, SKY))
-	v1.add_child(lbl("选一张内置照片，直接确认物种与花色。", 15, Color(0.8, 0.85, 0.95)))
-	var bb1 := btn("打开样本库", 200)
+	v1.add_child(reading_label("样本照片库", 22, SKY))
+	v1.add_child(reading_label("用内置照片体验收服。", 16))
+	var bb1 := reading_button("打开样本库", 200)
 	bb1.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _portrait_mode else Control.SIZE_FILL
 	bb1.pressed.connect(_cap_show_samples)
 	v1.add_child(bb1)
@@ -1001,25 +1030,21 @@ func _cap_show_source_choice() -> void:
 	var v2 := VBoxContainer.new()
 	p2.add_child(v2)
 	v2.add_theme_constant_override("separation", 10)
-	v2.add_child(lbl("上传我的照片", 22, SKY))
-	v2.add_child(lbl("从相册选图或拍照，识别后由你确认。", 15, Color(0.8, 0.85, 0.95)))
-	var bb2 := btn("选择照片上传", 200)
+	v2.add_child(reading_label("上传我的照片", 22, MINT))
+	v2.add_child(reading_label("从相册选动物照片，识别后由你确认。", 16))
+	var bb2 := reading_button("选择照片上传", 200)
+	_style_capture_action(bb2)
 	bb2.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _portrait_mode else Control.SIZE_FILL
 	bb2.pressed.connect(_cap_upload)
 	v2.add_child(bb2)
-	var notice := lbl(UPLOAD_NOTICE, 14, Color(1.0, 0.88, 0.6))
-	notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cap_stage.add_child(notice)
-	var credit_row := HBoxContainer.new()
-	credit_row.add_theme_constant_override("separation", 12)
-	credit_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cap_stage.add_child(credit_row)
-	var credit_l := lbl("样本照片来自 Wikimedia Commons（CC BY / BY-SA / 公有领域）。", 14, Color(0.75, 0.8, 0.9))
-	credit_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	credit_row.add_child(credit_l)
-	var cred_b := btn("样本致谢", 140)
+	body.add_child(reading_label("照片如何使用", 20, GOLD))
+	body.add_child(reading_label(UPLOAD_NOTICE, 16))
+	body.add_child(reading_label("样本照片来自 Wikimedia Commons（CC BY / BY-SA / 公有领域）。", 15, MUTED))
+	var cred_b := reading_button("样本致谢", 140)
+	cred_b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	cred_b.pressed.connect(_show_credits)
-	credit_row.add_child(cred_b)
+	body.add_child(cred_b)
+	_layout_capture()
 
 func _cap_show_samples() -> void:
 	_cap_clear()
@@ -1703,14 +1728,7 @@ func _cap_show_confirm() -> void:
 	var ok := btn("确认无误 · 匹配已有形象", 0 if _portrait_mode else 260)
 	cap_confirm_ok = ok
 	cap_confirm_touch_buttons.append(ok)
-	var confirm_style := StyleBoxFlat.new()
-	confirm_style.bg_color = Color(0.16, 0.32, 0.25)
-	confirm_style.border_color = Color(0.65, 0.82, 0.60)
-	confirm_style.set_border_width_all(2)
-	confirm_style.set_corner_radius_all(8)
-	confirm_style.content_margin_left = 12
-	confirm_style.content_margin_right = 12
-	ok.add_theme_stylebox_override("normal", confirm_style)
+	_style_capture_action(ok)
 	if _portrait_mode:
 		ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		ok.custom_minimum_size = Vector2(0, 52)

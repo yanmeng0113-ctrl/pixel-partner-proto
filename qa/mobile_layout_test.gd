@@ -172,6 +172,18 @@ func _check_scaled_confirmation(label: String) -> void:
 func _scaled_confirmation_readability() -> void:
 	for css_size in CSS_SIZES:
 		await _resize_css(css_size)
+		main.show_screen("capture")
+		await _settle()
+		for label in _nodes(main.cap_stage, "Label"):
+			_check(label.get_theme_font_size("font_size") * _css_scale() >= 13.9, "source text on " + str(css_size) + ": " + label.text.left(16))
+			_fits_width(label, main.cap_stage.get_global_rect(), "capture source")
+		for action in _nodes(main.cap_stage, "Button") + [main.cap_home_back]:
+			_check(_css_rect(action).size.y >= 43.9, "capture source touch height on " + str(css_size) + ": " + action.text)
+		var source_scroll: ScrollContainer = _nodes(main.cap_stage, "ScrollContainer")[0]
+		var credits := _button(main.cap_stage, "样本致谢")
+		source_scroll.ensure_control_visible(credits)
+		await _settle()
+		_inside(credits, source_scroll.get_global_rect(), "last source action reachable on " + str(css_size))
 		main.show_screen("dex")
 		await _settle()
 		var smallest := INF
