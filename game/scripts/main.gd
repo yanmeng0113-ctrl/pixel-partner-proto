@@ -32,7 +32,7 @@ var cap_manual_corrected: bool = false
 var cap_photo_hash: String = ""
 var rng := RandomNumberGenerator.new()
 
-const UPLOAD_NOTICE := "选好照片后，游戏会压缩照片，经 Cloudflare Workers 发给 Kimi（Moonshot AI）识别物种与花色。Worker 不保存照片。收服后，压缩照片会保存在当前浏览器的存档里。请只选你有权使用且没有人脸的动物照片。"
+const UPLOAD_NOTICE := "请选择有权使用且不含人脸的动物照片。\n游戏压缩照片，经 Cloudflare Workers 发给 Kimi（月之暗面）识别物种和花色。\nWorker 不保存照片。收服后，压缩照片存入本机浏览器的存档。"
 
 # 收服流程临时态
 var cap_photo_tex: Texture2D = null
