@@ -131,13 +131,19 @@ func _test_export_import() -> bool:
 	var st := S()
 	st.data = st.default_data()
 	var pet := _mk_pet("ex1", "dog", "golden")
+	var photo_path: String = st.UPLOAD_DIR + "/ex1.jpg"
 	pet["stage"] = 2
+	pet["photo_kind"] = "upload"
+	pet["photo"] = photo_path
 	st.data["pets"] = [pet]
 	st.data["active_pet"] = "ex1"
 	st.data["inventory"]["evo_mat"] = 3
+	var image := Image.create_empty(8, 8, false, Image.FORMAT_RGB8)
+	image.fill(Color.DARK_CYAN)
+	var jpeg := image.save_jpg_to_buffer(0.9)
 	DirAccess.make_dir_recursive_absolute(st.UPLOAD_DIR)
-	var f := FileAccess.open(st.UPLOAD_DIR + "/ex1.jpg", FileAccess.WRITE)
-	f.store_buffer(PackedByteArray([1, 2, 3, 4]))
+	var f := FileAccess.open(photo_path, FileAccess.WRITE)
+	f.store_buffer(jpeg)
 	f.close()
 	var bundle: Dictionary = st.export_bundle()
 	var good := true
@@ -157,8 +163,8 @@ func _test_export_import() -> bool:
 	if st.pets().size() != 1 or int(st.active_pet()["stage"]) != 2:
 		print("FAIL import pets/stage")
 		good = false
-	if not FileAccess.file_exists(st.UPLOAD_DIR + "/ex1.jpg"):
-		print("FAIL import photo missing")
+	if st.active_pet().get("photo", "") != photo_path or FileAccess.get_file_as_bytes(photo_path) != jpeg:
+		print("FAIL import photo reference or bytes changed")
 		good = false
 	if good:
 		print("PASS export_import")
