@@ -1,7 +1,7 @@
 name: iPhone Safari recovery candidate
 on:
   push:
-    branches: [qa/safari-first-save-proof-20261211]
+    branches: [qa/ios-graphics-control-20261211]
 permissions:
   contents: read
   actions: read
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-15-intel]
+        runner: [macos-15]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 24
     steps:
@@ -28,7 +28,7 @@ jobs:
           pattern: web-build-*
           merge-multiple: true
           path: ${{ runner.temp }}/candidate
-      - name: Open unmodified candidate in Mobile Safari
+      - name: Compare a WebGL control with the instrumented game on one simulator
         env:
           RUNNER_LABEL: ${{ matrix.runner }}
         run: |

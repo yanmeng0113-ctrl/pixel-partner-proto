@@ -24,14 +24,42 @@ def note(k,v):
     (out/'receipt.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2))
     print(k,str(v)[:550],flush=True)
 class Server(http.server.SimpleHTTPRequestHandler):
+    def send_page(self, body):
+        self.send_response(200)
+        self.send_header('Content-Type','text/html; charset=utf-8')
+        self.send_header('Content-Length',str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def do_GET(self):
+        if self.path == '/control.html':
+            return self.send_page((Path(__file__).parent/'graphics-control.html').read_bytes())
+        if self.path == '/index.html':
+            html = (web/'index.html').read_bytes()
+            monitor = (Path(__file__).parent/'graphics-monitor.js').read_bytes()
+            return self.send_page(html.replace(b'<head>', b'<head><script>'+monitor+b'</script>', 1))
+        return super().do_GET()
+    def do_POST(self):
+        if self.path != '/diagnostic':
+            return self.send_error(404)
+        size = int(self.headers.get('Content-Length','0'))
+        if not 0 < size <= 1024:
+            return self.send_error(400)
+        item = json.loads(self.rfile.read(size))
+        with diagnostic_lock:
+            diagnostic.append(item)
+            (out/'graphics.json').write_text(json.dumps(diagnostic,ensure_ascii=False,indent=2))
+        self.send_response(204)
+        self.end_headers()
     def log_message(self,fmt,*args):
         seen.append([round(time.monotonic(),2),fmt%args])
         (out/'requests.json').write_text(json.dumps(seen))
     def end_headers(self):
         self.send_header('Cache-Control','no-store');super().end_headers()
+diagnostic=[]
+diagnostic_lock=threading.Lock()
 server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=web))
 threading.Thread(target=server.serve_forever,daemon=True).start()
-url='http://127.0.0.1:'+str(server.server_port)+'/index.html'
+url='http://127.0.0.1:'+str(server.server_port)+'/control.html'
 def sim(*args, timeout=90):
     return sp.check_output(['xcrun','simctl',*map(str,args)],text=True,timeout=timeout).strip()
 def nonblocking(*args):
@@ -87,3 +115,10 @@ except Exception as exc:
     note('failure',str(exc));raise
 finally:
     server.shutdown()
+    if 'phone' in evidence:
+        predicate = '(process CONTAINS[c] "WebKit" OR process == "kernel") AND (eventMessage CONTAINS[c] "Metal" OR eventMessage CONTAINS[c] "GPU Process" OR eventMessage CONTAINS[c] "context lost" OR eventMessage CONTAINS[c] "jetsam" OR eventMessage CONTAINS[c] "command buffer")'
+        with (out/'graphics-system.txt').open('w') as logs:
+            try:
+                sp.run(['xcrun','simctl','spawn',evidence['phone'][2],'log','show','--style','compact','--last','7m','--predicate',predicate],stdout=logs,stderr=sp.STDOUT,timeout=45)
+            except sp.TimeoutExpired:
+                print('Graphics system log collection timed out')
