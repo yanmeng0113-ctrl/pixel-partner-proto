@@ -43,7 +43,7 @@ function bootHarness(environment = {}) {
     return elements.get(id);
   }
   let reloads = 0;
-  const window = { location: { reload() { reloads += 1; } }, ...environment.window };
+  const window = { location: { reload() { reloads += 1; } }, addEventListener() {}, ...environment.window };
   vm.runInNewContext(html.slice(start, importStart), {
     document: { getElementById, createTextNode: text => text, createElement: () => ({}),
       body: { appendChild(el) { el.isConnected = true; } } },
@@ -96,6 +96,12 @@ test('a stalled game download offers a manual retry and can still finish', async
 test('a lost WebGL context retries startup once and preserves an active session', () => {
   const values = new Map();
   const config = {};
+  let saveChanged;
+  class MutationObserver {
+    constructor(callback) { saveChanged = callback; }
+    observe() {}
+    disconnect() { saveChanged = null; }
+  }
   const window = {
     sessionStorage: { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) },
     devicePixelRatio: 3, matchMedia: () => ({matches: true}),
@@ -106,7 +112,7 @@ test('a lost WebGL context retries startup once and preserves an active session'
       static getMissingFeatures() { return []; }
       startGame() { return new Promise(() => {}); }
     }
-    return bootHarness({ window, GODOT_CONFIG: config, GODOT_THREADS_ENABLED: false, Engine,
+    return bootHarness({ window, GODOT_CONFIG: config, GODOT_THREADS_ENABLED: false, Engine, MutationObserver,
       setTimeout() {}, clearTimeout() {} });
   }
   function lose(harness) {
@@ -140,12 +146,25 @@ test('a lost WebGL context retries startup once and preserves an active session'
     const active = start();
     active.getElementById('pp-boot').remove();
     active.getElementById('pp-save-status').dataset.state = state;
-    if (state === 'saved') active.window.__PP_QA = {screen:'home'};
+    if (state === 'saved') active.window.pointerdown();
     lose(active);
     assert.equal(active.reloads(), 0);
     assert.equal(active.getElementById('pp-boot').isConnected, true);
     assert.equal(active.retry.focused, true);
+    if (state === 'pending') {
+      active.getElementById('pp-save-status').dataset.state = 'saved';
+      saveChanged();
+      assert.equal(active.reloads(), 1);
+    }
   }
+  values.clear();
+  const playing = start();
+  playing.getElementById('pp-save-status').dataset.state = 'pending';
+  playing.window.keydown();
+  lose(playing);
+  playing.getElementById('pp-save-status').dataset.state = 'saved';
+  saveChanged();
+  assert.equal(playing.reloads(), 0);
 });
 
 function uploadHarness(options = {}) {

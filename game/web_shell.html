@@ -432,6 +432,11 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 	let statusMode = '';
 	let bootFailed = false;
 	let gameStarted = false;
+	let startedAt = 0;
+	let interacted = false;
+	const markInteraction = () => { interacted = true; };
+	window.addEventListener('pointerdown', markInteraction, {capture: true, once: true});
+	window.addEventListener('keydown', markInteraction, {capture: true, once: true});
 	let retryTimer;
 	let downloaded = 0;
 	let graphicsLost = false;
@@ -463,15 +468,17 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		graphicsLost = true;
 		bootFailed = true;
 		clearTimeout(retryTimer);
-		const saveState = document.getElementById('pp-save-status').dataset.state;
+		const saveStatus = document.getElementById('pp-save-status');
+		const saveState = saveStatus.dataset.state;
 		const saveAtRisk = saveState === 'pending' || saveState === 'unconfirmed';
-		const canRestart = !gameStarted && !window.__PP_QA && !saveAtRisk && !lowResolution;
+		const duringStartup = !interacted && (!gameStarted || Date.now() - startedAt < 15000);
 		let recorded = false;
 		try {
 			window.sessionStorage.setItem(graphicsKey, '1');
 			recorded = true;
 		} catch (_) {}
-		if (canRestart && recorded) {
+		const canRestart = duringStartup && recorded && !lowResolution;
+		if (canRestart && !saveAtRisk) {
 			window.location.reload();
 			return;
 		}
@@ -479,7 +486,8 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		boot.classList.add('pp-graphics-lost');
 		boot.style.opacity = '1';
 		document.getElementById('pp-boot-title').textContent = '游戏画面已中断';
-		document.getElementById('pp-boot-hint').textContent = saveAtRisk
+		const hint = document.getElementById('pp-boot-hint');
+		hint.textContent = saveAtRisk
 			? '最近的进度还未确认保存，重新打开时会读取上一次已保存的进度。'
 			: '重新打开后会读取已保存的进度。';
 		document.getElementById('pp-bar').hidden = true;
@@ -487,6 +495,19 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		failEl.hidden = true;
 		retry.hidden = false;
 		retry.focus();
+		// On a first visit the game saves its initial state as the first frame is drawn.
+		if (saveState === 'pending') {
+			const observer = new MutationObserver(() => {
+				const state = saveStatus.dataset.state;
+				if (state === 'pending') return;
+				observer.disconnect();
+				if (state === 'saved') {
+					hint.textContent = '进度已保存，重新打开后可以继续。';
+					if (canRestart && !interacted) window.location.reload();
+				}
+			});
+			observer.observe(saveStatus, {attributes: true, attributeFilter: ['data-state']});
+		}
 	}, true);
 
 	function waitForProgress() {
@@ -633,6 +654,7 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		}).then(() => {
 			if (graphicsLost) return;
 			gameStarted = true;
+			startedAt = Date.now();
 			clearTimeout(retryTimer);
 			retry.hidden = true;
 			setStatusMode('hidden');
