@@ -733,14 +733,17 @@ func _layout_capture() -> void:
 			text_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	elif is_instance_valid(cap_home_back):
-		cap_home_back.add_theme_font_size_override("font_size", 20)
-		cap_home_back.custom_minimum_size = Vector2(150, 48)
-		cap_stage.offset_top = 56 if _portrait_mode else 60
-		var reserve := _html_bottom_reserve_css() if _portrait_mode else 24.0
 		var display_scale := _ui_display_scale()
+		var stage_top := 56.0 if _portrait_mode else 60.0
 		if is_instance_valid(cap_choice_row):
-			_size_reading_button(cap_home_back)
-			cap_stage.offset_top = maxf(cap_stage.offset_top, cap_home_back.position.y + cap_home_back.custom_minimum_size.y + 8.0)
+			cap_home_back.add_theme_font_size_override("font_size", maxi(20, ceili(14.0 / display_scale)))
+			cap_home_back.custom_minimum_size = Vector2(150, maxf(48.0, ceilf(44.0 / display_scale)))
+			stage_top = maxf(stage_top, cap_home_back.position.y + cap_home_back.custom_minimum_size.y + 8.0)
+		else:
+			cap_home_back.add_theme_font_size_override("font_size", 20)
+			cap_home_back.custom_minimum_size = Vector2(150, 48)
+		cap_stage.offset_top = stage_top
+		var reserve := _html_bottom_reserve_css() if _portrait_mode else 24.0
 		cap_stage.offset_bottom = -maxf(reserve, ceilf(reserve / display_scale)) if _portrait_mode else -24.0
 	if is_instance_valid(cap_result_controls) and is_instance_valid(cap_result_name_edit):
 		cap_result_controls.vertical = _portrait_mode
