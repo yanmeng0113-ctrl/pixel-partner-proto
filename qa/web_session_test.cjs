@@ -34,19 +34,22 @@ function bootHarness(environment = {}) {
   function getElementById(id) {
     if (!elements.has(id)) {
       elements.set(id, {
-        hidden: true, style: {}, classList: { add() {} }, appendChild() {}, remove() {}, removeAttribute() {},
+        hidden: true, isConnected: true, clientWidth: 390, clientHeight: 844,
+        dataset: {}, style: {}, classList: { add() {} }, appendChild() {},
+        remove() { this.isConnected = false; }, removeAttribute() {}, focus() { this.focused = true; },
         addEventListener(event, cb) { this[event] = cb; },
       });
     }
     return elements.get(id);
   }
   let reloads = 0;
+  const window = { location: { reload() { reloads += 1; } }, ...environment.window };
   vm.runInNewContext(html.slice(start, importStart), {
-    document: { getElementById, createTextNode: text => text, createElement: () => ({}) },
-    console: { error() {} }, window: { location: { reload() { reloads += 1; } } },
-    ...environment,
+    document: { getElementById, createTextNode: text => text, createElement: () => ({}),
+      body: { appendChild(el) { el.isConnected = true; } } },
+    console: { error() {} }, ...environment, window,
   });
-  return { getElementById, retry: getElementById('pp-boot-retry'), reloads: () => reloads };
+  return { getElementById, retry: getElementById('pp-boot-retry'), reloads: () => reloads, window };
 }
 
 test('a missing engine script leaves a visible retry and one click reloads', () => {
@@ -88,6 +91,61 @@ test('a stalled game download offers a manual retry and can still finish', async
   assert.equal(timer, null);
   assert.equal(retry.hidden, true);
   assert.equal(reloads(), 0);
+});
+
+test('a lost WebGL context retries startup once and preserves an active session', () => {
+  const values = new Map();
+  const config = {};
+  const window = {
+    sessionStorage: { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) },
+    devicePixelRatio: 3, matchMedia: () => ({matches: true}),
+    addEventListener(event, cb) { this[event] = cb; },
+  };
+  function start() {
+    class Engine {
+      static getMissingFeatures() { return []; }
+      startGame() { return new Promise(() => {}); }
+    }
+    return bootHarness({ window, GODOT_CONFIG: config, GODOT_THREADS_ENABLED: false, Engine,
+      setTimeout() {}, clearTimeout() {} });
+  }
+  function lose(harness) {
+    const canvas = harness.getElementById('canvas');
+    let prevented = false, stopped = false;
+    canvas.webglcontextlost({preventDefault() { prevented = true; }, stopImmediatePropagation() { stopped = true; }});
+    assert.ok(prevented && stopped);
+  }
+  const first = start();
+  function resize(harness) {
+    const canvas = harness.getElementById('canvas');
+    canvas.clientWidth = 390;
+    canvas.clientHeight = 844;
+    harness.window.resize();
+    return [canvas.width, canvas.height];
+  }
+  assert.equal(config.canvasResizePolicy, 0);
+  assert.deepEqual(resize(first), [780, 1688]);
+  lose(first);
+  lose(first);
+  assert.equal(first.reloads(), 1);
+  const second = start();
+  assert.deepEqual(resize(second), [390, 844]);
+  lose(second);
+  assert.equal(second.reloads(), 0);
+  assert.equal(second.retry.hidden, false);
+  second.retry.click();
+  assert.equal(second.reloads(), 1);
+  for (const state of ['pending', 'unconfirmed', 'saved']) {
+    values.clear();
+    const active = start();
+    active.getElementById('pp-boot').remove();
+    active.getElementById('pp-save-status').dataset.state = state;
+    if (state === 'saved') active.window.__PP_QA = {screen:'home'};
+    lose(active);
+    assert.equal(active.reloads(), 0);
+    assert.equal(active.getElementById('pp-boot').isConnected, true);
+    assert.equal(active.retry.focused, true);
+  }
 });
 
 function uploadHarness(options = {}) {
