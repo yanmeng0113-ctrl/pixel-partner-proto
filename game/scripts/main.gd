@@ -1,7 +1,9 @@
 extends Control
 
 ## 《像素拍档》主界面与全部流程（单场景，代码构建 UI）
-## deploy-stamp: 2026-12-10-iphone-upload-confirm
+## deploy-stamp: 2026-12-12-companion-gallery
+const Fx = preload("res://scripts/companion_fx.gd")
+const PixelUI = preload("res://scripts/pixel_theme.gd")
 ## 核心循环：遇见→拍照收服→匹配已有形象→喂养培养升级→学技能→打怪探索→二段进化＋生境委托
 
 const PET_DIR := "res://assets/pets/"
@@ -139,6 +141,13 @@ func _build_chrome() -> void:
 	chrome_sub.add_theme_font_size_override("font_size", 15)
 	chrome_sub.add_theme_color_override("font_color", Color(0.75, 0.8, 0.9))
 	chrome_top.add_child(chrome_sub)
+	var pack_icon := TextureRect.new()
+	pack_icon.texture = icon_tex("nav-08")
+	pack_icon.custom_minimum_size = Vector2(32, 32)
+	pack_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pack_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pack_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chrome_top.add_child(pack_icon)
 	top_info = Label.new()
 	top_info.add_theme_color_override("font_color", MUTED)
 	top_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -159,11 +168,7 @@ func _build_chrome() -> void:
 	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toast_panel.z_index = 40
 	toast_panel.clip_contents = true
-	var toast_sb := StyleBoxFlat.new()
-	toast_sb.bg_color = Color(0.08, 0.1, 0.16, 0.94)
-	toast_sb.border_color = Color(1.0, 0.85, 0.4, 0.85)
-	toast_sb.set_border_width_all(2)
-	toast_sb.set_corner_radius_all(8)
+	var toast_sb := PixelUI.frame(Color("182b41fa"), GOLD)
 	toast_sb.content_margin_left = 16
 	toast_sb.content_margin_right = 16
 	toast_sb.content_margin_top = 8
@@ -210,6 +215,8 @@ func _refresh_top() -> void:
 
 func show_screen(name: String) -> void:
 	var prev := current_screen
+	if prev == "home" and name != prev:
+		_stop_home_float()
 	for k in screens.keys():
 		screens[k].visible = (k == name)
 	current_screen = name
@@ -218,6 +225,7 @@ func show_screen(name: String) -> void:
 		_cap_abort_session(false)
 	if prev == "battle" and name != "battle":
 		bt_timer.stop()
+		_stop_combat_motion()
 		_battle_hide_swap_picker()
 		battle = {}
 	match name:
@@ -245,18 +253,11 @@ func btn(text: String, min_w: int = 0) -> Button:
 		b.custom_minimum_size.x = maxi(min_w, 120)
 	else:
 		b.custom_minimum_size.x = 96
+	PixelUI.button(b)
 	return b
 
 func _style_capture_action(button: Button) -> void:
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.16, 0.32, 0.25)
-	style.border_color = MINT
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(8)
-	style.content_margin_left = 12
-	style.content_margin_right = 12
-	button.add_theme_stylebox_override("normal", style)
-	button.add_theme_color_override("font_color", INK)
+	PixelUI.button(button, Color("15554e"), Color("62cfac"))
 
 func reading_button(text: String, min_w: int) -> Button:
 	var button := btn(text, min_w)
@@ -301,14 +302,19 @@ func _reading_paper(screen: Control) -> void:
 	paper.offset_bottom = -16
 	screen.add_child(paper)
 
+func _nav_bottom() -> float:
+	return 16 + maxf(48.0, ceilf(44.0 / reading_scale))
+
 func _reading_page(screen: Control) -> VBoxContainer:
 	_reading_paper(screen)
 	var scroll := ScrollContainer.new()
 	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
 	scroll.offset_left = 40
 	scroll.offset_right = -40
-	scroll.offset_top = 72
+	scroll.offset_top = _nav_bottom() + 8
 	scroll.offset_bottom = -28
+	if screen != settings_layer:
+		scroll.add_to_group("reading_pages")
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	screen.add_child(scroll)
 	var body := VBoxContainer.new()
@@ -351,23 +357,24 @@ func load_tex(path: String) -> Texture2D:
 
 func bg_image(parent: Control, code: String) -> TextureRect:
 	var tr := TextureRect.new()
-	# 背景已压成 jpg
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tr.texture = load_tex(BG_DIR + code + ".webp")
 	tr.set_anchors_preset(Control.PRESET_FULL_RECT)
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	tr.modulate = Color(0.55, 0.55, 0.6, 1)
+	tr.modulate = Color(0.36, 0.4, 0.46, 1) if code == "BG-04" else Color(0.55, 0.55, 0.6, 1)
 	parent.add_child(tr)
 	parent.set_anchors_preset(Control.PRESET_FULL_RECT)
 	return tr
 
 func pet_has_stage2_art(pet: Dictionary) -> bool:
-	return GameData.stage2_pack(String(pet.get("species","")), String(pet.get("coat",""))) != ""
+	var pack := GameData.stage2_pack(String(pet.get("species", "")), String(pet.get("coat", "")))
+	return not pack.is_empty() and ResourceLoader.exists(PE_DIR + pack + ".png")
 
 func _set_pet_contrast(sprite: TextureRect, pet: Dictionary) -> void:
 	# 只在深色卡片上的纯黑花色后面衬浅底，保持原画、照片和点击区域不变。
 	var plate := sprite.get_node_or_null("ContrastPlate") as Panel
-	if pet.get("coat", "") != "black":
+	if pet.get("coat", "") not in ["black", "blacklab", "tortoiseshell"]:
 		if plate:
 			plate.hide()
 		return
@@ -393,9 +400,9 @@ func pet_texture(pet: Dictionary) -> Texture2D:
 	var coat := GameData.coat_info(pet["species"], pet["coat"])
 	if int(pet["stage"]) >= 2:
 		var pe := GameData.stage2_pack(pet["species"], pet["coat"])
-		if pe != "":
+		if pet_has_stage2_art(pet):
 			return load_tex(PE_DIR + pe + ".png")
-		# 无独立二段原画：回退一段图（调用方应提示「成熟形原画制作中」）
+		# 损坏或不完整的资源包仍可显示原形。
 	return load_tex(PET_DIR + String(coat["pack"]) + ".png")
 
 func icon_tex(code: String) -> Texture2D:
@@ -405,11 +412,7 @@ func panel_box(parent: Control, pos: Vector2, size: Vector2) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.position = pos
 	p.size = size
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.13, 0.16, 0.23, 0.92)
-	sb.border_color = Color(0.45, 0.52, 0.68)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(10)
+	var sb := PixelUI.frame(Color("16293eef"), Color("547892"))
 	sb.content_margin_left = 14
 	sb.content_margin_right = 14
 	sb.content_margin_top = 10
@@ -441,6 +444,10 @@ var home_commission_tip: Label
 var home_goals: HFlowContainer
 var home_dex_button: Button
 var home_float_tween: Tween
+var home_scene: TextureRect
+var home_shortcuts: GridContainer
+var home_capture: Button
+var cap_samples_grid: GridContainer
 var home_scroll: ScrollContainer
 var home_root_v: VBoxContainer
 var home_mid: BoxContainer
@@ -492,14 +499,27 @@ func _build_home() -> void:
 	home_stage_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var stage_v := VBoxContainer.new()
 	home_stage_panel.add_child(stage_v)
-	var stage_title := reading_label("宠物小屋", 20, SKY)
-	stage_v.add_child(stage_title)
+	stage_v.add_theme_constant_override("separation", 10)
+	home_scene = TextureRect.new()
+	home_scene.texture = load_tex(BG_DIR + "BG-05.webp")
+	home_scene.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	home_scene.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	home_scene.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	home_scene.clip_contents = true
+	home_scene.mouse_filter = Control.MOUSE_FILTER_PASS
+	stage_v.add_child(home_scene)
+	Fx.scenery(home_scene, "room")
 	home_pet_tex = TextureRect.new()
 	home_pet_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	home_pet_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	home_pet_tex.custom_minimum_size = Vector2(480, 330)
-	home_pet_tex.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stage_v.add_child(home_pet_tex)
+	home_scene.add_child(home_pet_tex)
+	home_pet_tex.anchor_left = 0.22
+	home_pet_tex.anchor_right = 0.78
+	home_pet_tex.anchor_top = 0.23
+	home_pet_tex.anchor_bottom = 0.88
+	home_pet_tex.mouse_filter = Control.MOUSE_FILTER_PASS
+	home_pet_tex.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	home_pet_tex.gui_input.connect(_pet_greeting)
 	home_pet_info = reading_label("", 17, INK)
 	stage_v.add_child(home_pet_info)
 
@@ -508,30 +528,28 @@ func _build_home() -> void:
 	home_side.add_theme_constant_override("separation", 10)
 	home_mid.add_child(home_side)
 	home_buttons.clear()
-	var b1 := btn("收服新伙伴", 280)
-	_style_capture_action(b1)
-	b1.pressed.connect(func() -> void: show_screen("capture"))
-	home_side.add_child(b1)
-	home_buttons.append(b1)
-	var b2 := btn("探索战斗", 280)
-	b2.pressed.connect(func() -> void: show_screen("explore"))
-	home_side.add_child(b2)
-	home_buttons.append(b2)
-	var b3 := btn("养成（喂养/技能/进化）", 280)
-	b3.pressed.connect(func() -> void: show_screen("petcare"))
-	home_side.add_child(b3)
-	home_buttons.append(b3)
-	home_dex_button = btn("图鉴", 280)
-	home_dex_button.pressed.connect(func() -> void: show_screen("dex"))
-	home_side.add_child(home_dex_button)
-	home_buttons.append(home_dex_button)
-	var b5 := btn("生境委托", 280)
-	b5.pressed.connect(func() -> void: show_screen("commission"))
-	home_side.add_child(b5)
-	home_buttons.append(b5)
+	home_capture = btn("收服新伙伴")
+	_style_capture_action(home_capture)
+	PixelUI.icon(home_capture, icon_tex("nav-01"), 42)
+	home_capture.pressed.connect(show_screen.bind("capture"))
+	home_side.add_child(home_capture)
+	home_buttons.append(home_capture)
+	home_shortcuts = GridContainer.new()
+	home_shortcuts.columns = 2
+	home_shortcuts.add_theme_constant_override("h_separation", 12)
+	home_shortcuts.add_theme_constant_override("v_separation", 12)
+	home_side.add_child(home_shortcuts)
+	_home_action("探索战斗", "nav-02", show_screen.bind("explore"))
+	_home_action("伙伴养成", "nav-03", show_screen.bind("petcare"))
+	home_dex_button = _home_action("图鉴", "nav-04", show_screen.bind("dex"))
+	_home_action("生境委托", "nav-05", show_screen.bind("commission"))
+	_home_action("样本致谢", "nav-07", _show_credits)
+	_home_action("设置 / 存档", "nav-06", _show_settings)
 	home_roster = VBoxContainer.new()
 	home_side.add_child(home_roster)
-	home_roster.add_child(reading_label("切换出战伙伴", 16, SKY))
+	var roster_title := reading_label("切换出战伙伴", 16, SKY)
+	roster_title.add_theme_stylebox_override("normal", PixelUI.frame(Color("15293eed"), Color("426280"), 2))
+	home_roster.add_child(roster_title)
 	var pet_scroll := ScrollContainer.new()
 	pet_scroll.custom_minimum_size = Vector2(280, 56)
 	pet_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
@@ -542,15 +560,16 @@ func _build_home() -> void:
 	pet_scroll.add_child(home_pet_row)
 	guide_tip = reading_label("", 16, GOLD)
 	guide_tip.visible = false
+	guide_tip.add_theme_stylebox_override("normal", PixelUI.frame(Color("15293eed"), Color("426280"), 2))
 	home_side.add_child(guide_tip)
-	var credits_b := btn("样本致谢", 160)
-	credits_b.pressed.connect(_show_credits)
-	home_side.add_child(credits_b)
-	home_buttons.append(credits_b)
-	var settings_b := btn("设置 / 存档", 160)
-	settings_b.pressed.connect(_show_settings)
-	home_side.add_child(settings_b)
-	home_buttons.append(settings_b)
+
+func _home_action(title: String, art: String, action: Callable) -> Button:
+	var button := btn(title)
+	PixelUI.icon(button, icon_tex(art))
+	button.pressed.connect(action)
+	home_shortcuts.add_child(button)
+	home_buttons.append(button)
+	return button
 
 func _browser_css_size() -> Vector2:
 	# Web 上 win.size / visible_rect 常看不到真实 CSS 画布；用 eval 返回值读 inner/canvas。
@@ -639,38 +658,47 @@ func _apply_responsive_layout(portrait: bool) -> void:
 		chrome_top.offset_bottom = chrome_top.offset_top
 		_refresh_top()
 		_layout_header()
+	# 各页返回键和正文共用触控尺寸，短屏也保留底部网页按钮的空间。
+	var bottom := -ceilf(64.0 / reading_scale) if portrait else -26.0
 	if home_scroll:
-		home_scroll.offset_bottom = -72 if portrait else -16
+		home_scroll.offset_bottom = bottom
+	for body in get_tree().get_nodes_in_group("reading_pages"):
+		body.offset_top = _nav_bottom() + 8
+		body.offset_bottom = bottom
+	if care_scroll:
+		care_scroll.offset_bottom = bottom
+	if dex_scroll:
+		dex_scroll.offset_top = _nav_bottom() + 6
+		dex_scroll.offset_bottom = bottom
 	if home_mid:
 		home_mid.vertical = portrait
+		home_mid.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if portrait else Control.SIZE_EXPAND_FILL
 		home_mid.add_theme_constant_override("separation", 12 if portrait else 16)
 	if home_stage_panel:
 		home_stage_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		home_stage_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		home_stage_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if portrait else Control.SIZE_EXPAND_FILL
 		if portrait:
 			home_stage_panel.custom_minimum_size = Vector2(0, 280)
 		else:
 			home_stage_panel.custom_minimum_size = Vector2(560, 420)
-	if home_pet_tex:
-		home_pet_tex.custom_minimum_size = Vector2(300, 220) if portrait else Vector2(480, 330)
+	if home_scene:
+		home_scene.custom_minimum_size = Vector2(0, 398 if portrait else 300)
 	if home_side:
 		home_side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		home_side.custom_minimum_size.x = 0 if portrait else 300
 	for b in home_buttons:
 		if b == null or not is_instance_valid(b):
 			continue
-		b.add_theme_font_size_override("font_size", 26 if portrait else 20)
-		if portrait:
-			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			b.custom_minimum_size.x = 0
-			b.custom_minimum_size.y = 84
-		else:
-			b.size_flags_horizontal = Control.SIZE_FILL
-			if b.text in ["样本致谢", "设置 / 存档"]:
-				b.custom_minimum_size.x = 160
-			else:
-				b.custom_minimum_size.x = 280
-			b.custom_minimum_size.y = 48
+		var px := maxi(20, ceili(14.0 / reading_scale)) if portrait else 20
+		var primary: bool = b == home_capture
+		b.add_theme_font_size_override("font_size", px + (3 if primary else 0))
+		b.add_theme_constant_override("icon_max_width", ceili(px * (1.75 if primary else 1.45)))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, maxf(54, ceilf((50 if primary else 44) / reading_scale)))
+	if home_shortcuts:
+		home_shortcuts.columns = 2 if portrait or size.x > 1080 else 1
+	if is_instance_valid(cap_samples_grid):
+		_layout_sample_tiles()
 	if cap_choice_row and is_instance_valid(cap_choice_row):
 		cap_choice_row.vertical = portrait
 		cap_choice_row.add_theme_constant_override("separation", 12 if portrait else 16)
@@ -758,15 +786,8 @@ func _layout_capture() -> void:
 			text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	elif is_instance_valid(cap_home_back):
 		var display_scale := _ui_display_scale()
-		var stage_top := 56.0 if _portrait_mode else 60.0
-		if is_instance_valid(cap_choice_row):
-			cap_home_back.add_theme_font_size_override("font_size", maxi(20, ceili(14.0 / display_scale)))
-			cap_home_back.custom_minimum_size = Vector2(150, maxf(48.0, ceilf(44.0 / display_scale)))
-			stage_top = maxf(stage_top, cap_home_back.position.y + cap_home_back.custom_minimum_size.y + 8.0)
-		else:
-			cap_home_back.add_theme_font_size_override("font_size", 20)
-			cap_home_back.custom_minimum_size = Vector2(150, 48)
-		cap_stage.offset_top = stage_top
+		_size_reading_button(cap_home_back)
+		cap_stage.offset_top = _nav_bottom()
 		var reserve := _html_bottom_reserve_css() if _portrait_mode else 24.0
 		cap_stage.offset_bottom = -maxf(reserve, ceilf(reserve / display_scale)) if _portrait_mode else -24.0
 	if is_instance_valid(cap_result_controls) and is_instance_valid(cap_result_name_edit):
@@ -801,7 +822,10 @@ func _layout_petcare() -> void:
 	care_hero_tex.custom_minimum_size = Vector2(160, 160) if _portrait_mode else Vector2(220, 180)
 	_fit_scroll_body(care_scroll, care_body, size.x - 80.0)
 	care_scroll.offset_right = -40
-	if care_hero.visible:
+	care_hero.offset_top = _nav_bottom()
+	if not care_hero.visible:
+		care_scroll.offset_top = _nav_bottom()
+	else:
 		# 中文信息换行后可能高于原先固定的 194px，正文必须接在真实页眉之后。
 		care_hero.offset_bottom = care_hero.offset_top + maxf(194.0, care_hero.get_combined_minimum_size().y)
 		care_scroll.offset_top = maxf(258.0, care_hero.position.y + care_hero.size.y + 8.0)
@@ -860,16 +884,16 @@ func _refresh_home() -> void:
 	var pet := State.active_pet()
 	# 委托提示
 	var collection := _collection_progress()
-	home_dex_button.text = "图鉴 · %d/%d 花色" % [collection.lit.size(), collection.total]
+	home_dex_button.text = "图鉴 %d/%d" % [collection.lit.size(), collection.total]
 	var c := State.ensure_commission()
 	var cdef: Dictionary = GameData.COMMISSIONS[int(c["idx"])]
 	if bool(c.get("done", false)) and not bool(c.get("claimed", false)):
-		home_commission_tip.text = "今日生境委托已完成，去「生境委托」领取奖励（进化材料 +2）！"
+		home_commission_tip.text = "委托已完成 · 去领取进化材料 ×2"
 	elif not bool(c.get("done", false)):
-		home_commission_tip.text = "今日生境委托：" + String(cdef["text"])
+		home_commission_tip.text = "今日委托 · " + String(cdef["text"]).get_slice("（", 0)
 	else:
 		var next_idx: int = int(c.get("next_idx", State.commission_idx_for_date(State.tomorrow_str())))
-		home_commission_tip.text = "今日生境委托已领取。明日约定：" + String(GameData.COMMISSIONS[next_idx]["text"])
+		home_commission_tip.text = "明日约定 · " + String(GameData.COMMISSIONS[next_idx]["text"]).get_slice("（", 0)
 	home_goals.visible = not pet.is_empty()
 	if home_goals.visible:
 		_daily_goals(home_goals, c)
@@ -877,7 +901,7 @@ func _refresh_home() -> void:
 		var gp := State.active_pet()
 		if not gp.is_empty() and bool(gp.get("guide_evo", false)) and int(gp.get("stage", 1)) < 2:
 			guide_tip.visible = true
-			guide_tip.text = "新手任务：去「养成」完成首宠引导进化（将扣除 20 进化材料）。"
+			guide_tip.text = "伙伴养成 · 首次进化需 20 进化材料"
 		else:
 			guide_tip.visible = false
 	# 伙伴切换行
@@ -896,30 +920,48 @@ func _refresh_home() -> void:
 			_publish_qa_hook())
 		home_pet_row.add_child(b)
 	_stop_home_float()
-	_set_pet_contrast(home_pet_tex, pet)
+	_idle_pet()
 	if pet.is_empty():
 		home_pet_tex.texture = load_tex(PET_DIR + String(GameData.coat_info("cat", "orange")["pack"]) + ".png")
-		home_pet_info.text = "样本伙伴 · 橘猫\n点「收服新伙伴」开始第一次相遇。"
+		home_pet_info.text = "宠物小屋  ·  点下方按钮，收服第一只伙伴"
 		return
 	home_pet_tex.texture = pet_texture(pet)
 	var st := GameData.stats_of(pet)
 	var bs := GameData.bond_stage_of(int(pet["bond"]))
-	home_pet_info.text = "%s · Lv%d %s · %s\n战力 %.0f ｜ 亲密度 %s（%d）｜ 形态 %s" % [
+	home_pet_info.text = "%s · Lv%d  %s · %s\n战力 %.0f   亲密度 %s %d   %s" % [
 		pet_display_name(pet, false), int(pet["level"]), GameData.SPECIES[pet["species"]]["name"],
 		tier_badge(pet), float(st["power"]), GameData.BOND_STAGES[bs], int(pet["bond"]),
 		"二段·成熟形" if int(pet["stage"]) >= 2 else "一段·本真形"]
-	# 待机浮动（程序位移表现，GDD 第六章口径）；刷新前已停掉旧 Tween，避免叠加
-	home_pet_tex.position.y = 0
-	home_float_tween = create_tween().set_loops()
-	home_float_tween.tween_property(home_pet_tex, "position:y", -8.0, 1.1).set_trans(Tween.TRANS_SINE)
-	home_float_tween.tween_property(home_pet_tex, "position:y", 0.0, 1.1).set_trans(Tween.TRANS_SINE)
+
+func _idle_pet() -> void:
+	home_float_tween = home_scene.create_tween().set_loops()
+	home_float_tween.tween_interval(2.9)
+	_hop(8.0)
+
+func _hop(height: float) -> void:
+	# 锚点随窗口变化，只移动上下边距，保持原画比例。
+	for lift in [true, false]:
+		var y := -height if lift else 0.0
+		var ease := Tween.EASE_OUT if lift else Tween.EASE_IN
+		home_float_tween.tween_property(home_pet_tex, "offset_top", y, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(ease)
+		home_float_tween.parallel().tween_property(home_pet_tex, "offset_bottom", y, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(ease)
+
+func _pet_greeting(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed):
+		return
+	_stop_home_float()
+	Fx.burst(home_pet_tex, icon_tex("ic-06"), CORAL, 6)
+	home_float_tween = home_scene.create_tween()
+	_hop(34.0)
+	home_float_tween.tween_callback(_idle_pet)
 
 func _stop_home_float() -> void:
 	if home_float_tween != null:
 		home_float_tween.kill()
 		home_float_tween = null
 	if home_pet_tex != null:
-		home_pet_tex.position.y = 0
+		home_pet_tex.offset_top = 0
+		home_pet_tex.offset_bottom = 0
 
 # ================= 收服 =================
 var cap_stage: VBoxContainer
@@ -930,9 +972,10 @@ func _build_capture() -> void:
 	var s := make_screen()
 	screens["capture"] = s
 	bg_image(s, "BG-01")
-	var back := btn("← 返回小屋", 150)
+	var back := reading_button("← 返回小屋", 150)
 	cap_home_back = back
 	back.position = Vector2(20, 8)
+	back.z_index = 1
 	back.pressed.connect(func() -> void: show_screen("home"))
 	s.add_child(back)
 	cap_stage = VBoxContainer.new()
@@ -963,6 +1006,7 @@ func _refresh_capture() -> void:
 	_cap_show_source_choice()
 
 func _cap_clear() -> void:
+	cap_samples_grid = null
 	cap_choice_row = null
 	cap_keep_btn = null
 	cap_confirm_row = null
@@ -1053,6 +1097,7 @@ func _cap_show_source_choice() -> void:
 	v1.add_child(reading_label("样本照片库", 22, SKY))
 	v1.add_child(reading_label("用内置照片体验收服。", 16))
 	var bb1 := reading_button("打开样本库", 200)
+	PixelUI.icon(bb1, icon_tex("nav-04"))
 	bb1.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _portrait_mode else Control.SIZE_FILL
 	bb1.pressed.connect(_cap_show_samples)
 	v1.add_child(bb1)
@@ -1064,6 +1109,7 @@ func _cap_show_source_choice() -> void:
 	v2.add_child(reading_label("上传我的照片", 22, MINT))
 	v2.add_child(reading_label("从相册选动物照片，识别后由你确认。", 16))
 	var bb2 := reading_button("选择照片上传", 200)
+	PixelUI.icon(bb2, icon_tex("nav-01"))
 	_style_capture_action(bb2)
 	bb2.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _portrait_mode else Control.SIZE_FILL
 	bb2.pressed.connect(_cap_upload)
@@ -1079,15 +1125,21 @@ func _cap_show_source_choice() -> void:
 
 func _cap_show_samples() -> void:
 	_cap_clear()
-	cap_stage.add_child(lbl("样本照片库（点选一张）", 24, Color(1.0, 0.85, 0.4)))
-	cap_stage.add_child(lbl("这些照片来自 Wikimedia Commons，作者与许可见「样本致谢」。", 15, Color(0.75, 0.8, 0.9)))
+	var panel := panel_box(cap_stage, Vector2.ZERO, Vector2.ZERO)
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var gallery := VBoxContainer.new()
+	panel.add_child(gallery)
+	gallery.add_theme_constant_override("separation", 8)
+	gallery.add_child(reading_label("样本照片库 · 点选一张", 22, GOLD))
+	gallery.add_child(reading_label("照片来自 Wikimedia Commons，许可见样本致谢。", 15, MUTED))
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cap_stage.add_child(scroll)
+	gallery.add_child(scroll)
 	var grid := GridContainer.new()
-	grid.columns = 2 if _portrait_mode else 5
+	cap_samples_grid = grid
+	var seen: Dictionary = _collection_progress().lit
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 10)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1095,28 +1147,41 @@ func _cap_show_samples() -> void:
 	for e in sample_entries:
 		var tb := TextureButton.new()
 		tb.texture_normal = load("res://samples/" + String(e["file"]))
-		tb.custom_minimum_size = Vector2(280, 180) if _portrait_mode else Vector2(210, 150)
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tb.ignore_texture_size = true
-		tb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_COVERED
+		tb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+		var card := VBoxContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_constant_override("separation", 0)
+		grid.add_child(card)
+		card.add_child(tb)
+		var label := String(GameData.coat_info(e.species, e.coat)["name"]).get_slice("（", 0)
+		if e.species not in ["cat", "dog"]:
+			label = String(GameData.SPECIES[e.species]["name"])
+		var owned := seen.has("%s:%s" % [e.species, e.coat])
+		var caption := reading_label(("✓ " if owned else "") + label, 16, MINT if owned else INK)
+		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		caption.add_theme_stylebox_override("normal", PixelUI.frame(Color("182f46"), Color("426280"), 2))
+		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(caption)
 		var entry: Dictionary = e
 		tb.pressed.connect(func() -> void: _cap_pick_sample(entry))
-		grid.add_child(tb)
-	# 为底栏预留固定高度，让滚动区停在按钮上方，避免挡住最后一行缩略图
-	var footer := Control.new()
-	footer.custom_minimum_size = Vector2(0, 56)
-	footer.size_flags_vertical = Control.SIZE_SHRINK_END
-	footer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cap_stage.add_child(footer)
+	_layout_sample_tiles()
+	# 底栏按当前触控尺寸参与排版，旋转时不覆盖最后一行。
 	var back_row := HBoxContainer.new()
 	back_row.add_theme_constant_override("separation", 12)
-	back_row.set_anchors_preset(Control.PRESET_FULL_RECT)
-	footer.add_child(back_row)
-	var back := btn("← 返回", 140)
+	gallery.add_child(back_row)
+	var back := reading_button("← 返回", 140)
 	back.pressed.connect(_cap_show_source_choice)
 	back_row.add_child(back)
-	var cred_b := btn("样本致谢", 140)
+	var cred_b := reading_button("样本致谢", 140)
 	cred_b.pressed.connect(_show_credits)
 	back_row.add_child(cred_b)
+
+func _layout_sample_tiles() -> void:
+	cap_samples_grid.columns = 2 if _portrait_mode else 5
+	for card in cap_samples_grid.get_children():
+		card.get_child(0).custom_minimum_size = Vector2(0, 214 if _portrait_mode else 148)
 
 func _cap_pick_sample(entry: Dictionary) -> void:
 	# 切到样本：清空上次上传字节，避免摘要串到旧上传图
@@ -1500,7 +1565,7 @@ func _digest_bytes(buf: PackedByteArray) -> String:
 func _cap_recognize(img: Image) -> void:
 	_cap_clear()
 	cap_stage.add_child(lbl("正在识别这张照片…", 24, Color(1.0, 0.85, 0.4)))
-	cap_stage.add_child(lbl("正在由 Kimi 识别物种与花色。网络较慢时可能需要一分钟，可以返回小屋。", 15, Color(0.8, 0.85, 0.95)))
+	cap_stage.add_child(reading_label("Kimi 正在识别物种与花色。你可以返回小屋。", 16, MUTED))
 	var small: Image = img.duplicate()
 	var max_side := 768.0
 	var sc := minf(1.0, max_side / float(maxi(small.get_width(), small.get_height())))
@@ -1910,10 +1975,12 @@ func _cap_start_ritual() -> void:
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		tr.modulate.a = 0.15
 		stars.add_child(tr)
-		var tw := create_tween()
+		var tw := tr.create_tween()
 		tw.tween_interval(0.25 * i)
 		tw.tween_property(tr, "modulate:a", 1.0, 0.3)
 	var bar := ProgressBar.new()
+	PixelUI.gauge(bar)
+	bar.add_theme_stylebox_override("fill", _hp_fill(MINT))
 	bar.min_value = 0
 	bar.max_value = 100
 	bar.value = 0
@@ -2065,6 +2132,7 @@ func _cap_show_result() -> void:
 	spr.custom_minimum_size = Vector2(340, 235)
 	row.add_child(spr)
 	_set_pet_contrast(spr, pet)
+	Fx.burst(spr, icon_tex("ic-07"), GOLD)
 	var stars_txt := ""
 	if variant:
 		stars_txt = "变异个体 · 专属标识（S 级邂逅）· 浮动顶格 1.30 · 领悟奇遇技「%s」（效果后续开放·不占技能位）" % String(sp["odd_skill"])
@@ -2104,7 +2172,7 @@ func _cap_show_result() -> void:
 	actions.add_theme_constant_override("separation", 10)
 	cap_result_controls.add_child(actions)
 	var keep := reading_button("收下它", 160)
-	keep.add_theme_color_override("font_color", MINT)
+	_style_capture_action(keep)
 	cap_keep_btn = keep
 	keep.pressed.connect(func() -> void:
 		if not _capture_session_is_current(result_session) or cap_keep_btn != keep or cap_finalize_busy or keep.disabled:
@@ -2178,6 +2246,7 @@ func _cap_finalize(pet: Dictionary, expected_session: int) -> void:
 	toast(" ".join(join_msgs), 5.5)
 	_refresh_top()
 	show_screen("home")
+	Fx.burst(home_pet_tex, icon_tex("ic-06"), CORAL, 8)
 
 # ================= 养成 =================
 var care_body: VBoxContainer
@@ -2193,8 +2262,9 @@ func _build_petcare() -> void:
 	screens["petcare"] = s
 	bg_image(s, "BG-04")
 	_reading_paper(s)
-	var back := btn("← 返回小屋", 150)
+	var back := reading_button("← 返回小屋", 150)
 	back.position = Vector2(20, 8)
+	back.z_index = 1
 	back.pressed.connect(func() -> void: show_screen("home"))
 	s.add_child(back)
 	care_hero = HBoxContainer.new()
@@ -2250,7 +2320,7 @@ func _refresh_petcare() -> void:
 		if care_hero:
 			care_hero.visible = false
 		if care_scroll:
-			care_scroll.offset_top = 56
+			care_scroll.offset_top = _nav_bottom()
 		care_body.add_child(reading_label("还没有伙伴，先去收服一只吧。", 18, INK))
 		var first := reading_button("收服新伙伴", 180)
 		first.pressed.connect(show_screen.bind("capture"))
@@ -2282,6 +2352,7 @@ func _refresh_petcare() -> void:
 	for fkey in ["meat", "grass", "mix"]:
 		var f: Dictionary = GameData.FOODS[fkey]
 		var b := reading_button("%s ×%d" % [String(f["name"]), State.inv(fkey)], 170)
+		PixelUI.icon(b, icon_tex(f["icon"]))
 		var key: String = fkey
 		b.pressed.connect(func() -> void: _feed(key))
 		frow.add_child(b)
@@ -2302,6 +2373,7 @@ func _refresh_petcare() -> void:
 	care_body.add_child(srow)
 	var preview := reading_label("点技能查看效果，确认后扣 1 本技能书。", 16, MUTED)
 	var learn := reading_button("确认", 160)
+	PixelUI.icon(learn, icon_tex("ic-04"))
 	learn.hide()
 	learn.pressed.connect(func() -> void:
 		if learn.has_meta("skill") and State.active_pet().get("id") == pet["id"]:
@@ -2353,6 +2425,8 @@ func _refresh_petcare() -> void:
 	care_body.add_child(evo_status)
 	if int(pet["stage"]) < 2:
 		var eb := reading_button("进化！", 180)
+		PixelUI.icon(eb, icon_tex("ic-05"))
+		_style_capture_action(eb)
 		eb.disabled = not can
 		eb.pressed.connect(_evolve)
 		care_body.add_child(eb)
@@ -2404,6 +2478,7 @@ func _feed(fkey: String) -> void:
 		return
 	_refresh_top()
 	_refresh_petcare()
+	Fx.snack(care_hero_tex, icon_tex(GameData.FOODS[fkey]["icon"]), icon_tex("ic-06"))
 	toast(("喂对了食性，它吃得很香！" if right else "它勉强吃了下去（食性不对）。") + " 亲密度+%d 经验+%d %s" % [bond_gain, xp_gain, " ".join(msgs)], 3.2)
 
 func _learn(sid: String) -> void:
@@ -2476,7 +2551,7 @@ func _evolve() -> void:
 	if care_hero:
 		care_hero.visible = false
 	if care_scroll:
-		care_scroll.offset_top = 56
+		care_scroll.offset_top = _nav_bottom()
 		care_scroll.set_deferred("scroll_vertical", 0)
 	for ch in care_body.get_children():
 		ch.queue_free()
@@ -2504,6 +2579,7 @@ func _evolve() -> void:
 	after.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(after)
 	_set_pet_contrast(after, pet)
+	Fx.burst(after, icon_tex("ic-07"), GOLD, 14)
 	var st := GameData.stats_of(pet)
 	care_body.add_child(reading_label("%s 进化为二段·成熟形！" % String(pet["name"]), 22, MINT))
 	care_body.add_child(reading_label("战力 %.0f → %.0f   ·   HP %d → %d" % [float(previous_stats["power"]), float(st["power"]), int(previous_stats["hp"]), int(st["hp"])], 20, SKY))
@@ -2521,8 +2597,9 @@ func _build_explore() -> void:
 	var s := make_screen()
 	screens["explore"] = s
 	bg_image(s, "BG-01")
-	var back := btn("← 返回小屋", 150)
+	var back := reading_button("← 返回小屋", 150)
 	back.position = Vector2(20, 8)
+	back.z_index = 1
 	back.pressed.connect(func() -> void: show_screen("home"))
 	s.add_child(back)
 	var v := _reading_page(s)
@@ -2533,6 +2610,15 @@ func _build_explore() -> void:
 		var pv := VBoxContainer.new()
 		p.add_child(pv)
 		pv.add_theme_constant_override("separation", 10)
+		var view := TextureRect.new()
+		view.texture = load_tex(BG_DIR + String(ch["bg"]) + ".webp")
+		view.custom_minimum_size.y = 128 if _portrait_mode else 104
+		view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		view.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		view.clip_contents = true
+		view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pv.add_child(view)
+		Fx.scenery(view, ch["bg"])
 		pv.add_child(reading_label("%s   ·   Lv%d 起" % [String(ch["name"]), int(ch["base_lv"])], 21, SKY))
 		pv.add_child(reading_label(String(ch["desc"]) + "\n出没 · " + "、".join(_wild_names(ch)), 16, MUTED))
 		var b := reading_button("进入探索", 160)
@@ -2621,6 +2707,7 @@ func _build_battle() -> void:
 	einfo.add_child(bt_enemy_name)
 	bt_enemy_hp = ProgressBar.new()
 	bt_enemy_hp.custom_minimum_size = Vector2(420, 22)
+	PixelUI.gauge(bt_enemy_hp)
 	bt_enemy_hp.show_percentage = false
 	bt_enemy_hp.add_theme_stylebox_override("fill", _hp_fill(CORAL))
 	einfo.add_child(bt_enemy_hp)
@@ -2652,6 +2739,7 @@ func _build_battle() -> void:
 	pinfo.add_child(bt_pet_name)
 	bt_pet_hp = ProgressBar.new()
 	bt_pet_hp.custom_minimum_size = Vector2(420, 22)
+	PixelUI.gauge(bt_pet_hp)
 	bt_pet_hp.show_percentage = false
 	bt_pet_hp.add_theme_stylebox_override("fill", _hp_fill(MINT))
 	pinfo.add_child(bt_pet_hp)
@@ -2759,7 +2847,9 @@ func _start_battle(chid: String) -> void:
 		battle["foe"]["shield"] = int(round(float(battle["foe"]["max_hp"]) * 0.2))
 	bt_bg.texture = load_tex(BG_DIR + String(ch["bg"]) + ".webp")
 	bt_pet_tex.texture = pet_texture(pet)
+	_set_pet_contrast(bt_pet_tex, pet)
 	bt_enemy_tex.texture = load_tex(PET_DIR + String(ecoat["pack"]) + ".png")
+	bt_log.add_theme_color_override("font_color", INK)
 	bt_auto_paused = false
 	if bt_end_btn:
 		bt_end_btn.visible = false
@@ -2895,18 +2985,44 @@ func _deal_damage(def: Dictionary, dmg: int) -> int:
 	def["hp"] = int(def["hp"]) - lost
 	return lost
 
+var combat_motion: Tween
+
+func _stop_combat_motion() -> void:
+	if combat_motion:
+		combat_motion.kill()
+		combat_motion = null
+	for sprite in [bt_pet_tex, bt_enemy_tex]:
+		sprite.self_modulate = Color.WHITE
+		sprite.get_parent().queue_sort()
+
+func _queue_strike(target: TextureRect, caption: String, critical := false) -> void:
+	# 同一轮的双方依次播放动作，数值与回合计时仍由战斗逻辑决定。
+	if combat_motion == null or not combat_motion.is_valid():
+		combat_motion = bt_content.create_tween()
+	var attacker := bt_pet_tex if target == bt_enemy_tex else bt_enemy_tex
+	var direction := Vector2(1, -1) if target == bt_enemy_tex else Vector2(-1, 1)
+	var lunge := direction * Vector2(24, 16)
+	var recoil := direction * Vector2(10, 6)
+	var color := GOLD if critical else (CORAL if target == bt_pet_tex else INK)
+	combat_motion.tween_property(attacker, "position", lunge, 0.12).as_relative().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	combat_motion.tween_callback(Fx.burst.bind(target, null, color, 9 if critical else 5, caption))
+	combat_motion.tween_property(target, "position", recoil, 0.07).as_relative()
+	combat_motion.parallel().tween_property(target, "self_modulate", Color("ffb69f"), 0.06)
+	combat_motion.tween_property(target, "position", -recoil, 0.14).as_relative()
+	combat_motion.parallel().tween_property(target, "self_modulate", Color.WHITE, 0.12)
+	combat_motion.parallel().tween_property(attacker, "position", -lunge, 0.14).as_relative()
+	combat_motion.tween_callback(target.get_parent().queue_sort)
+	combat_motion.tween_callback(attacker.get_parent().queue_sort)
+
 func _apply_hit(att: Dictionary, def: Dictionary, tex: TextureRect) -> void:
 	var r := _dmg_calc(att, def)
 	if bool(r["miss"]):
 		_blog("%s 的攻击被 %s 闪开了！" % [String(att["name"]), String(def["name"])])
+		Fx.burst(tex, null, SKY, 4, "闪开")
 		return
 	var dmg := _deal_damage(def, int(r["dmg"]))
 	_blog("%s 命中 %s，造成 %d 点伤害%s。" % [String(att["name"]), String(def["name"]), dmg, "（暴击！）" if bool(r["crit"]) else ""])
-	# 受击位移表现（程序位移，GDD 第六章）
-	var tw := create_tween()
-	var ox := tex.position.x
-	tw.tween_property(tex, "position:x", ox + (14.0 if not bool(def["is_enemy"]) else -14.0), 0.07)
-	tw.tween_property(tex, "position:x", ox, 0.12)
+	_queue_strike(tex, "-%d" % dmg, bool(r["crit"]))
 	# 天赋连击
 	var ap: Dictionary = att["pet"]
 	if String(GameData.SPECIES[ap["species"]]["talent"]) == "lianji" and int(def["hp"]) > 0:
@@ -2916,6 +3032,7 @@ func _apply_hit(att: Dictionary, def: Dictionary, tex: TextureRect) -> void:
 			if not bool(r2["miss"]):
 				var d2: int = int(round(float(r2["dmg"]) * 0.6))
 				d2 = _deal_damage(def, d2)
+				_queue_strike(tex, "-%d" % d2)
 				_blog("连击！追加一击 %d 点。" % d2)
 
 func _battle_round() -> void:
@@ -3054,6 +3171,7 @@ func _battle_apply_swap(np: Dictionary) -> void:
 	battle["swap_cd"] = 3
 	if bt_pet_tex:
 		bt_pet_tex.texture = pet_texture(np)
+		_set_pet_contrast(bt_pet_tex, np)
 	_blog("替换！%s 上场（%s 回到辅助位，保留各自本场状态）。" % [String(np["name"]), String(me_pet["name"])])
 	_battle_sync_ui()
 	_publish_qa_hook()
@@ -3165,6 +3283,7 @@ func _battle_win() -> void:
 		pity["book_miss"] = int(pity["book_miss"]) + 1
 	candidate["pity"] = pity
 	var message := "胜利！%s 获得经验 %d。掉落：%s %s" % [String(pet["name"]), xp_gain, "、".join(drops) if drops.size() > 0 else "无", " ".join(msgs)]
+	battle["victory"] = true
 	_settle_battle(candidate, message)
 
 func _battle_lose() -> void:
@@ -3190,6 +3309,10 @@ func _commit_battle_result() -> void:
 	if State.commit_transaction(battle["settlement"]):
 		battle.erase("settlement")
 		_blog(battle["result_text"])
+		if battle.get("victory", false):
+			Fx.burst(bt_pet_tex, icon_tex("ic-07"), GOLD, 15)
+			if bt_log:
+				bt_log.add_theme_color_override("font_color", GOLD)
 		bt_end_btn.text = "返回探索"
 	else:
 		_notify_save_result(false)
@@ -3207,8 +3330,9 @@ func _build_dex() -> void:
 	var s := make_screen()
 	screens["dex"] = s
 	bg_image(s, "BG-02")
-	var back := btn("← 返回小屋", 150)
+	var back := reading_button("← 返回小屋", 150)
 	back.position = Vector2(20, 8)
+	back.z_index = 1
 	back.pressed.connect(func() -> void: show_screen("home"))
 	s.add_child(back)
 	_reading_paper(s)
@@ -3272,7 +3396,9 @@ func _coat_tile(fill: Color) -> StyleBoxFlat:
 	tile.set_corner_radius_all(5)
 	tile.content_margin_left = 10
 	tile.content_margin_right = 10
-	tile.content_margin_top = 6
+	tile.content_margin_top = 130
+	tile.set_border_width_all(2)
+	tile.border_color = fill.lightened(0.19)
 	tile.content_margin_bottom = 6
 	return tile
 
@@ -3306,6 +3432,10 @@ func _refresh_dex() -> void:
 		explore.pressed.connect(show_screen.bind("explore"))
 		dex_body.add_child(explore)
 	var lit_cell := _coat_tile(Color("#21463f"))
+	var forms := {}
+	for pet in State.pets():
+		if int(pet.get("stage", 1)) >= 2:
+			forms["%s:%s" % [pet.species, pet.coat]] = pet
 	var open_cell := _coat_tile(Color("#223047"))
 	var legend := HFlowContainer.new()
 	legend.add_theme_constant_override("h_separation", 24)
@@ -3333,7 +3463,20 @@ func _refresh_dex() -> void:
 			cell.add_theme_stylebox_override("normal", lit_cell if dex.has(key) else open_cell)
 			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			cell.custom_minimum_size = Vector2(240, 0)
+			cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			grid.add_child(cell)
+			var art := TextureRect.new()
+			art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			art.texture = pet_texture(forms[key]) if forms.has(key) else load_tex(PET_DIR + c["pack"] + ".png")
+			art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			cell.add_child(art)
+			art.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+			art.offset_top = 6
+			art.offset_bottom = 124
+			if not dex.has(key):
+				art.self_modulate = Color(0.74, 0.82, 0.94, 0.65)
+			_set_pet_contrast(art, {"coat": c["slug"]})
 		dex_body.add_child(grid)
 	# 变异专区（无变异时也保留标题，避免标题空许）
 	var vars: Array = []
@@ -3360,8 +3503,9 @@ func _build_commission() -> void:
 	var s := make_screen()
 	screens["commission"] = s
 	bg_image(s, "BG-03")
-	var back := btn("← 返回小屋", 150)
+	var back := reading_button("← 返回小屋", 150)
 	back.position = Vector2(20, 8)
+	back.z_index = 1
 	back.pressed.connect(func() -> void: show_screen("home"))
 	s.add_child(back)
 	com_body = _reading_page(s)
@@ -3475,7 +3619,7 @@ func _build_credits() -> void:
 	v.add_theme_constant_override("separation", 10)
 	credits_layer.add_child(v)
 	v.add_child(lbl("样本照片致谢", 26, Color(1.0, 0.85, 0.4)))
-	var intro := "演示用样本照片全部来自 Wikimedia Commons，许可为 CC BY、CC BY-SA 或公有领域。作者与许可按来源页面登记；完整链接见致谢清单。\n引擎：Godot 4.4.1（MIT）。字体：Noto Sans SC 子集（OFL 1.1）。识别演示：Kimi（Moonshot AI），经 Cloudflare Workers 转发。详仓 docs/THIRD-PARTY.md 与 LICENSE。"
+	var intro := "演示用样本照片全部来自 Wikimedia Commons，许可为 CC BY、CC BY-SA 或公有领域。作者与许可按来源页面登记；完整链接见致谢清单。\n引擎：Godot 4.4.1（MIT）。字体：Noto Sans SC 子集（OFL 1.1）。识别演示：Kimi（Moonshot AI），经 Cloudflare Workers 发给识别服务。详仓 docs/THIRD-PARTY.md 与 LICENSE。"
 	var credits = _load_sample_credits()
 	if typeof(credits) == TYPE_DICTIONARY and String(credits.get("intro", "")) != "":
 		intro = String(credits["intro"])
@@ -3733,14 +3877,15 @@ func _confirm_reset(clear_uploads: bool) -> void:
 	dim.color = Color(0, 0, 0, 0.7)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(center)
+	var panel := panel_box(center, Vector2.ZERO, Vector2.ZERO)
+	panel.custom_minimum_size.x = minf(560.0, size.x - 60)
 	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_CENTER)
-	box.offset_left = -260
-	box.offset_right = 260
-	box.offset_top = -120
-	box.offset_bottom = 120
-	box.add_theme_constant_override("separation", 10)
-	layer.add_child(box)
+	box.add_theme_constant_override("separation", 18)
+	panel.add_child(box)
+	box.add_child(reading_label("重置存档", 24, CORAL))
 	var msg := "确认重置存档？进度将不可恢复。"
 	if clear_uploads:
 		msg += "\n将同时删除已上传的照片。"
@@ -3754,6 +3899,7 @@ func _confirm_reset(clear_uploads: bool) -> void:
 	no.pressed.connect(func() -> void: layer.queue_free())
 	row.add_child(no)
 	var yes := reading_button("确认重置", 200)
+	PixelUI.button(yes, Color("773847"), CORAL)
 	yes.pressed.connect(func() -> void:
 		layer.queue_free()
 		if not State.reset_game(clear_uploads):

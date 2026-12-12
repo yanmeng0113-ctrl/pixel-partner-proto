@@ -1,9 +1,8 @@
-# 《像素拍档》样本照片来源清单（SOURCES）
+# 《像素拍档》样本照片来源清单
 
-用途：仅作游戏开发测试/演示样本。共 19 张，全部来自 Wikimedia Commons（开放许可）。
-方法说明：Openverse API 本机出口被 Cloudflare 拦截（403），故全量改走任务允许的备选 Wikimedia Commons API；每张均按确切 File 标题调用 `action=query&prop=imageinfo&iiprop=url` 取原图直链下载，未用搜索缩略图猜 URL。每张下载后经 `file` 命令＋ Python PIL 复核（JPEG、尺寸、体积 >20KB、sha256 互不重复），并逐张目检图片实际内容与物种/花色一致后才登记。本地文件为原图等比缩放版（最长边 ≤1920px，JPEG 质量 88），原图直链见下表。
+试玩库共 31 张，覆盖 9 个物种的 31 组花色。照片来自 Wikimedia Commons，原作者和许可取自 imageinfo.extmetadata。照片各自遵循下表所列许可，许可全文链接见 [样本致谢](CREDITS.md)。
 
-作者取自 Wikimedia Commons `imageinfo.extmetadata.Artist`（2026-12-03 查询）。游戏内「样本致谢」、`game/samples/credits.json` 与 `docs/CREDITS.md` 使用同一份名单。本清单只登记当前试玩样本库（`game/samples/index.json`）中的 19 张。
+前 19 张于 2026-12-03 查询并等比缩放。后 12 张于 2026-12-12 查询，使用 Commons 提供的 330 像素宽等比缩略图，保留原图直链。样本用于演示，不作为模型识别准确率的证据。
 
 | 文件名 | 物种/花色 | 作者 | 来源页面 URL | 原图直链 | 许可 |
 |---|---|---|---|---|---|
@@ -26,5 +25,17 @@
 | sample_goldfish_01.jpg（纠错替换） | 其他 / 金鱼 | Kolforn (Kolforn) | https://commons.wikimedia.org/wiki/File:2018-05-13_Goldfish,_Cromer,_Norfolk_(2).JPG | https://upload.wikimedia.org/wikipedia/commons/1/14/2018-05-13_Goldfish%2C_Cromer%2C_Norfolk_%282%29.JPG | CC BY-SA 4.0 |
 | sample_koi_01.jpg（纠错替换） | 其他 / 鲤鱼（锦鲤） | JanRehschuh | https://commons.wikimedia.org/wiki/File:Koi_2010-08-29_Pond_Teich_IMG_9122.JPG | https://upload.wikimedia.org/wikipedia/commons/f/fa/Koi_2010-08-29_Pond_Teich_IMG_9122.JPG | CC BY-SA 3.0 |
 | sample_frog_01.jpg（纠错替换） | 其他 / 青蛙 | Ryan Hodnett | https://commons.wikimedia.org/wiki/File:Green_Frog_(Lithobates_clamitans)_-_Guelph,_Ontario_03.jpg | https://upload.wikimedia.org/wikipedia/commons/6/6e/Green_Frog_%28Lithobates_clamitans%29_-_Guelph%2C_Ontario_03.jpg | CC BY-SA 4.0 |
+| sample_cat_orangewhite_01.jpg | 猫 / 橘白双色 | Keren Dvir | https://commons.wikimedia.org/wiki/File:Ginger_cat_smelling_something.jpg | https://upload.wikimedia.org/wikipedia/commons/4/41/Ginger_cat_smelling_something.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original | CC BY-SA 4.0 |
+| sample_cat_cow_01.jpg | 猫 / 黑白双色（奶牛） | MariateresaScannicchio | https://commons.wikimedia.org/wiki/File:Bicolor_cat_-_Black_and_White.jpg | https://upload.wikimedia.org/wikipedia/commons/9/95/Bicolor_cat_-_Black_and_White.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original | CC BY-SA 4.0 |
+| sample_cat_blue_01.jpg | 猫 / 蓝灰（英短） | Hedvika.lavickova | https://commons.wikimedia.org/wiki/File:Blue_shorthair_british_cat.jpg | https://upload.wikimedia.org/wikipedia/commons/1/1c/Blue_shorthair_british_cat.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original | CC BY-SA 4.0 |
+| sample_cat_bluewhite_01.jpg | 猫 / 蓝白双色（英短） | Annette Scheel | https://commons.wikimedia.org/wiki/File:Daliawi.JPG | https://upload.wikimedia.org/wikipedia/commons/d/d7/Daliawi.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original | CC BY-SA 3.0 |
+| sample_cat_silvertabby_01.jpg | 猫 / 银虎斑（美短） | Tomo | https://commons.wikimedia.org/wiki/File:American_shorthair_blotched_tabby.jpg | https://upload.wikimedia.org/wikipedia/commons/4/43/American_shorthair_blotched_tabby.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original | CC BY 2.0 |
+| sample_cat_tortoiseshell_01.jpg | 猫 / 玳瑁 | Ivanhercaz | https://commons.wikimedia.org/wiki/File:Kira,_a_tortoise_shell_cat.jpg | https://upload.wikimedia.org/wikipedia/commons/1/1e/Kira%2C_a_tortoise_shell_cat.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original | CC BY-SA 4.0 |
+| sample_cat_ragdoll_01.jpg | 猫 / 重点色带白（布偶） | MOZZILAND | https://commons.wikimedia.org/wiki/File:Ragdoll_bicolor_blue_gatil_mozziland_portugal.jpg | https://upload.wikimedia.org/wikipedia/commons/8/8a/Ragdoll_bicolor_blue_gatil_mozziland_portugal.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original | CC BY-SA 4.0 |
+| sample_dog_blacklab_01.jpg | 狗 / 纯黑（拉布拉多） | OleKD | https://commons.wikimedia.org/wiki/File:Labrador_Retriever_Dog.jpg | https://upload.wikimedia.org/wikipedia/commons/b/b4/Labrador_Retriever_Dog.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original | CC BY-SA 4.0 |
+| sample_dog_bichon_01.jpg | 狗 / 纯白（比熊） | TudorTulok | https://commons.wikimedia.org/wiki/File:Cheerful_Bichon_Frise.jpg | https://upload.wikimedia.org/wikipedia/commons/c/c1/Cheerful_Bichon_Frise.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original | CC BY-SA 4.0 |
+| sample_dog_bernese_01.jpg | 狗 / 三色（伯恩山） | FriendlyToaster | https://commons.wikimedia.org/wiki/File:3-BerneseMountainDogInGrass.jpg | https://upload.wikimedia.org/wikipedia/commons/c/cc/3-BerneseMountainDogInGrass.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original | CC BY 4.0 |
+| sample_dog_frenchie_01.jpg | 狗 / 奶油色（法斗） | tanakawho | https://commons.wikimedia.org/wiki/File:Cream_French_Bulldog.jpg | https://upload.wikimedia.org/wikipedia/commons/a/ac/Cream_French_Bulldog.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original | CC BY 2.0 |
+| sample_dog_chocolab_01.jpg | 狗 / 巧克力色（拉布拉多） | Rob Hanson | https://commons.wikimedia.org/wiki/File:Labrador_Retriever_chocolate_Hershey_sit_(cropped).jpg | https://upload.wikimedia.org/wikipedia/commons/9/9a/Labrador_Retriever_chocolate_Hershey_sit_%28cropped%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original | CC BY 2.0 |
 
 纠错记录：第一轮中 sample_cat_black_01.jpg 与 sample_cat_white_01.jpg 曾误下为同一张人物照片（王室家庭照，两文件 sha256 相同），已分别替换为真正的纯黑猫（File:Black cat lying on a blue bed quilt.jpg，CC BY 4.0）与纯白猫（File:White cat on concrete stairs - 01.jpg，CC BY 4.0）；sample_cat_siamese_01.jpg 曾误下为石像，已替换为巧克力重点色暹罗猫侧面站立照（File:Siamese cat, chocolate point.jpg，CC BY-SA 4.0）；sample_koi_01.jpg 曾为鱼群俯拍，已替换为单只橙色锦鲤水中侧面游姿照（File:Koi 2010-08-29 Pond Teich IMG 9122.JPG，CC BY-SA 3.0）；三花、青蛙、金鱼、乌龟四张亦经目检发现不符（人物/文物/插图/多只混杂）一并替换；哈士奇原缺失，已补齐（File:3218-siberian-husky-dog (19881570453).jpg，CC BY 2.0）；sample_pigeon_01.jpg 原为群鸽前景照，已替换为单只侧身站立、背景无人的原鸽照片（File:Columba livia Luc Viatour.jpg，CC BY-SA 3.0）。

@@ -106,7 +106,7 @@ func _check_existing_credits() -> void:
 	_check(main.credits_layer.visible, "existing credits entry opens its page")
 	var credits: Dictionary = main._load_sample_credits()
 	var items: Array = credits.get("items", [])
-	_check(items.size() == 19, "credits retain all 19 sample photos")
+	_check(items.size() == 31, "credits retain all 31 sample photos")
 	var rows := _nodes(main.credits_layer, "Label")
 	for item in items:
 		var found := false
@@ -421,8 +421,48 @@ func _check_commission_samples() -> void:
 		main.sample_entries = entries
 	_check(S().data == before, "recommendations do not grant rewards or change the pet")
 
+func _check_gallery_and_home() -> void:
+	for viewport in [Vector2i(320, 568), Vector2i(390, 780), Vector2i(430, 932)]:
+		await _resize_css(viewport)
+		main.show_screen("home")
+		await _settle()
+		_check(main.home_shortcuts.columns == 2, "two home shortcuts per row")
+		for action in main.home_buttons:
+			_fits_width(action, main.home_scroll.get_global_rect(), "home " + action.text)
+			_check(_css_rect(action).size.y >= 43.9 and action.icon != null, "touch and icon " + action.text)
+		main.show_screen("capture")
+		main._cap_show_samples()
+		await _settle()
+		var grid: GridContainer = main.cap_samples_grid
+		_check(grid.columns == 2 and grid.get_child_count() == 31, "all samples in mobile gallery")
+		_fits_width(grid, grid.get_parent().get_global_rect(), "sample gallery")
+		var back := _button(main.cap_stage, "← 返回")
+		_on_screen(back, "sample gallery back")
+		_check(grid.get_parent().get_global_rect().end.y <= back.get_global_rect().position.y, "sticky footer clears last photo")
+		await _resize_css(Vector2i(960, 540))
+		_check(grid.columns == 5, "same gallery reflows on rotation")
+		_fits_width(grid, grid.get_parent().get_global_rect(), "landscape gallery")
+	print("PASS home_gallery_touch_and_rotation")
+
 func _check_evolution_art() -> void:
 	await _resize(Vector2i(720, 1280))
+	var artwork := {}
+	var samples := {}
+	for entry in main.sample_entries:
+		samples["%s:%s" % [entry.species, entry.coat]] = true
+	for species in GameData.COATS:
+		for coat in GameData.COATS[species]:
+			var key := "%s:%s" % [species, coat.slug]
+			var candidate := {"species": species, "coat": coat.slug, "stage": 1}
+			_check(samples.has(key), "licensed sample for " + key)
+			_check(main.pet_has_stage2_art(candidate), "evolution art for " + key)
+			for stage in [1, 2]:
+				candidate.stage = stage
+				var tex: Texture2D = main.pet_texture(candidate)
+				_check(tex.get_size() == Vector2(256, 256), "normalized canvas for " + key)
+				_check(not artwork.has(tex.resource_path), "unique sprite for " + key)
+				artwork[tex.resource_path] = true
+	_check(artwork.size() == 62 and samples.size() == 31, "complete sprite and sample library")
 	for coat in ["black", "orange"]:
 		var pet: Dictionary = S()._default_pet_template("qa_evolve")
 		pet["species"] = "cat"
@@ -434,14 +474,16 @@ func _check_evolution_art() -> void:
 		S().data["inventory"]["evo_mat"] = 20
 		main.show_screen("home")
 		await _settle()
-		var plate: Panel = main.home_pet_tex.get_node_or_null("ContrastPlate")
-		_check(plate != null and plate.visible == (coat == "black"), "contrast plate follows selected coat")
+		_check(main.home_scene.texture.resource_path.ends_with("BG-05.webp"), "home has a sunlit rug for dark coats")
+		_check(main.home_scene.get_global_rect().encloses(main.home_pet_tex.get_global_rect()), "home sprite fits room")
 		main.show_screen("petcare")
 		await _settle()
+		var plate: Panel = main.care_hero_tex.get_node_or_null("ContrastPlate")
+		_check(plate != null and plate.visible == (coat == "black"), "dark card contrast follows selected coat")
 		main._evolve()
 		await _settle()
 		var images := _nodes(main.care_body, "TextureRect")
-		_check(images.size() == (1 if coat == "black" else 2), "only show distinct evolution art for " + coat)
+		_check(images.size() == 2 and images[0].texture != images[1].texture, "distinct evolution art for " + coat)
 		for picture in images:
 			_fits_width(picture, main.care_scroll.get_global_rect(), "evolution art " + coat)
 		var lines := PackedStringArray()
@@ -449,7 +491,7 @@ func _check_evolution_art() -> void:
 			lines.append(item.text)
 		var copy := "\n".join(lines)
 		_check(copy.contains("战力") and copy.contains("HP") and copy.count("→") >= 2, "evolution shows old and new stats")
-		_check(copy.contains("暂用一段形象") == (coat == "black") and copy.count("已进阶") == 1, "art and talent captions match actual state")
+		_check(not copy.contains("暂用一段形象") and copy.count("已进阶") == 1, "art and talent captions match actual state")
 
 func _run() -> void:
 	create_timer(40.0).timeout.connect(func() -> void:
@@ -498,6 +540,7 @@ func _run() -> void:
 	await _rotation_preserves_confirmation()
 	await _rotation_preserves_result()
 	await _scaled_confirmation_readability()
+	await _check_gallery_and_home()
 	await _check_evolution_art()
 	finished = true
 	main.queue_free()

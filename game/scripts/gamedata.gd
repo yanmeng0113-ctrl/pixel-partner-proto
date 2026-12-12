@@ -63,7 +63,7 @@ const COATS := {
 	"koi":     [{"slug": "koi", "name": "红白锦鲤", "pack": "PS-07", "pattern": true, "features": ["红白斑纹", "口边短须", "长身流线"]}],
 }
 
-# 二段进化形素材包（按 物种+花色slug 查；缺包时回退一段图并在报告中列为桩）
+# 二段进化形素材包（按物种与花色查找，全 31 组独立资源）
 const COAT_STAGE2 := {
 	"cat:orange": "PE-01",
 	"dog:golden": "PE-02",
@@ -74,6 +74,28 @@ const COAT_STAGE2 := {
 	"goldfish:goldfish": "PE-07",
 	"pigeon:pigeon": "PE-08",
 	"frog:frog": "PE-09",
+	"cat:tabby": "PE-10",
+	"cat:black": "PE-11",
+	"cat:white": "PE-12",
+	"cat:orangewhite": "PE-13",
+	"cat:cow": "PE-14",
+	"cat:blue": "PE-15",
+	"cat:bluewhite": "PE-16",
+	"cat:silvertabby": "PE-17",
+	"cat:calico": "PE-18",
+	"cat:tortoiseshell": "PE-19",
+	"cat:siamese": "PE-20",
+	"cat:ragdoll": "PE-21",
+	"dog:yellowlab": "PE-22",
+	"dog:blacklab": "PE-23",
+	"dog:bichon": "PE-24",
+	"dog:bordercollie": "PE-25",
+	"dog:husky": "PE-26",
+	"dog:bernese": "PE-27",
+	"dog:shiba": "PE-28",
+	"dog:dalmatian": "PE-29",
+	"dog:frenchie": "PE-30",
+	"dog:chocolab": "PE-31",
 }
 
 # 天赋技（物种绑定，自动生效；二段进阶强化）
