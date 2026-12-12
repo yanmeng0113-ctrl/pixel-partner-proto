@@ -11,6 +11,8 @@
 
 ## 仓库内容
 
+美术资源与演示照片见[伙伴与场景清单](docs/MANIFEST-companions.md)和[作者与许可](docs/CREDITS.md)。31 种花色各有原形、成熟形与对应样本。
+
 | 路径 | 内容 |
 |---|---|
 | `game/` | Godot 工程：脚本、Web 壳、`assets/`、`samples/`、简体子集字体 `NotoSansSC-Subset.otf` + OFL |

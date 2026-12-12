@@ -93,5 +93,65 @@
   "file": "sample_turtle_01.jpg",
   "species": "turtle",
   "coat": "turtle"
+ },
+ {
+  "file": "sample_cat_orangewhite_01.jpg",
+  "species": "cat",
+  "coat": "orangewhite"
+ },
+ {
+  "file": "sample_cat_cow_01.jpg",
+  "species": "cat",
+  "coat": "cow"
+ },
+ {
+  "file": "sample_cat_blue_01.jpg",
+  "species": "cat",
+  "coat": "blue"
+ },
+ {
+  "file": "sample_cat_bluewhite_01.jpg",
+  "species": "cat",
+  "coat": "bluewhite"
+ },
+ {
+  "file": "sample_cat_silvertabby_01.jpg",
+  "species": "cat",
+  "coat": "silvertabby"
+ },
+ {
+  "file": "sample_cat_tortoiseshell_01.jpg",
+  "species": "cat",
+  "coat": "tortoiseshell"
+ },
+ {
+  "file": "sample_cat_ragdoll_01.jpg",
+  "species": "cat",
+  "coat": "ragdoll"
+ },
+ {
+  "file": "sample_dog_blacklab_01.jpg",
+  "species": "dog",
+  "coat": "blacklab"
+ },
+ {
+  "file": "sample_dog_bichon_01.jpg",
+  "species": "dog",
+  "coat": "bichon"
+ },
+ {
+  "file": "sample_dog_bernese_01.jpg",
+  "species": "dog",
+  "coat": "bernese"
+ },
+ {
+  "file": "sample_dog_frenchie_01.jpg",
+  "species": "dog",
+  "coat": "frenchie"
+ },
+ {
+  "file": "sample_dog_chocolab_01.jpg",
+  "species": "dog",
+  "coat": "chocolab"
  }
 ]

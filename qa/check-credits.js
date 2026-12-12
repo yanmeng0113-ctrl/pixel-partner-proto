@@ -119,13 +119,26 @@ const items = credits.items;
 const creditFiles = items.map((it) => String(it.file || ""));
 const indexFiles = index.map((it) => String(it.file || ""));
 
-if (items.length !== 19) {
-  fail(`credits.json 应为 19 条，实际 ${items.length}`);
+if (items.length !== 31) {
+  fail(`credits.json 应为 31 条，实际 ${items.length}`);
 }
-if (index.length !== 19) {
-  fail(`index.json 应为 19 条，实际 ${index.length}`);
+if (index.length !== 31) {
+  fail(`index.json 应为 31 条，实际 ${index.length}`);
 }
 
+const coats = new Set(index.map(sample => sample.species + ":" + sample.coat));
+if (coats.size !== index.length) fail("同一物种花色重复登记");
+const hashes = new Set();
+for (const file of indexFiles) {
+  if (!/^sample_[a-z_0-9]+\.jpg$/.test(file)) fail("非法样本路径 " + file);
+  else {
+    const bytes = fs.readFileSync(path.join(ROOT, "game", "samples", file));
+    if (bytes.readUInt16BE(0) !== 0xffd8) fail("非 JPEG 样本 " + file);
+    const hash = require("node:crypto").createHash("sha256").update(bytes).digest("hex");
+    if (hashes.has(hash)) fail("重复样本内容 " + file);
+    hashes.add(hash);
+  }
+}
 const creditSet = new Set(creditFiles);
 const indexSet = new Set(indexFiles);
 for (const f of indexSet) {
@@ -176,8 +189,8 @@ items.forEach((it, i) => {
   }
 });
 
-if (!sourcesRaw.includes("共 19 张")) {
-  fail("docs/SAMPLE-SOURCES.md 应写明「共 19 张」");
+if (!sourcesRaw.includes("共 31 张")) {
+  fail("docs/SAMPLE-SOURCES.md 应写明「共 31 张」");
 }
 if (sourcesRaw.includes("共 20 张")) {
   fail("docs/SAMPLE-SOURCES.md 仍写着「共 20 张」");
@@ -205,7 +218,7 @@ function finish() {
     for (const e of errors) console.error("- " + e);
     process.exit(1);
   }
-  console.log("qa/check-credits.js 通过：19 张样本与 credits.json、SAMPLE-SOURCES.md、docs/CREDITS.md 一致。");
+  console.log("qa/check-credits.js 通过：31 张样本与 credits.json、SAMPLE-SOURCES.md、docs/CREDITS.md 一致。");
   process.exit(0);
 }
 

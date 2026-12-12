@@ -173,6 +173,114 @@
       "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
       "source": "https://commons.wikimedia.org/wiki/File:Green_Frog_(Lithobates_clamitans)_-_Guelph,_Ontario_03.jpg",
       "in_sample_library": true
+    },
+    {
+      "file": "sample_cat_orangewhite_01.jpg",
+      "label": "猫 / 橘白双色",
+      "author": "Keren Dvir",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "source": "https://commons.wikimedia.org/wiki/File:Ginger_cat_smelling_something.jpg",
+      "in_sample_library": true
+    },
+    {
+      "file": "sample_cat_cow_01.jpg",
+      "label": "猫 / 黑白双色（奶牛）",
+      "author": "MariateresaScannicchio",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "source": "https://commons.wikimedia.org/wiki/File:Bicolor_cat_-_Black_and_White.jpg",
+      "in_sample_library": true
+    },
+    {
+      "file": "sample_cat_blue_01.jpg",
+      "label": "猫 / 蓝灰（英短）",
+      "author": "Hedvika.lavickova",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "source": "https://commons.wikimedia.org/wiki/File:Blue_shorthair_british_cat.jpg",
+      "in_sample_library": true
+    },
+    {
+      "file": "sample_cat_bluewhite_01.jpg",
+      "label": "猫 / 蓝白双色（英短）",
+      "author": "Annette Scheel",
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "source": "https://commons.wikimedia.org/wiki/File:Daliawi.JPG",
+      "in_sample_library": true
+    },
+    {
+      "file": "sample_cat_silvertabby_01.jpg",
+      "label": "猫 / 银虎斑（美短）",
+      "author": "Tomo",
+      "license": "CC BY 2.0",
+      "license_url": "https://creativecommons.org/licenses/by/2.0/",
+      "source": "https://commons.wikimedia.org/wiki/File:American_shorthair_blotched_tabby.jpg",
+      "in_sample_library": true
+    },
+    {
+      "file": "sample_cat_tortoiseshell_01.jpg",
+      "label": "猫 / 玳瑁",
+      "author": "Ivanhercaz",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "source": "https://commons.wikimedia.org/wiki/File:Kira,_a_tortoise_shell_cat.jpg",
+      "in_sample_library": true
+    },
+    {
+      "file": "sample_cat_ragdoll_01.jpg",
+      "label": "猫 / 重点色带白（布偶）",
+      "author": "MOZZILAND",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "source": "https://commons.wikimedia.org/wiki/File:Ragdoll_bicolor_blue_gatil_mozziland_portugal.jpg",
+      "in_sample_library": true
+    },
+    {
+      "file": "sample_dog_blacklab_01.jpg",
+      "label": "狗 / 纯黑（拉布拉多）",
+      "author": "OleKD",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "source": "https://commons.wikimedia.org/wiki/File:Labrador_Retriever_Dog.jpg",
+      "in_sample_library": true
+    },
+    {
+      "file": "sample_dog_bichon_01.jpg",
+      "label": "狗 / 纯白（比熊）",
+      "author": "TudorTulok",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "source": "https://commons.wikimedia.org/wiki/File:Cheerful_Bichon_Frise.jpg",
+      "in_sample_library": true
+    },
+    {
+      "file": "sample_dog_bernese_01.jpg",
+      "label": "狗 / 三色（伯恩山）",
+      "author": "FriendlyToaster",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "source": "https://commons.wikimedia.org/wiki/File:3-BerneseMountainDogInGrass.jpg",
+      "in_sample_library": true
+    },
+    {
+      "file": "sample_dog_frenchie_01.jpg",
+      "label": "狗 / 奶油色（法斗）",
+      "author": "tanakawho",
+      "license": "CC BY 2.0",
+      "license_url": "https://creativecommons.org/licenses/by/2.0/",
+      "source": "https://commons.wikimedia.org/wiki/File:Cream_French_Bulldog.jpg",
+      "in_sample_library": true
+    },
+    {
+      "file": "sample_dog_chocolab_01.jpg",
+      "label": "狗 / 巧克力色（拉布拉多）",
+      "author": "Rob Hanson",
+      "license": "CC BY 2.0",
+      "license_url": "https://creativecommons.org/licenses/by/2.0/",
+      "source": "https://commons.wikimedia.org/wiki/File:Labrador_Retriever_chocolate_Hershey_sit_(cropped).jpg",
+      "in_sample_library": true
     }
   ]
 }

@@ -208,15 +208,18 @@ func _check_collection_goals() -> bool:
 	await _settle()
 	if not _check(main.current_screen == "capture" and main.cap_photo_ref == "res://samples/" + String(next.file) and _button(main.cap_stage, CONFIRM_TEXT) != null, "suggested sample opens normal confirmation"):
 		return false
+	# Simulate an old partial library. All 31 samples now cover the entire dex.
+	var all_samples: Array = main.sample_entries
+	main.sample_entries = all_samples.slice(0, 19)
 	for entry in main.sample_entries:
 		st.data.dex["%s:%s" % [entry.species, entry.coat]] = true
 	main.show_screen("dex")
 	await _settle()
 	if not await _press(main.dex_body, "去拍照收服") or not _check(main.current_screen == "capture", "sample library complete leads to capture"):
 		return false
-	for sid in GAME_DATA.COATS:
-		for coat in GAME_DATA.COATS[sid]:
-			st.data.dex["%s:%s" % [sid, coat.slug]] = true
+	main.sample_entries = all_samples
+	for entry in main.sample_entries:
+		st.data.dex["%s:%s" % [entry.species, entry.coat]] = true
 	main.show_screen("dex")
 	await _settle()
 	if not await _press(main.dex_body, "去探索") or not _check(main.current_screen == "explore", "full collection opens exploration"):
