@@ -6,8 +6,9 @@ function makeSegmentLoader(manifest) {
     typeof Blob !== 'undefined' && typeof Blob.prototype.stream === 'function' &&
     typeof AbortController === 'function' && typeof crypto !== 'undefined' && crypto.subtle;
 
-  async function getPart(hash, retry) {
+  async function getPart(hash, retry, active) {
     const abort = new AbortController();
+    active.add(abort);
     const timer = setTimeout(() => abort.abort(), 30000);
     try {
       const response = await fetch('parts/' + hash + '.bin', {
@@ -22,6 +23,7 @@ function makeSegmentLoader(manifest) {
       return bytes;
     } finally {
       clearTimeout(timer);
+      active.delete(abort);
     }
   }
 
@@ -29,13 +31,18 @@ function makeSegmentLoader(manifest) {
     const info = manifest[file];
     if (!supported || !info || fallback.has(file)) return original();
     const buffers = [];
+    const active = new Set();
     let pending = 0;
     let received = 0;
     async function download() {
       while (pending < info.parts.length && !fallback.has(file)) {
         const i = pending++;
         const hash = info.parts[i];
-        const bytes = await getPart(hash, false).catch(() => getPart(hash, true));
+        const bytes = await getPart(hash, false, active).catch(error => {
+          if (fallback.has(file)) throw error;
+          return getPart(hash, true, active);
+        });
+        if (fallback.has(file)) return;
         buffers[i] = bytes;
         received += bytes.byteLength;
         progress.loaded = Math.floor(progress.total * received / info.bytes);
@@ -56,6 +63,8 @@ function makeSegmentLoader(manifest) {
     return assemble().catch(() => {
       // Old browsers, missing assets or cache failures still have the original URL.
       fallback.add(file);
+      // Cancel this file's other fetches before the full download competes with them.
+      for (const request of active) request.abort();
       return original();
     });
   };
