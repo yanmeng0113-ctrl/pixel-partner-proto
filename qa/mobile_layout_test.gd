@@ -337,8 +337,13 @@ func _rotation_preserves_confirmation() -> void:
 	main.cap_ai_coat = "tabby"
 	main.cap_unverified = false
 	main.cap_upload_bytes = FileAccess.get_file_as_bytes("res://samples/" + SAMPLE_FILE)
+	main.cap_recog_features = ["橘色毛发", "尖耳朵", "长胡须", "猫🐾"]
 	main._cap_show_confirm()
 	await _settle()
+	var details := String(main.cap_feat_label.text)
+	_check(details.contains("橘色毛发") and details.contains("尖耳") and details.contains("长须"), "real recognition features remain readable in the shipped font")
+	_check(not details.contains("朵") and not details.contains("胡") and not details.contains("🐾"), "no missing glyphs in recognized features")
+	_check(main.cap_recog_features[1] == "尖耳朵", "display fallback must leave recognition data unchanged")
 	var choice: ItemList = main.cap_coat_opt
 	for index in choice.item_count:
 		if String(choice.get_item_metadata(index)) == "black":
