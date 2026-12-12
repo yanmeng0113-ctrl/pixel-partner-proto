@@ -24,6 +24,12 @@ body {
 #canvas:focus {
 	outline: none;
 }
+#canvas.pp-scaled {
+	position: fixed;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+}
 /* iOS Safari: WebGL canvas keeps eating touches above HTML overlays unless blocked. */
 #canvas.pp-overlay-block {
 	pointer-events: none !important;
@@ -96,6 +102,7 @@ body {
 	transition: opacity .35s;
 }
 #pp-boot h1 { font-size: 22px; margin: 0; color: #ffd27a; }
+#pp-boot.pp-graphics-lost { z-index: 10100; }
 #pp-boot p { margin: 0; font-size: 15px; line-height: 1.5; max-width: 28em; opacity: .9; }
 #pp-bar { width: min(420px, 86vw); height: 14px; background: #243049; border-radius: 8px; overflow: hidden; }
 #pp-bar > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #6aa8ff, #9b7bff); transition: width .2s; }
@@ -302,8 +309,8 @@ $GODOT_HEAD_INCLUDE
 	<div id="status-notice"></div>
 </div>
 <div id="pp-boot">
-	<h1>《像素拍档》加载中</h1>
-	<p>首次进入需要下载游戏资源，建议使用 Wi-Fi。</p>
+	<h1 id="pp-boot-title">《像素拍档》加载中</h1>
+	<p id="pp-boot-hint">首次进入需要下载游戏资源，建议使用 Wi-Fi。</p>
 	<div id="pp-bar"><i id="pp-bar-fill"></i></div>
 	<div id="pp-status">准备中…</div>
 	<p id="pp-gl" class="pp-warn" hidden>当前环境缺少 WebGL2，无法运行本游戏（这是浏览器/环境限制，不是资源下载失败）。请换用较新的 Chrome / Safari / Edge，或在支持 WebGL2 的设备上打开。</p>
@@ -418,14 +425,90 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 	const failEl = document.getElementById('pp-fail');
 	const glEl = document.getElementById('pp-gl');
 	const retry = document.getElementById('pp-boot-retry');
+	const canvas = document.getElementById('canvas');
 	retry.addEventListener('click', () => window.location.reload());
 
 	let initializing = true;
 	let statusMode = '';
 	let bootFailed = false;
 	let gameStarted = false;
+	let startedAt = 0;
+	let interacted = false;
+	const markInteraction = () => { interacted = true; };
+	window.addEventListener('pointerdown', markInteraction, {capture: true, once: true});
+	window.addEventListener('keydown', markInteraction, {capture: true, once: true});
 	let retryTimer;
 	let downloaded = 0;
+	let graphicsLost = false;
+	const graphicsKey = 'pp-graphics-recovery';
+	let lowResolution = false;
+	try { lowResolution = window.sessionStorage.getItem(graphicsKey) === '1'; } catch (_) {}
+
+	// Godot 4.4.1 asks for a full DPR backing buffer. Its input code already
+	// maps CSS touch coordinates to the actual buffer dimensions.
+	if (lowResolution || (window.devicePixelRatio > 2 && window.matchMedia('(pointer: coarse)').matches)) {
+		GODOT_CONFIG.canvasResizePolicy = 0;
+		canvas.classList.add('pp-scaled');
+		function sizeBuffer() {
+			const ratio = Math.min(window.devicePixelRatio || 1, lowResolution ? 1 : 2);
+			const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
+			const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
+			if (canvas.width !== width) canvas.width = width;
+			if (canvas.height !== height) canvas.height = height;
+		}
+		sizeBuffer();
+		window.addEventListener('resize', sizeBuffer);
+	}
+
+	canvas.addEventListener('webglcontextlost', (event) => {
+		event.preventDefault();
+		// The export template's later handler opens a blocking browser alert.
+		event.stopImmediatePropagation();
+		if (graphicsLost) return;
+		graphicsLost = true;
+		bootFailed = true;
+		clearTimeout(retryTimer);
+		const saveStatus = document.getElementById('pp-save-status');
+		const saveState = saveStatus.dataset.state;
+		const saveAtRisk = saveState === 'pending' || saveState === 'unconfirmed';
+		const duringStartup = !interacted && (!gameStarted || Date.now() - startedAt < 15000);
+		let recorded = false;
+		try {
+			window.sessionStorage.setItem(graphicsKey, '1');
+			recorded = true;
+		} catch (_) {}
+		const canRestart = duringStartup && recorded && !lowResolution;
+		if (canRestart && !saveAtRisk) {
+			window.location.reload();
+			return;
+		}
+		if (!boot.isConnected) document.body.appendChild(boot);
+		boot.classList.add('pp-graphics-lost');
+		boot.style.opacity = '1';
+		document.getElementById('pp-boot-title').textContent = '游戏画面已中断';
+		const hint = document.getElementById('pp-boot-hint');
+		hint.textContent = saveAtRisk
+			? '最近的进度还未确认保存，重新打开时会读取上一次已保存的进度。'
+			: '重新打开后会读取已保存的进度。';
+		document.getElementById('pp-bar').hidden = true;
+		statusEl.hidden = true;
+		failEl.hidden = true;
+		retry.hidden = false;
+		retry.focus();
+		// On a first visit the game saves its initial state as the first frame is drawn.
+		if (saveState === 'pending') {
+			const observer = new MutationObserver(() => {
+				const state = saveStatus.dataset.state;
+				if (state === 'pending') return;
+				observer.disconnect();
+				if (state === 'saved') {
+					hint.textContent = '进度已保存，重新打开后可以继续。';
+					if (canRestart && !interacted) window.location.reload();
+				}
+			});
+			observer.observe(saveStatus, {attributes: true, attributeFilter: ['data-state']});
+		}
+	}, true);
 
 	function waitForProgress() {
 		clearTimeout(retryTimer);
@@ -449,7 +532,7 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 	function hideBoot() {
 		if (!boot || bootFailed) return;
 		boot.style.opacity = '0';
-		setTimeout(function () { if (boot && boot.parentNode) boot.remove(); }, 400);
+		setTimeout(function () { if (!graphicsLost && boot.parentNode) boot.remove(); }, 400);
 	}
 
 	function setStatusMode(mode) {
@@ -479,6 +562,7 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 	}
 
 	function displayFailureNotice(err, allowRetry = true) {
+		if (graphicsLost) return;
 		if (retryTimer !== undefined) clearTimeout(retryTimer);
 		console.error(err);
 		let msg;
@@ -568,7 +652,9 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 				}
 			},
 		}).then(() => {
+			if (graphicsLost) return;
 			gameStarted = true;
+			startedAt = Date.now();
 			clearTimeout(retryTimer);
 			retry.hidden = true;
 			setStatusMode('hidden');
