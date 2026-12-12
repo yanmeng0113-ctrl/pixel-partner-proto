@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -46,6 +47,62 @@ TEMPLATES_DIR_NAME = "4.4.1.stable"
 # last megalean build and is no longer updated.
 MAX_FILE = 100 * 1024 * 1024
 MAX_PCK = 15 * 1024 * 1024
+PART_SIZE = 1024 * 1024
+LOAD_HOOK = "function loadFetch(file, tracker, fileSize, raw) {"
+
+
+def add_segment_loader(web: Path) -> None:
+    """Keep the stock files for fallback. Publish content-addressed gzip segments."""
+    js = web / "index.js"
+    engine = js.read_text(encoding="utf-8")
+    html = web / "index.html"
+    page = html.read_text(encoding="utf-8")
+    if engine.count(LOAD_HOOK) != 1 or page.count('src="index.js"') != 1:
+        raise ValueError("Unexpected Godot Web preloader or script tag")
+    parts = web / "parts"
+    parts.mkdir()
+    manifest = {}
+    for name in ("index.wasm", "index.pck"):
+        data = (web / name).read_bytes()
+        compressed = gzip.compress(data, compresslevel=9, mtime=0)
+        hashes = []
+        for start in range(0, len(compressed), PART_SIZE):
+            block = compressed[start:start + PART_SIZE]
+            key = hashlib.sha256(block).hexdigest()
+            (parts / f"{key}.bin").write_bytes(block)
+            hashes.append(key)
+        manifest[name] = {"bytes": len(compressed), "parts": hashes}
+    loader = Path(__file__).with_name("web_segments.js").read_text(encoding="utf-8")
+    wrapper = loader + "\nconst loadSegments = makeSegmentLoader(" + json.dumps(manifest) + ");\n" + """
+    function loadFetch(file, tracker, fileSize, raw) {
+        const progress = tracker[file] = { total: fileSize || 0, loaded: 0, done: false };
+        return loadSegments(file, progress, raw, () => loadWhole(file, tracker, fileSize, raw));
+    }
+    function loadWhole(file, tracker, fileSize, raw) {"""
+    js.write_text(engine.replace(LOAD_HOOK, wrapper), encoding="utf-8", newline="\n")
+    page = page.replace('src="index.js"', f'src="index.js?v={sha256(js)}"')
+    html.write_text(page, encoding="utf-8", newline="\n")
+    verify_segments(web)
+
+
+def verify_segments(web: Path) -> None:
+    js = web / "index.js"
+    match = re.search(r"const loadSegments = makeSegmentLoader\((\{.*\})\);", js.read_text(encoding="utf-8"))
+    if not match or f'src="index.js?v={sha256(js)}"' not in (web / "index.html").read_text(encoding="utf-8"):
+        raise ValueError("Missing or stale segment loader")
+    manifest = json.loads(match.group(1))
+    for name in ("index.wasm", "index.pck"):
+        blocks = []
+        for key in manifest[name]["parts"]:
+            if not re.fullmatch("[0-9a-f]{64}", key):
+                raise ValueError("Invalid segment name")
+            block = (web / "parts" / f"{key}.bin").read_bytes()
+            if not 0 < len(block) <= PART_SIZE or hashlib.sha256(block).hexdigest() != key:
+                raise ValueError("Corrupt asset segment")
+            blocks.append(block)
+        zipped = b"".join(blocks)
+        if len(zipped) != manifest[name]["bytes"] or gzip.decompress(zipped) != (web / name).read_bytes():
+            raise ValueError("Segmented asset differs from Godot export")
 
 
 def sha256(path: Path) -> str:
@@ -118,6 +175,8 @@ def verify(directory: Path, expected_source: str, expected_tree: str | None = No
     actual = artifact_files(directory)
     if actual != info.get("files"):
         raise ValueError("Artifact bytes/file list differ from build-info.json")
+    if (directory / "parts").exists():
+        verify_segments(directory)
     html = (directory / "index.html").read_text(encoding="utf-8")
     config_match = re.search(r"(?:const|var) GODOT_CONFIG\s*=\s*(\{[^;]+\});", html)
     if not config_match:
@@ -179,6 +238,7 @@ def build(repo: Path, output: Path, log_dir: Path, godot: Path | None) -> dict:
             errors = failures(result)
             if errors:
                 raise ValueError(f"Godot {name} failed: " + "; ".join(errors))
+        add_segment_loader(web)
         # Native Godot and DOM stubs do not exercise the exported Web
         # template's bridge ABI. Check the archived scripts against these
         # exact JS/WASM bytes before a package can be stamped, uploaded or deployed.
