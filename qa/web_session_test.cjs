@@ -8,6 +8,54 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 
 const root = process.env.PP_WEB_TEST_SOURCE_ROOT || path.resolve(__dirname, '..');
+const { webcrypto, createHash } = require('node:crypto');
+const compressed = require('node:zlib').gzipSync(Buffer.from('verified asset'));
+const digest = b => createHash('sha256').update(b).digest('hex');
+function segments(parts, fetch, env = {}) {
+  const context = { fetch, crypto: webcrypto, DecompressionStream, Blob, Response,
+    AbortController, setTimeout, clearTimeout, ...env };
+  const make = vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'web_segments.js'), 'utf8') +
+    '\nmakeSegmentLoader', context);
+  return make({ 'index.wasm': { bytes: compressed.length, parts: parts.map(digest) } });
+}
+
+test('a corrupt segment alone retries, ordered bytes reach the WASM stream', async () => {
+  const chunks = [compressed.subarray(0, 8), compressed.subarray(8)];
+  const calls = [];
+  const load = segments(chunks, async (url, opts) => {
+    const i = chunks.findIndex(b => url === 'parts/' + digest(b) + '.bin');
+    calls.push([i, opts.cache]);
+    return new Response(i === 0 && opts.cache === 'force-cache' ? 'bad' : chunks[i]);
+  });
+  const progress = { total: 14 };
+  const r = await load('index.wasm', progress, true, () => assert.fail('unexpected fallback'));
+  assert.equal(r.headers.get('content-type'), 'application/wasm');
+  assert.equal(await r.text(), 'verified asset');
+  assert.equal(progress.loaded, progress.total);
+  assert.equal(progress.done, true);
+  assert.deepEqual(calls, [[0, 'force-cache'], [1, 'force-cache'], [0, 'reload']]);
+});
+
+test('failed split downloads fall back once and leave subsequent Godot retries alone', async () => {
+  let calls = 0;
+  const load = segments([compressed], async () => { calls++; return new Response('', { status: 404 }); });
+  for (let i = 0; i < 2; i++) assert.equal(await load('index.wasm', {}, true, () => 'original'), 'original');
+  assert.equal(calls, 2);
+});
+
+test('unsupported browsers and unlisted URLs never download segments', async () => {
+  const fail = () => assert.fail('unexpected fetch');
+  const legacy = segments([compressed], fail, { DecompressionStream: undefined });
+  assert.equal(await legacy('index.wasm', {}, true, () => 'original'), 'original');
+  const load = segments([compressed], fail);
+  assert.equal(await load('/recognize', {}, false, () => 'original'), 'original');
+});
+
+test('packs return the verified decompressed bytes as an ArrayBuffer', async () => {
+  const load = segments([compressed], () => new Response(compressed));
+  const data = await load('index.wasm', { total: 14 }, false, () => assert.fail('unexpected fallback'));
+  assert.equal(Buffer.from(data).toString(), 'verified asset');
+});
 const gd = fs.readFileSync(path.join(root, 'game/scripts/main.gd'), 'utf8');
 const html = fs.readFileSync(path.join(root, 'game/web_shell.html'), 'utf8').replace(/\r\n/g, '\n');
 function inlineGdJs(name) {
@@ -114,9 +162,9 @@ function uploadHarness(options = {}) {
   const document = {
     ...element('document'), activeElement: null,
     getElementById(id) { return nodes.get(id) || null; },
-    body: element('body'),
+    body: element('body'), head: element('head'),
     createElement(tag) {
-      if (tag === 'input') return element(tag);
+      if (tag === 'input' || tag === 'link') return element(tag);
       const canvas = {
         getContext() { const canvas = this; return { drawImage(bitmap) { canvas.bitmap = bitmap; } }; },
         toDataURL(type, quality) { this.encoding = { type, quality }; return 'data:image/jpeg;base64,' + this.bitmap.label; },
@@ -136,9 +184,9 @@ function uploadHarness(options = {}) {
     removeAttribute(name) { if (name === 'src') { this.url = ''; this.sourceRemoved = true; } }
   }
   const environment = { window, document, Image,
-    URL: {
-      createObjectURL(file) { const value = 'blob:local-' + urls.length; urls.push({ value, file, revoked: 0 }); return value; },
-      revokeObjectURL(value) { const record = urls.find(url => url.value === value); assert.ok(record); record.revoked += 1; },
+    URL: class extends URL {
+      static createObjectURL(file) { const value = 'blob:local-' + urls.length; urls.push({ value, file, revoked: 0 }); return value; }
+      static revokeObjectURL(value) { const record = urls.find(url => url.value === value); assert.ok(record); record.revoked += 1; }
     },
   };
   if (!options.noBitmap) environment.createImageBitmap = (file, options) => new Promise((resolve, reject) => requests.push({ file, options, resolve, reject }));
@@ -158,7 +206,8 @@ function uploadHarness(options = {}) {
   function begin(label, afterReceive) {
     clear();
     consumers.set(token, { label, afterReceive });
-    const opened = vm.runInContext(uploadJs.replace('%d', String(token)), context);
+    const opened = vm.runInContext(uploadJs.replace('%d', String(token))
+      .replace('%s', JSON.stringify('https://example.org/recognize')), context);
     const input = nodes.get('pp_file_input');
     return {
       input, opened, token: String(token),
@@ -178,6 +227,21 @@ function uploadHarness(options = {}) {
   function failImage(img) { img.queuedError(); }
   return { window, document, nodes, requests, received, closed, images, urls, canvases, begin, clear, poll, resolve, resolveImage, failImage, get scriptedClicks() { return scriptedClicks; } };
 }
+
+test('only file picker clicks preconnect, without posting an image', () => {
+  const h = uploadHarness();
+  const hints = [];
+  h.document.head.appendChild = el => hints.push(el);
+  const session = h.begin('cat');
+  assert.equal(hints.length, 0);
+  session.input.dispatch('click');
+  session.input.dispatch('click');
+  assert.equal(hints.length, 1);
+  assert.equal(hints[0].rel, 'preconnect');
+  assert.equal(hints[0].href, 'https://example.org');
+  assert.equal(h.requests.length, 0);
+  session.cancel();
+});
 
 function importHarness() {
   const nodes = new Map(), readers = [], window = {};

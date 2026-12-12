@@ -34,6 +34,24 @@ class WebBuildTests(unittest.TestCase):
     def test_exact_artifact_and_commit_pass(self):
         self.assertEqual(web_build.verify(self.web, self.source, self.tree)["source_sha"], self.source)
 
+    def test_segment_round_trip_and_damage_detection(self):
+        js = self.web / "index.js"
+        js.write_text(web_build.LOAD_HOOK + " return fetch(file); }")
+        html = self.web / "index.html"
+        html.write_text('<script src="index.js"></script>\n' + html.read_text())
+        web_build.add_segment_loader(self.web)
+        self.info["files"] = web_build.artifact_files(self.web)
+        self.write_manifest()
+        web_build.verify(self.web, self.source, self.tree)
+        part = next((self.web / "parts").iterdir())
+        part.write_bytes(b"broken")
+        with self.assertRaisesRegex(ValueError, "Corrupt asset segment"):
+            web_build.verify_segments(self.web)
+
+    def test_segment_loader_rejects_an_unknown_template(self):
+        with self.assertRaisesRegex(ValueError, "Unexpected Godot"):
+            web_build.add_segment_loader(self.web)
+
     def test_build_rejects_uncommitted_game_changes_before_exporting_old_head(self):
         repo = self.web / "repo"
         game = repo / "game"

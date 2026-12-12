@@ -1207,6 +1207,21 @@ func _web_pick_file() -> void:
 		// No capture attribute, so iPhone can offer both the photo library and camera.
 		i.setAttribute('aria-labelledby', 'pp-photo-label');
 		i.setAttribute('aria-describedby', 'pp-photo-help');
+		// Warm only the chosen recognition connection while the system picker is open.
+		// No image, API call or automatic POST retry is involved.
+		var warm = null;
+		i.addEventListener('click', function () {
+			if (warm || !isCurrent()) return;
+			try {
+				var service = new URL(%s);
+				if (service.protocol !== 'https:') return;
+				warm = document.createElement('link');
+				warm.rel = 'preconnect';
+				warm.href = service.origin;
+				warm.crossOrigin = 'anonymous';
+				document.head.appendChild(warm);
+			} catch (_) {}
+		});
 		function isCurrent() {
 			return !session.cancelled && window.__pp_upload_session === session;
 		}
@@ -1218,6 +1233,7 @@ func _web_pick_file() -> void:
 		}
 		function cleanup() {
 			session.cancelled = true;
+			if (warm) warm.remove();
 			if (session.cancelImage) session.cancelImage();
 			i.onchange = null; i.oncancel = null; i.remove();
 			if (cancelBtn) cancelBtn.removeEventListener('click', cancel);
@@ -1340,7 +1356,7 @@ func _web_pick_file() -> void:
 		try { i.focus(); } catch (e) {}
 		return overlay.classList.contains('open') ? 'ok' : 'failed';
 	})();
-	""" % cap_upload_token)
+	""" % [cap_upload_token, JSON.stringify(_recog_endpoint())])
 	if str(opened) != "ok":
 		_web_clear_upload_session()
 		toast("照片选择器未能打开，请刷新页面后重试。", 4.5)
