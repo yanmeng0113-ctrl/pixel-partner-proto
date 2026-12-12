@@ -9,6 +9,15 @@ uniform int tone;
 uniform int blaze;
 uniform bool bib;
 uniform bool socks;
+uniform sampler2D coat_map : filter_linear, repeat_disable;
+uniform bool mapped_body = false;
+uniform bool mapped_face = false;
+
+// Keep ink, expression, lighting and alpha from the approved stage sprite.
+vec3 paint(vec3 base, vec4 swatch, float luma, float amount) {
+	float shade = 0.74 + 0.39 * luma;
+	return mix(base, swatch.rgb * shade, swatch.a * amount * smoothstep(0.12, 0.205, luma));
+}
 
 void fragment() {
 	// Use texture coordinates so the same markings follow facing, bounce and scale.
@@ -21,6 +30,27 @@ void fragment() {
 	float radius = length((vec2(abs(p.x), p.y) - vec2(0.5, 0.0)) / vec2(0.213, 0.27));
 	vec3 c = COLOR.rgb;
 	float light = dot(c, vec3(0.30, 0.59, 0.11));
+	if (mapped_body && radius > 1.18) {
+		float top = (eyes.y + eyes.w) * 0.5 + span * 0.24;
+		vec2 body = vec2((pixel.x - 22.0) / 212.0, (pixel.y - top) / max(ground - top, 1.0));
+		if (all(greaterThanEqual(body, vec2(0.0))) && all(lessThan(body, vec2(1.0)))) {
+			vec2 cell = clamp((floor(body * vec2(64.0, 48.0)) + 0.5) / 4.0, vec2(0.5), vec2(15.5, 11.5));
+			vec4 swatch = texture(coat_map, cell / vec2(16.0, 21.0));
+			swatch.rgb /= max(swatch.a, 0.01);
+			float back = max(smoothstep(0.55, 0.82, p.y), smoothstep(1.05, 1.33, abs(p.x)));
+			c = paint(c, swatch, light, 0.49 * back);
+		}
+	}
+	if (mapped_face && radius > 1.08 && length(p + vec2(0.0, 0.12)) < 0.92) {
+		vec2 face = (p + vec2(1.0, 0.90)) / vec2(2.0, 1.5);
+		if (all(greaterThanEqual(face, vec2(0.0))) && all(lessThan(face, vec2(1.0)))) {
+			vec2 cell = clamp((floor(face * vec2(36.0, 27.0)) + 0.5) / 3.0, vec2(0.5), vec2(11.5, 8.5));
+			vec4 swatch = texture(coat_map, (cell + vec2(0.0, 12.0)) / vec2(16.0, 21.0));
+			swatch.rgb /= max(swatch.a, 0.01);
+			float cheek = 1.0 - smoothstep(0.73, 0.92, length(p + vec2(0.0, 0.12)));
+			c = paint(c, swatch, light, 0.64 * cheek);
+		}
+	}
 	float fur = smoothstep(0.115, 0.225, light) * (1.0 - smoothstep(0.80, 0.99, light));
 	vec3 tint = c;
 	if (tone == 1) {

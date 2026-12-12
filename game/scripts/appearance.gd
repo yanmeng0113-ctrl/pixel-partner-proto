@@ -2,6 +2,7 @@ extends RefCounted
 
 ## Cosmetic only. Keep a few option IDs, never raw model text or a second copy of a photo.
 const LOOK_SHADER := preload("res://scripts/pet_look.gdshader")
+const Pattern = preload("res://scripts/photo_pattern.gd")
 const OPTIONS := {
 	"eye": {"": "原色", "blue": "蓝色", "green": "绿色", "gold": "金色", "brown": "棕色"},
 	"tone": {"": "原色", "light": "变亮", "deep": "加深", "warm": "金色", "cool": "冷色"},
@@ -87,6 +88,10 @@ static func clean(raw: Variant, species: String) -> Dictionary:
 			var value: Variant = raw.get(key)
 			if value is String and value != "" and OPTIONS[key].has(value) and available(key, species):
 				result[key] = value
+		if Pattern.valid(raw.get("pattern")):
+			result["pattern"] = raw.pattern
+		if species in ["cat", "dog", "rabbit"] and Pattern.valid(raw.get("face"),true):
+			result["face"] = raw.face
 	return result
 
 # Use the existing short Chinese feature phrases only when both colour and body part are clear.
@@ -133,35 +138,6 @@ static func infer(features: Array, species: String, coat: String, photo_tone: St
 		found["tone"] = photo_tone
 	return clean(found, species)
 
-# Sample a 15x15 grid on the decoded upload before it goes to the GPU. Only warm coats
-# use this fallback. Reject weak coverage, mixed light, and a matching background.
-static func sample_warm_tone(img: Image) -> String:
-	if img == null or img.get_width() < 30 or img.get_height() < 30:
-		return ""
-	var center: Array[float] = []
-	var saturation: Array[float] = []
-	var border := 0
-	for y in range(15):
-		for x in range(15):
-			var pixel := img.get_pixel(int((x + 0.5) * img.get_width() / 15), int((y + 0.5) * img.get_height() / 15))
-			if pixel.a < 0.8 or pixel.h < 0.033 or pixel.h > 0.14 or pixel.s < 0.26 or pixel.v < 0.22:
-				continue
-			if x >= 3 and x <= 11 and y >= 3 and y <= 11:
-				center.append(pixel.v)
-				saturation.append(pixel.s)
-			else:
-				border += 1
-	if center.size() < 28 or center.size() * 144 <= border * 81:
-		return ""
-	center.sort()
-	var median := center[center.size() >> 1]
-	if center[center.size() * 3 >> 2] - center[center.size() >> 2] > 0.32:
-		return ""
-	if median < 0.57:
-		return "deep"
-	saturation.sort()
-	return "light" if median > 0.9 or saturation[saturation.size() >> 1] < 0.43 else ""
-
 static func apply(sprite: TextureRect, pet: Dictionary) -> void:
 	sprite.material = null
 	var look := clean(pet.get("appearance"), String(pet.get("species", "")))
@@ -175,6 +151,10 @@ static func apply(sprite: TextureRect, pet: Dictionary) -> void:
 	mat.set_shader_parameter("eyes", ANCHORS[pack][0])
 	mat.set_shader_parameter("ground", float(ANCHORS[pack][1]))
 	mat.set_shader_parameter("seated_cat", pack.begins_with("BC-"))
+	if look.has("pattern") or look.has("face"):
+		mat.set_shader_parameter("coat_map", Pattern.atlas(look.get("pattern",""),look.get("face","")))
+		mat.set_shader_parameter("mapped_body", look.has("pattern"))
+		mat.set_shader_parameter("mapped_face", look.has("face"))
 	mat.set_shader_parameter("iris", IRIS.get(look.get("eye", ""), Color.TRANSPARENT))
 	mat.set_shader_parameter("tone", OPTIONS.tone.keys().find(look.get("tone", "")))
 	mat.set_shader_parameter("blaze", OPTIONS.blaze.keys().find(look.get("blaze", "")))

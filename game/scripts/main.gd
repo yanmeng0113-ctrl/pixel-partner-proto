@@ -5,6 +5,9 @@ extends Control
 const Fx = preload("res://scripts/companion_fx.gd")
 const PixelUI = preload("res://scripts/pixel_theme.gd")
 const Appearance = preload("res://scripts/appearance.gd")
+const Pattern = preload("res://scripts/photo_pattern.gd")
+const PatternEditor = preload("res://scripts/pattern_editor.gd")
+var pattern_editor: ColorRect
 ## 核心循环：遇见→拍照收服→匹配已有形象→喂养培养升级→学技能→打怪探索→二段进化＋生境委托
 
 const PET_DIR := "res://assets/pets/"
@@ -48,7 +51,7 @@ var cap_coat: String = ""
 var cap_from_upload: bool = false
 var cap_upload_bytes: PackedByteArray = PackedByteArray()
 var cap_recog_features: Array = []
-var cap_photo_tone := ""
+var cap_source: Image
 var cap_recog_label: String = ""
 var cap_recog_confidence: float = -1.0
 var cap_http: HTTPRequest = null
@@ -303,6 +306,7 @@ func _ensure_screen(name: String) -> void:
 	move_child(toast_panel, get_child_count() - 1)
 
 func show_screen(name: String) -> void:
+	_close_pattern_editor()
 	if resource_tip:
 		resource_tip.hide()
 	_ensure_screen(name)
@@ -1146,6 +1150,7 @@ func _refresh_capture() -> void:
 	_cap_show_source_choice()
 
 func _cap_clear() -> void:
+	_close_pattern_editor()
 	cap_samples_grid = null
 	cap_choice_row = null
 	cap_keep_btn = null
@@ -1177,6 +1182,7 @@ func _capture_session_is_current(expected_session: int) -> bool:
 
 
 func _cap_abort_session(reset_ui: bool = true) -> void:
+	_close_pattern_editor()
 	# 统一作废：临时照片、识别 HTTP、匹配动画、上传回调
 	cap_session += 1
 	cap_match_session += 1
@@ -1193,7 +1199,7 @@ func _cap_abort_session(reset_ui: bool = true) -> void:
 	_web_clear_upload_session()
 	cap_upload_bytes = PackedByteArray()
 	cap_photo_tex = null
-	cap_photo_tone = ""
+	cap_source = null
 	cap_photo_ref = ""
 	cap_from_upload = false
 	cap_unverified = false
@@ -1341,6 +1347,7 @@ func _cap_pick_sample(entry: Dictionary) -> void:
 	cap_photo_ref = "res://samples/" + String(entry["file"])
 	cap_photo_hash = "sample|" + String(entry["file"])
 	cap_photo_tex = load(cap_photo_ref)
+	cap_source = null
 	cap_species = String(entry["species"])
 	cap_coat = String(entry["coat"])
 	cap_ai_species = cap_species
@@ -1679,7 +1686,6 @@ func _on_web_file(args: Array) -> void:
 		_redirect_existing_capture(existing)
 		return
 	cap_photo_tex = ImageTexture.create_from_image(img)
-	cap_photo_tone = Appearance.sample_warm_tone(img)
 	cap_recog_features = []
 	cap_recog_label = ""
 	cap_recog_confidence = -1.0
@@ -1713,6 +1719,7 @@ func _cap_recognize(img: Image) -> void:
 	var sc := minf(1.0, max_side / float(maxi(small.get_width(), small.get_height())))
 	if sc < 1.0:
 		small.resize(maxi(1, int(small.get_width() * sc)), maxi(1, int(small.get_height() * sc)), Image.INTERPOLATE_LANCZOS)
+	cap_source = small
 	var jpg := small.save_jpg_to_buffer(0.82)
 	var payload := JSON.stringify({"image": Marshalls.raw_to_base64(jpg)})
 	# 作废旧请求：新会话绑定序号与照片摘要；旧回调不得写结果或释放新 HTTPRequest
@@ -1801,6 +1808,7 @@ func _recog_abort(why: String) -> void:
 		cap_http.queue_free()
 		cap_http = null
 	cap_photo_tex = null
+	cap_source = null
 	cap_photo_ref = ""
 	cap_upload_bytes = PackedByteArray()
 	cap_from_upload = false
@@ -1818,6 +1826,7 @@ func _recog_unavailable(why: String) -> void:
 		cap_http = null
 	cap_unverified = false
 	cap_photo_tex = null
+	cap_source = null
 	cap_photo_ref = ""
 	cap_upload_bytes = PackedByteArray()
 	cap_from_upload = false
@@ -2248,7 +2257,10 @@ func _cap_show_result() -> void:
 	}
 	pet["appearance"] = {}
 	if cap_from_upload and not cap_unverified and not pet["manual_corrected"]:
-		pet["appearance"] = Appearance.infer(cap_recog_features, cap_species, cap_coat, cap_photo_tone)
+		var analysis := Pattern.analyze(cap_source,cap_coat)
+		pet["appearance"] = Appearance.infer(cap_recog_features, cap_species, cap_coat, Pattern.tone(analysis))
+		if analysis.get("reliable",false):
+			pet["appearance"]["pattern"] = analysis.pattern
 	var st := GameData.stats_of(pet)
 	cap_stage.add_child(reading_label("相遇结果", 26, GOLD))
 	cap_result_scroll = ScrollContainer.new()
@@ -2278,7 +2290,7 @@ func _cap_show_result() -> void:
 	row.add_child(spr)
 	_set_pet_contrast(spr, pet)
 	Fx.burst(spr, icon_tex("ic-07"), GOLD)
-	_add_look_controls(cap_result_body, spr, pet, true)
+	_add_look_controls(cap_result_body, spr, pet, true, cap_photo_tex)
 	var stars_txt := ""
 	if variant:
 		stars_txt = "变异个体 · 专属标识（S 级邂逅）· 浮动顶格 1.30 · 领悟奇遇技「%s」（效果后续开放·不占技能位）" % String(sp["odd_skill"])
@@ -2334,13 +2346,41 @@ func _cap_show_result() -> void:
 	cap_result_scroll.resized.connect(_layout_capture)
 	_layout_capture()
 
-func _add_look_controls(parent: VBoxContainer, sprite: TextureRect, pet: Dictionary, capture: bool, archive: TextureRect = null) -> void:
+func _close_pattern_editor() -> void:
+	if is_instance_valid(pattern_editor):
+		pattern_editor.hide()
+		pattern_editor.queue_free()
+		pattern_editor = null
+		_set_import_entry_suppressed(false)
+
+func _open_pattern_editor(draft: Dictionary, photo: Texture2D, base: Texture2D, accept: Callable) -> void:
+	if is_instance_valid(pattern_editor):
+		return
+	var editor := PatternEditor.new()
+	pattern_editor = editor
+	add_child(editor)
+	_set_import_entry_suppressed(true)
+	editor.tree_exiting.connect(func() -> void:
+		if pattern_editor == editor:
+			pattern_editor = null
+			_set_import_entry_suppressed(false))
+	editor.setup(self,draft,photo,base,accept)
+
+func _add_look_controls(parent: VBoxContainer, sprite: TextureRect, pet: Dictionary, capture: bool, photo: Texture2D, archive: TextureRect = null) -> void:
 	# Capture is a private draft until 收下它. In care, never mutate State before a successful save.
 	var draft := pet if capture else pet.duplicate(true)
 	var species := String(pet["species"])
 	draft["appearance"] = Appearance.clean(pet.get("appearance"), species)
-	var toggle := reading_button("已匹配特征 · 调整造型" if capture and not draft["appearance"].is_empty() else "调整造型", 0)
-	parent.add_child(toggle)
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 10)
+	parent.add_child(bar)
+	var toggle := reading_button("调整造型", 0)
+	toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.add_child(toggle)
+	var pattern := reading_button("照片花纹", 0)
+	pattern.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pattern.visible = photo != null
+	bar.add_child(pattern)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 10)
@@ -2349,6 +2389,7 @@ func _add_look_controls(parent: VBoxContainer, sprite: TextureRect, pet: Diction
 	parent.add_child(grid)
 	var buttons := {}
 	var preview := func() -> void:
+		pattern.text = "已用照片花纹" if draft.appearance.has("pattern") or draft.appearance.has("face") else "照片花纹"
 		for key in buttons:
 			var choice: String = draft["appearance"].get(key, "")
 			buttons[key].text = Appearance.LABELS[key] + " · " + Appearance.OPTIONS[key][choice]
@@ -2391,6 +2432,31 @@ func _add_look_controls(parent: VBoxContainer, sprite: TextureRect, pet: Diction
 			grid.hide()
 			toggle.text = "调整造型"
 			toast("造型已保存"))
+	var session := cap_session
+	pattern.pressed.connect(func() -> void:
+		if photo == null or grid.is_queued_for_deletion():
+			return
+		var apply_pattern := func(look: Dictionary) -> bool:
+			if not is_instance_valid(grid) or grid.is_queued_for_deletion():
+				return false
+			if capture:
+				if not _capture_session_is_current(session) or cap_finalize_busy:
+					return false
+			else:
+				var current := State.active_pet().duplicate(true)
+				if current_screen != "petcare" or current.get("id") != draft["id"]:
+					return false
+				current["appearance"] = Appearance.clean(look,species)
+				if not State.commit_pet_update(current):
+					return false
+				grid.hide()
+				toggle.text = "调整造型"
+				toast("造型已保存")
+			draft["appearance"] = Appearance.clean(look,species)
+			preview.call()
+			return true
+		_open_pattern_editor(draft,photo,sprite.texture,apply_pattern))
+	pattern.text = "已用照片花纹" if draft.appearance.has("pattern") or draft.appearance.has("face") else "照片花纹"
 	toggle.pressed.connect(func() -> void:
 		grid.visible = not grid.visible
 		if not capture:
@@ -2519,6 +2585,7 @@ func _build_petcare() -> void:
 	care_hero.resized.connect(_layout_petcare)
 
 func _refresh_petcare() -> void:
+	_close_pattern_editor()
 	if care_body == null:
 		return
 	if care_hero:
@@ -2656,6 +2723,7 @@ func _refresh_petcare() -> void:
 	care_body.add_child(reading_label("亲密度 · %s %d\n相遇 · %s    %s" % [
 		GameData.BOND_STAGES[bs], pet["bond"], pet.get("met_date", ""), src_tag], 16, MUTED))
 	var archive_sprite: TextureRect
+	var archive_photo: Texture2D
 	var photo_path := String(pet.get("photo", ""))
 	if photo_path != "" and (photo_path.begins_with("res://") or photo_path.begins_with("user://")):
 		var prow := HBoxContainer.new()
@@ -2664,6 +2732,7 @@ func _refresh_petcare() -> void:
 		care_body.add_child(prow)
 		var meet := TextureRect.new()
 		meet.texture = load_tex(photo_path) if photo_path.begins_with("res://") else _load_user_image(photo_path)
+		archive_photo = meet.texture
 		meet.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		meet.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		meet.custom_minimum_size = Vector2(160, 120)
@@ -2678,7 +2747,7 @@ func _refresh_petcare() -> void:
 		prow.add_child(pix)
 		_set_pet_contrast(pix, pet)
 		archive_sprite = pix
-	_add_look_controls(care_body, care_hero_tex, pet, false, archive_sprite)
+	_add_look_controls(care_body, care_hero_tex, pet, false, archive_photo, archive_sprite)
 
 	var care_tail := Control.new()
 	care_tail.custom_minimum_size = Vector2(0, 28)
