@@ -1605,6 +1605,18 @@ func _feature_usable(t: String) -> bool:
 	var s := t.strip_edges()
 	return not s.is_empty() and _has_cjk(s) and not _has_latin(s)
 
+# 只调整展示文案，保留识别原文。精简字体不含“朵”“胡”等字。
+func _feature_for_display(text: String, supported: String) -> String:
+	var result := text.strip_edges()
+	if not supported.contains("朵"):
+		result = result.replace("耳朵", "耳")
+	if not supported.contains("胡"):
+		result = result.replace("胡须", "须")
+	for ch in result:
+		if not supported.contains(ch):
+			return ""
+	return result
+
 var cap_sp_opt: ItemList
 var cap_coat_opt: ItemList
 var cap_photo_rect: TextureRect
@@ -1834,8 +1846,9 @@ func _cap_update_features() -> void:
 	cap_summary_label.text = "%s · %s" % [sp["name"], coat["name"]]
 	var feats: PackedStringArray = []
 	if cap_from_upload and cap_recog_features.size() > 0:
+		var supported := cap_feat_label.get_theme_font("font").get_supported_chars()
 		for f in cap_recog_features:
-			var fs := String(f)
+			var fs := _feature_for_display(String(f), supported)
 			if _feature_usable(fs):
 				feats.append("· " + fs)
 	if feats.is_empty():
