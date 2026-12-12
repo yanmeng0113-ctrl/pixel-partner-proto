@@ -467,6 +467,7 @@ test('photo entry opens a visible native input without synthesizing a click or f
 
 test('explicit cancel closes the photo layer, consumes its token and permits a fresh picker', () => {
   const h = uploadHarness(); h.begin('A');
+  h.nodes.get('pp-photo-status').textContent = '正在读取照片…';
   h.nodes.get('pp-photo-cancel').dispatch('click'); h.poll();
   assert.equal(h.nodes.get('pp-photo-overlay').classList.contains('open'), false);
   assert.equal(h.window.__pp_upload_session, undefined);
@@ -474,6 +475,7 @@ test('explicit cancel closes the photo layer, consumes its token and permits a f
   assert.deepEqual(h.received, [{ label: 'A', value: '__CANCEL_PICKER__' }]);
   const next = h.begin('B');
   assert.ok(next.input); assert.equal(h.nodes.get('pp-photo-overlay').classList.contains('open'), true);
+  assert.equal(h.nodes.get('pp-photo-status').textContent, '', 'fresh picker clears stale progress and leaves instructions to the label and hint');
 });
 
 test('native file-dialog cancel and Escape release only their current photo session', () => {

@@ -282,6 +282,16 @@ func _test_import_schema_rejection() -> void:
 	var before := baseline(st)
 	var normal := {"format": st.EXPORT_FORMAT, "version": 1, "exported_at": "2026-12-06T12:00:00", "save": before.duplicate(true), "uploads": {"pet_1.jpg": Marshalls.raw_to_base64(synthetic_jpeg(Color.CORNFLOWER_BLUE))}}
 	var cases: Array = []
+	for empty_save in [{}, {"version": 1}, {"future_field": "metadata only"}]:
+		var bad := {"format": st.EXPORT_FORMAT, "save": empty_save, "uploads": {}}
+		cases.append({"label": "no progress " + str(empty_save), "bundle": bad})
+	for version in [st.SAVE_VERSION + 1, -1, 0.5]:
+		var envelope := normal.duplicate(true)
+		envelope["version"] = version
+		cases.append({"label": "unsupported bundle version " + str(version), "bundle": envelope})
+		var inner := normal.duplicate(true)
+		inner["save"]["version"] = version
+		cases.append({"label": "unsupported save version " + str(version), "bundle": inner})
 	for field in ["level", "xp", "float", "stage", "bond", "battles", "name", "species", "photo", "variant", "guide_evo"]:
 		var bad := normal.duplicate(true)
 		bad["save"]["pets"][0][field] = {"bad": "type"}
@@ -337,6 +347,10 @@ func _test_import_schema_rejection() -> void:
 	var decoded = JSON.parse_string(JSON.stringify(compatible))
 	check(st.import_bundle(decoded), "valid JSON numeric types and future fields remain accepted")
 	check(same_data(st.data.get("future_field", {}), compatible["save"]["future_field"]), "unknown JSON-compatible fields survive import")
+	var legacy := {"format": st.EXPORT_FORMAT, "version": 0, "save": {"inventory": {"meat": 17}}}
+	check(st.import_bundle(legacy) and st.inv("meat") == 17, "partial legacy progress still migrates")
+	var fresh := {"format": st.EXPORT_FORMAT, "version": st.SAVE_VERSION, "save": st.default_data()}
+	check(st.import_bundle(fresh) and st.pets().is_empty(), "real empty-player exports are valid")
 	st.free()
 	print("PASS import_schema_rejects_unsafe_types_before_any_mutation cases=", cases.size())
 

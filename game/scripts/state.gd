@@ -749,6 +749,11 @@ func _import_schema_valid(bundle: Dictionary) -> bool:
 		return false
 	if typeof(bundle.get("save")) != TYPE_DICTIONARY or not _save_schema_valid(bundle["save"]):
 		return false
+	# JSON versions can be floats. Missing versions mean legacy v0, but do not
+	# let migration silently relabel newer or malformed saves as this version.
+	for version in [bundle.get("version", 0), bundle["save"].get("version", 0)]:
+		if version < 0 or version > SAVE_VERSION or version != int(version):
+			return false
 	for name in bundle.get("uploads", {}):
 		if name == "" or name.get_file() != name or name.contains("..") or typeof(bundle["uploads"][name]) != TYPE_STRING:
 			return false
@@ -780,12 +785,19 @@ func import_bundle(bundle: Dictionary) -> bool:
 	if String(bundle.get("format", "")) != EXPORT_FORMAT:
 		save_error = "不是《像素拍档》存档包。"
 		return false
-	var save_part = bundle.get("save", null)
-	if typeof(save_part) != TYPE_DICTIONARY:
+	var save_part: Dictionary = bundle["save"]
+	# Partial legacy saves are valid. Metadata alone would migrate to a fresh
+	# game and replace the player's entire save, so require actual progress data.
+	var has_progress := false
+	for key in default_data():
+		if key != "version" and save_part.has(key):
+			has_progress = true
+			break
+	if not has_progress:
 		save_error = "存档包缺少进度数据。"
 		return false
 	# 先在副本上校验，不改当前内存/磁盘
-	var candidate := migrate_save((save_part as Dictionary).duplicate(true))
+	var candidate := migrate_save(save_part.duplicate(true))
 	var old_data: Dictionary = data
 	data = candidate
 	if not _inventory_types_valid(data.get("inventory", {})):
