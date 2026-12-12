@@ -271,6 +271,16 @@ func _check_care(label: String) -> void:
 	_check(found == 5, label + " must check all five learnable skills")
 	var first := _button(main.care_body, "学「猛咬」")
 	var last := _button(main.care_body, "学「铁壁」")
+	if first and last and S().inv("book") > 0:
+		var before: Dictionary = S().data.duplicate(true)
+		first.pressed.emit()
+		await _settle()
+		_check(S().data == before, label + " preview does not spend a book")
+		var confirm := _button(main.care_body, "学会「猛咬」 · 技能书 ×1")
+		if _check(confirm != null and confirm.visible, label + " preview offers a separate learn action"):
+			_fits_width(confirm, scroll.get_global_rect(), label + " preview confirm")
+		last.pressed.emit()
+		_check(_button(main.care_body, "学会「铁壁」 · 技能书 ×1") != null and S().data == before, label + " changing preview is free")
 	if root.size.x <= 720 and first and last:
 		_check(last.position.y > first.position.y, label + " skills must wrap on a narrow canvas")
 
@@ -295,6 +305,17 @@ func _check_battle(label: String) -> void:
 	main._start_battle("park")
 	main.bt_timer.stop()
 	await _settle()
+	var target := {"hp": 12, "shield": 8}
+	_check(main._deal_damage(target, 6) == 0 and target == {"hp": 12, "shield": 2}, label + " shield absorbs a hit")
+	_check(main._deal_damage(target, 5) == 3 and target == {"hp": 9, "shield": 0}, label + " shield carries over to follow-up hits")
+	_check(main._deal_damage(target, 20) == 9 and target.hp == 0, label + " damage capped at remaining HP")
+	main._battle_aid()
+	_check(main.bt_aid_btn.disabled and main.battle.aid_cd == 0, label + " full-health solo aid costs no cooldown")
+	main.battle.me.hp -= 1
+	main._battle_sync_ui()
+	_check(not main.bt_aid_btn.disabled, label + " injured solo pet can be healed")
+	main._battle_aid()
+	_check(main.battle.me.hp == main.battle.me.max_hp and main.battle.aid_cd == 4 and main.bt_log.text.contains("回复 1 点生命"), label + " solo aid reports actual heal")
 	for button in [main.bt_aid_btn, main.bt_swap_btn, main.bt_flee_btn, main.bt_pause_btn]:
 		_on_screen(button, label + " active battle " + button.text)
 	_fits_width(main.bt_pet_tex.get_parent(), root.get_visible_rect(), label + " player row")
@@ -379,6 +400,27 @@ func _rotation_preserves_result() -> void:
 		_check(_capture_state() == before, "rotation must not allocate another pet or alter result state")
 	print("PASS rotation_preserves_result_state")
 
+func _check_commission_samples() -> void:
+	var before: Dictionary = S().data.duplicate(true)
+	var entries: Array = main.sample_entries
+	var definitions: Array = preload("res://scripts/gamedata.gd").COMMISSIONS
+	for idx in definitions.size():
+		var goal := {"idx": idx, "done": false}
+		var sample: Dictionary = main._commission_sample(goal)
+		if not _check(not sample.is_empty() and S()._matches_commission(sample, goal), "matching unowned sample for commission %d" % idx):
+			continue
+		main.sample_entries = [sample]
+		S().data["pets"][0]["photo"] = "res://samples/" + String(sample["file"])
+		_check(main._commission_sample(goal).is_empty(), "do not recommend a used legacy sample")
+		S().data["pets"][0]["photo"] = ""
+		S().data["pets"][0]["photo_hash"] = "sample|" + String(sample["file"])
+		_check(main._commission_sample(goal).is_empty(), "do not recommend a used sample hash")
+		S().data["pets"][0]["photo_hash"] = ""
+		goal.done = true
+		_check(main._commission_sample(goal).is_empty(), "no sample shortcut after completion")
+		main.sample_entries = entries
+	_check(S().data == before, "recommendations do not grant rewards or change the pet")
+
 func _run() -> void:
 	create_timer(40.0).timeout.connect(func() -> void:
 		if not finished:
@@ -395,6 +437,7 @@ func _run() -> void:
 	main = scene.instantiate()
 	root.add_child(main)
 	await _settle()
+	_check_commission_samples()
 	pet["variant"] = true
 	pet["unverified"] = true
 	main._refresh_home()

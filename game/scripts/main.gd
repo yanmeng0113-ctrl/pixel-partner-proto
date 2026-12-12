@@ -864,8 +864,11 @@ func _refresh_home() -> void:
 		if p["id"] == pet.get("id", ""):
 			b.text = "▶" + String(p["name"])
 		b.pressed.connect(func(pid := String(p["id"])) -> void:
-			State.set_active(pid)
-			_refresh_home())
+			if not State.set_active(pid):
+				toast(State.save_error, 4.5)
+				return
+			_refresh_home()
+			_publish_qa_hook())
 		home_pet_row.add_child(b)
 	_stop_home_float()
 	if pet.is_empty():
@@ -1438,6 +1441,11 @@ func _on_web_file(args: Array) -> void:
 	cap_from_upload = true
 	cap_unverified = false
 	cap_photo_ref = ""
+	# 与确认、落档共用判重规则。已收服的照片无需再次上传识别。
+	var existing := _find_existing_capture_pet(_photo_content_hash())
+	if not existing.is_empty():
+		_redirect_existing_capture(existing)
+		return
 	cap_photo_tex = ImageTexture.create_from_image(img)
 	cap_recog_features = []
 	cap_recog_label = ""
@@ -1933,7 +1941,10 @@ func _find_existing_capture_pet(photo_hash: String, photo_ref: String = "") -> D
 	return {}
 
 func _redirect_existing_capture(existing: Dictionary) -> void:
-	State.set_active(String(existing["id"]))
+	if not State.set_active(String(existing["id"])):
+		show_screen("home")
+		toast(State.save_error, 4.5)
+		return
 	toast("这张照片已收服为伙伴「%s」。同一张照片只能收服一次。" % String(existing.get("name", "")), 4.5)
 	show_screen("petcare")
 
@@ -2213,7 +2224,10 @@ func _refresh_petcare() -> void:
 			care_hero.visible = false
 		if care_scroll:
 			care_scroll.offset_top = 56
-		care_body.add_child(lbl("还没有伙伴，先去收服一只吧。", 18))
+		care_body.add_child(reading_label("还没有伙伴，先去收服一只吧。", 18, INK))
+		var first := reading_button("收服新伙伴", 180)
+		first.pressed.connect(show_screen.bind("capture"))
+		care_body.add_child(first)
 		return
 	var sp: Dictionary = GameData.SPECIES[pet["species"]]
 	var coat := GameData.coat_info(pet["species"], pet["coat"])
@@ -2258,14 +2272,30 @@ func _refresh_petcare() -> void:
 	srow.add_theme_constant_override("h_separation", 10)
 	srow.add_theme_constant_override("v_separation", 10)
 	care_body.add_child(srow)
+	var preview := reading_label("点技能查看效果，确认后扣 1 本技能书。", 16, MUTED)
+	var learn := reading_button("确认", 160)
+	learn.hide()
+	learn.pressed.connect(func() -> void:
+		if learn.has_meta("skill") and State.active_pet().get("id") == pet["id"]:
+			_learn(String(learn.get_meta("skill"))))
 	for sid in GameData.LEARNABLE.keys():
 		if pet["skills"].has(sid):
 			continue
 		var b := reading_button("学「%s」" % String(GameData.LEARNABLE[sid]["name"]), 150)
-		b.disabled = State.inv("book") <= 0 or slots_used >= 4
 		var key2: String = sid
-		b.pressed.connect(func() -> void: _learn(key2))
+		b.pressed.connect(func() -> void:
+			var skill: Dictionary = GameData.LEARNABLE[key2]
+			preview.text = "%s   ·   %s" % [skill["name"], skill["desc"]]
+			preview.add_theme_color_override("font_color", SKY)
+			learn.set_meta("skill", key2)
+			learn.text = "学会「%s」 · 技能书 ×1" % skill["name"]
+			learn.disabled = slots_used >= 4 or State.inv("book") <= 0
+			if learn.disabled:
+				learn.text = "技能位已满" if slots_used >= 4 else "技能书不足"
+			learn.show())
 		srow.add_child(b)
+	care_body.add_child(preview)
+	care_body.add_child(learn)
 
 	# ---- 进化 ----
 	care_body.add_child(reading_label("二段进化", 22, SKY))
@@ -2417,9 +2447,10 @@ func _evolve() -> void:
 		care_hero.visible = false
 	if care_scroll:
 		care_scroll.offset_top = 56
+		care_scroll.set_deferred("scroll_vertical", 0)
 	for ch in care_body.get_children():
 		ch.queue_free()
-	care_body.add_child(lbl("进化仪式", 26, Color(1.0, 0.85, 0.4)))
+	care_body.add_child(reading_label("进化仪式", 26, GOLD))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 20)
 	care_body.add_child(row)
@@ -2428,20 +2459,23 @@ func _evolve() -> void:
 	before.texture = load_tex(PET_DIR + String(coat["pack"]) + ".png")
 	before.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	before.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	before.custom_minimum_size = Vector2(300, 240)
+	before.custom_minimum_size = Vector2(100, 240)
+	before.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(before)
 	row.add_child(lbl("→", 40, Color(1.0, 0.85, 0.4)))
 	var after := TextureRect.new()
 	after.texture = pet_texture(pet)
 	after.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	after.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	after.custom_minimum_size = Vector2(340, 260)
+	after.custom_minimum_size = Vector2(100, 260)
+	after.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(after)
 	var st := GameData.stats_of(pet)
-	var evo_copy := lbl("%s 进化为二段·成熟形！花色、斑纹、变异与相遇档案全程继承——还是它本人，只是长大了。\n新战力 %.0f ｜ HP %d ｜ 天赋技已进阶：%s" % [String(pet["name"]), float(st["power"]), int(st["hp"]), GameData.talent_desc(String(GameData.SPECIES[pet["species"]]["talent"]), 2)], 17)
-	evo_copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	care_body.add_child(evo_copy)
-	var back := btn("返回养成", 160)
+	care_body.add_child(reading_label("%s 进化为二段·成熟形！" % String(pet["name"]), 22, MINT))
+	care_body.add_child(reading_label("战力 %.0f   ·   HP %d" % [float(st["power"]), int(st["hp"])], 20, SKY))
+	care_body.add_child(reading_label("天赋技已进阶   %s" % GameData.talent_desc(String(GameData.SPECIES[pet["species"]]["talent"]), 2), 17, INK))
+	care_body.add_child(reading_label("花色、斑纹、变异与相遇档案都已保留。", 16, MUTED))
+	var back := reading_button("返回养成", 160)
 	back.pressed.connect(_refresh_petcare)
 	care_body.add_child(back)
 	toast("进化完成！", 3.0)
@@ -2650,6 +2684,7 @@ func _mk_combatant(pet: Dictionary, is_enemy: bool, lv: int, floatval: float) ->
 func _start_battle(chid: String) -> void:
 	var pet := State.active_pet()
 	if pet.is_empty():
+		show_screen("capture")
 		toast("先收服一只伙伴再来探索吧。", 3.0)
 		return
 	var ch: Dictionary = {}
@@ -2724,12 +2759,17 @@ func _battle_sync_ui() -> void:
 		bt_pet_hp_lbl.text = "HP  %d / %d     护盾 %d" % [int(me["hp"]), int(me["max_hp"]), int(me["shield"])]
 	if bt_enemy_hp_lbl:
 		bt_enemy_hp_lbl.text = "HP %d / %d" % [int(foe["hp"]), int(foe["max_hp"])]
+		if int(foe["shield"]) > 0:
+			bt_enemy_hp_lbl.text += "   护盾 %d" % int(foe["shield"])
 	bt_log.text = "\n".join(bt_log_lines)
 	_battle_fit_log()
 	call_deferred("_battle_scroll_log")
 	var over: bool = bool(battle.get("over", false))
-	bt_aid_btn.disabled = int(battle.get("aid_cd", 0)) > 0 or over
+	var full_solo: bool = battle["partners"].is_empty() and int(me["hp"]) >= int(me["max_hp"])
+	bt_aid_btn.disabled = int(battle.get("aid_cd", 0)) > 0 or over or full_solo
 	bt_aid_btn.text = "援护技（冷却 %d）" % int(battle["aid_cd"]) if int(battle.get("aid_cd", 0)) > 0 else "援护技（伙伴协助/治疗）"
+	if full_solo and int(battle.get("aid_cd", 0)) == 0:
+		bt_aid_btn.text = "援护技（生命已满）"
 	var swap_cd := int(battle.get("swap_cd", 0))
 	if bt_swap_btn:
 		bt_swap_btn.disabled = over or battle["partners"].is_empty() or swap_cd > 0
@@ -2807,19 +2847,24 @@ func _dmg_calc(att: Dictionary, def: Dictionary) -> Dictionary:
 	dmg *= (1.0 - clampf(reduce, 0.0, 0.6))
 	return {"miss": false, "dmg": maxi(2, int(round(dmg))), "crit": crit}
 
-func _apply_hit(att: Dictionary, def: Dictionary, tex: TextureRect) -> void:
-	var r := _dmg_calc(att, def)
-	if bool(r["miss"]):
-		_blog("%s 的攻击被 %s 闪开了！" % [String(att["name"]), String(def["name"])])
-		return
-	var dmg: int = int(r["dmg"])
+func _deal_damage(def: Dictionary, dmg: int) -> int:
+	# 普攻、连击与两种援护共用护盾，日志只报实际扣除的生命。
 	if int(def["shield"]) > 0:
 		var absorbed: int = mini(int(def["shield"]), dmg)
 		def["shield"] = int(def["shield"]) - absorbed
 		dmg -= absorbed
 		if absorbed > 0:
 			_blog("泡泡盾吸收了 %d 点伤害。" % absorbed)
-	def["hp"] = maxi(0, int(def["hp"]) - dmg)
+	var lost := mini(int(def["hp"]), dmg)
+	def["hp"] = int(def["hp"]) - lost
+	return lost
+
+func _apply_hit(att: Dictionary, def: Dictionary, tex: TextureRect) -> void:
+	var r := _dmg_calc(att, def)
+	if bool(r["miss"]):
+		_blog("%s 的攻击被 %s 闪开了！" % [String(att["name"]), String(def["name"])])
+		return
+	var dmg := _deal_damage(def, int(r["dmg"]))
 	_blog("%s 命中 %s，造成 %d 点伤害%s。" % [String(att["name"]), String(def["name"]), dmg, "（暴击！）" if bool(r["crit"]) else ""])
 	# 受击位移表现（程序位移，GDD 第六章）
 	var tw := create_tween()
@@ -2834,7 +2879,7 @@ func _apply_hit(att: Dictionary, def: Dictionary, tex: TextureRect) -> void:
 			var r2 := _dmg_calc(att, def)
 			if not bool(r2["miss"]):
 				var d2: int = int(round(float(r2["dmg"]) * 0.6))
-				def["hp"] = maxi(0, int(def["hp"]) - d2)
+				d2 = _deal_damage(def, d2)
 				_blog("连击！追加一击 %d 点。" % d2)
 
 func _battle_round() -> void:
@@ -2883,7 +2928,7 @@ func _battle_round() -> void:
 			if rng.randf() < 0.22 + 0.08 * bs:
 				var pst := GameData.stats_of(pp)
 				var dmg: int = maxi(2, int(round(float(pst["str"]) * 0.5 * rng.randf_range(0.9, 1.1))))
-				foe["hp"] = maxi(0, int(foe["hp"]) - dmg)
+				dmg = _deal_damage(foe, dmg)
 				_blog("伙伴 %s 援护攻击，造成 %d 点！" % [String(pp["name"]), dmg])
 				break
 	_battle_sync_ui()
@@ -2907,13 +2952,16 @@ func _battle_toggle_pause() -> void:
 func _battle_aid() -> void:
 	if battle.is_empty() or bool(battle["over"]) or int(battle["aid_cd"]) > 0:
 		return
-	battle["aid_cd"] = 4
 	var me: Dictionary = battle["me"]
 	var foe: Dictionary = battle["foe"]
+	if battle["partners"].is_empty() and int(me["hp"]) >= int(me["max_hp"]):
+		return
+	battle["aid_cd"] = 4
 	if battle["partners"].is_empty():
 		# 无伙伴时：自援护（小治疗）
 		var heal: int = int(round(float(me["max_hp"]) * 0.15))
-		me["hp"] = mini(int(me["max_hp"]), int(me["hp"]) + heal)
+		heal = mini(heal, int(me["max_hp"]) - int(me["hp"]))
+		me["hp"] = int(me["hp"]) + heal
 		_blog("你为 %s 鼓劲，回复 %d 点生命。" % [String(me["name"]), heal])
 	else:
 		var pp: Dictionary = battle["partners"][0]
@@ -2929,7 +2977,7 @@ func _battle_aid() -> void:
 		else:
 			var pst := GameData.stats_of(pp)
 			var dmg: int = maxi(2, int(round(float(pst["str"]) * 0.8 * rng.randf_range(0.9, 1.1))))
-			foe["hp"] = maxi(0, int(foe["hp"]) - dmg)
+			dmg = _deal_damage(foe, dmg)
 			_blog("援护！%s 全力协助攻击，造成 %d 点！" % [String(pp["name"]), dmg])
 	_battle_sync_ui()
 	if int(foe["hp"]) <= 0:
@@ -3282,6 +3330,15 @@ func _build_commission() -> void:
 	s.add_child(back)
 	com_body = _reading_page(s)
 
+func _commission_sample(c: Dictionary) -> Dictionary:
+	for entry in sample_entries:
+		if not State._matches_commission(entry, c):
+			continue
+		var path := "res://samples/" + String(entry["file"])
+		if _find_existing_capture_pet("sample|" + String(entry["file"]), path).is_empty():
+			return entry
+	return {}
+
 func _refresh_commission() -> void:
 	if com_body == null:
 		return
@@ -3301,14 +3358,28 @@ func _refresh_commission() -> void:
 		status = "已达成，待领取"
 	com_body.add_child(reading_label(status, 18, MINT if bool(c.get("done", false)) else MUTED))
 	com_body.add_child(reading_label("奖励   进化材料 +2   ·   出战伙伴亲密度 +10", 16, INK))
-	var claim := reading_button("领取奖励", 160)
-	claim.disabled = not (bool(c.get("done", false)) and not bool(c.get("claimed", false)))
-	claim.pressed.connect(func() -> void:
-		var claimed := State.claim_commission(String(c["date"]))
-		toast("委托奖励已领取！" if claimed else State.save_error, 3.0)
-		_refresh_commission())
-
-	com_body.add_child(claim)
+	if bool(c.get("done", false)):
+		var claim := reading_button("领取奖励", 160)
+		claim.disabled = bool(c.get("claimed", false))
+		claim.pressed.connect(func() -> void:
+			var claimed := State.claim_commission(String(c["date"]))
+			toast("委托奖励已领取！" if claimed else State.save_error, 3.0)
+			_refresh_commission())
+		com_body.add_child(claim)
+	else:
+		var sample := _commission_sample(c)
+		if not sample.is_empty():
+			var species := String(sample["species"])
+			var coat := GameData.coat_info(species, String(sample["coat"]))
+			var meet := reading_button("样本相遇 · %s · %s" % [GameData.SPECIES[species]["name"], coat["name"]], 160)
+			meet.add_theme_color_override("font_color", MINT)
+			meet.pressed.connect(func() -> void:
+				show_screen("capture")
+				_cap_pick_sample(sample))
+			com_body.add_child(meet)
+		var capture := reading_button("去拍照收服", 160)
+		capture.pressed.connect(show_screen.bind("capture"))
+		com_body.add_child(capture)
 	var next_idx: int = int(c.get("next_idx", State.commission_idx_for_date(State.tomorrow_str())))
 	var next_def: Dictionary = GameData.COMMISSIONS[next_idx % GameData.COMMISSIONS.size()]
 	com_body.add_child(reading_label("明日约定   %s" % String(next_def["text"]), 17, MUTED))
@@ -3317,6 +3388,9 @@ func _refresh_commission() -> void:
 	goals.add_theme_constant_override("h_separation", 22)
 	com_body.add_child(goals)
 	_daily_goals(goals, c)
+	if State.pets().is_empty():
+		com_body.add_child(reading_label("收服第一只伙伴后，就可以喂养、探索。", 16, MUTED))
+		return
 	var actions := HBoxContainer.new()
 	com_body.add_child(actions)
 	for action in [["去喂养", "petcare"], ["去探索", "explore"]]:
@@ -3560,42 +3634,43 @@ func _build_settings() -> void:
 	dim.color = Color(0, 0, 0, 0.6)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	settings_layer.add_child(dim)
-	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.offset_left = -280
-	panel.offset_right = 280
-	panel.offset_top = -240
-	panel.offset_bottom = 240
-	settings_layer.add_child(panel)
-	var v := VBoxContainer.new()
+	var v := _reading_page(settings_layer)
+	var scroll := v.get_parent() as ScrollContainer
+	scroll.offset_top = 88
+	scroll.offset_bottom = -104
+	settings_layer.visibility_changed.connect(func() -> void:
+		if settings_layer.visible:
+			scroll.scroll_vertical = 0)
 	v.add_theme_constant_override("separation", 12)
-	panel.add_child(v)
-	v.add_child(lbl("设置 / 存档", 24, Color(1.0, 0.85, 0.4)))
-	v.add_child(lbl("许可：仓库 LICENSE（MIT）｜Godot MIT｜Noto CJK OFL 1.1。识别服务使用 Kimi。详见 docs/THIRD-PARTY.md。", 13, Color(0.7, 0.75, 0.85)))
-	v.add_child(lbl("导出含进度 JSON 与已上传照片；换域名前请先备份。Web 端会申请持久存储。也可点页面右下角「导入存档」。", 14, Color(0.8, 0.85, 0.95)))
-	var exp_b := btn("导出存档包", 240)
+	v.add_child(reading_label("设置 / 存档", 24, GOLD))
+	v.add_child(reading_label("进度保存在当前浏览器。换设备或浏览器前，请先导出备份。", 17, INK))
+	v.add_child(reading_label("存档包包含伙伴照片，请放在安全的地方。", 16, SKY))
+	var exp_b := reading_button("导出存档包", 240)
 	exp_b.pressed.connect(_export_save_bundle)
 	v.add_child(exp_b)
-	var imp_b := btn("导入存档包", 240)
+	var imp_b := reading_button("导入存档包", 240)
 	imp_b.pressed.connect(_import_save_bundle)
 	v.add_child(imp_b)
-	var retry_b := btn("重试保存", 240)
+	var retry_b := reading_button("重试保存", 240)
 	retry_b.pressed.connect(func() -> void:
 		if State.save_game():
 			toast("正在确认浏览器存档。" if OS.has_feature("web") else "存档已写入。", 2.5)
 		else:
 			toast(State.save_error if State.save_error != "" else "保存失败，请导出备份。", 4.0))
 	v.add_child(retry_b)
-	v.add_child(lbl("重置会清空进度。可选择是否同时删除已上传照片。", 14, Color(1.0, 0.7, 0.6)))
-	var reset_keep := btn("重置存档（保留上传照片）", 320)
+	v.add_child(reading_label("重置会清空进度。保留的旧照片不随新进度导出。", 16, Color(1.0, 0.7, 0.6)))
+	var reset_keep := reading_button("重置存档（保留上传照片）", 320)
 	reset_keep.pressed.connect(func() -> void: _confirm_reset(false))
 	v.add_child(reset_keep)
-	var reset_all := btn("重置存档并删除上传照片", 320)
+	var reset_all := reading_button("重置存档并删除上传照片", 320)
+	reset_all.add_theme_color_override("font_color", Color(1.0, 0.7, 0.6))
 	reset_all.pressed.connect(func() -> void: _confirm_reset(true))
 	v.add_child(reset_all)
-	var close_b := btn("关闭", 120)
+	v.add_child(reading_label("许可：仓库 LICENSE（MIT）｜Godot MIT｜Noto CJK OFL 1.1。识别服务使用 Kimi。详见 docs/THIRD-PARTY.md。", 15, MUTED))
+	var close_b := reading_button("关闭", 160)
+	close_b.position = Vector2(24, 0)
 	close_b.pressed.connect(_hide_settings)
-	v.add_child(close_b)
+	settings_layer.add_child(close_b)
 
 func _show_settings() -> void:
 	if settings_layer == null:
@@ -3632,17 +3707,17 @@ func _confirm_reset(clear_uploads: bool) -> void:
 	layer.add_child(box)
 	var msg := "确认重置存档？进度将不可恢复。"
 	if clear_uploads:
-		msg += "\n将同时删除 user://uploads 中已上传的照片。"
+		msg += "\n将同时删除已上传的照片。"
 	else:
 		msg += "\n已上传照片会保留在本地档案目录。"
-	box.add_child(lbl(msg, 16, Color(1.0, 0.85, 0.8)))
+	box.add_child(reading_label(msg, 17, Color(1.0, 0.85, 0.8)))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	box.add_child(row)
-	var no := btn("取消", 160)
+	var no := reading_button("取消", 200)
 	no.pressed.connect(func() -> void: layer.queue_free())
 	row.add_child(no)
-	var yes := btn("确认重置", 160)
+	var yes := reading_button("确认重置", 200)
 	yes.pressed.connect(func() -> void:
 		layer.queue_free()
 		if not State.reset_game(clear_uploads):
@@ -3666,6 +3741,9 @@ func _confirm_reset(clear_uploads: bool) -> void:
 
 func _export_save_bundle() -> void:
 	var bundle := State.export_bundle()
+	if bundle.is_empty():
+		toast(State.save_error, 4.5)
+		return
 	var text := JSON.stringify(bundle)
 	if OS.has_feature("web"):
 		# download_buffer 走引擎原生下载，避免 eval+属性赋值在部分浏览器静默失败

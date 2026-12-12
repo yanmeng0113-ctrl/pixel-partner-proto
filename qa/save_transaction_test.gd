@@ -156,11 +156,16 @@ func _test_capture_transaction() -> void:
 	main.free()
 	print("PASS capture_transaction_fail_retry_and_rewards")
 
+func synthetic_jpeg(color: Color) -> PackedByteArray:
+	var image := Image.create_empty(8, 8, false, Image.FORMAT_RGB8)
+	image.fill(color)
+	return image.save_jpg_to_buffer(0.9)
+
 func _test_import_transaction() -> void:
 	var st := FaultState.new()
 	var before := baseline(st)
-	var old_photo := PackedByteArray([1, 2, 3, 4])
-	var new_photo := PackedByteArray([9, 8, 7, 6])
+	var old_photo := synthetic_jpeg(Color.DARK_ORANGE)
+	var new_photo := synthetic_jpeg(Color.AQUAMARINE)
 	DirAccess.make_dir_recursive_absolute(st.UPLOAD_DIR)
 	check(st._write_bytes_checked(st.UPLOAD_DIR + "/pet_1.jpg", old_photo), "write old photo fixture")
 	var disk_before := saved_bytes(st)
@@ -178,7 +183,7 @@ func _test_import_transaction() -> void:
 	st.photo_calls = 0
 	st.fail_photo_call = 2
 	var partial := bundle.duplicate(true)
-	partial["uploads"]["pet_2.jpg"] = Marshalls.raw_to_base64(PackedByteArray([5, 5, 5]))
+	partial["uploads"]["pet_2.jpg"] = Marshalls.raw_to_base64(synthetic_jpeg(Color.DARK_MAGENTA))
 	check(not st.import_bundle(partial), "second photo failure aborts import")
 	check(st.data == before and saved_bytes(st) == disk_before, "partial photo failure keeps progress")
 	check(st.list_upload_files() == ["pet_1.jpg"] and FileAccess.get_file_as_bytes(st.UPLOAD_DIR + "/pet_1.jpg") == old_photo, "partial photo failure cleans new photos and keeps originals")
@@ -188,11 +193,62 @@ func _test_import_transaction() -> void:
 	check(imported_path != st.UPLOAD_DIR + "/pet_1.jpg" and FileAccess.get_file_as_bytes(imported_path) == new_photo, "imported pet points to its new photo")
 	check(FileAccess.get_file_as_bytes(st.UPLOAD_DIR + "/pet_1.jpg") == old_photo, "successful import also leaves old referenced bytes intact")
 	var exported := st.export_bundle()
+	check(exported.get("uploads", {}).size() == 1 and not exported["uploads"].has("pet_1.jpg"), "only export the current pet photo, never the previous save's photo")
 	st.reset_game(true)
 	check(st.import_bundle(exported), "renamed-photo export stays import compatible")
 	check(FileAccess.get_file_as_bytes(String(st.active_pet()["photo"])) == new_photo, "export/import round trip preserves the correct animal photo")
 	st.free()
 	print("PASS import_photo_json_transaction_and_legacy_roundtrip")
+
+func _test_active_and_missing_export() -> void:
+	var st := FaultState.new()
+	baseline(st)
+	var second := pet()
+	second["id"] = "pet_2"
+	st.data["pets"].append(second)
+	check(st.save_game(), "save two pets")
+	var disk_before := saved_bytes(st)
+	st.fail_save = true
+	st.set_active("pet_2")
+	check(st.data["active_pet"] == "pet_1" and saved_bytes(st) == disk_before, "failed switch keeps active pet in memory and on disk")
+	st.fail_save = false
+	st.set_active("missing")
+	check(st.data["active_pet"] == "pet_1", "unknown pet cannot become active")
+	st.set_active("pet_2")
+	check(st.data["active_pet"] == "pet_2", "switch retry works")
+	st.data["pets"][1]["photo"] = st.UPLOAD_DIR + "/missing-qa.jpg"
+	check(st.export_bundle().is_empty() and st.save_error != "", "reject export missing a pet photo")
+	st.free()
+	print("PASS active_switch_and_incomplete_export")
+
+func _test_invalid_import_photos() -> void:
+	var st := FaultState.new()
+	var old_photo := synthetic_jpeg(Color.DARK_BLUE)
+	var new_photo := synthetic_jpeg(Color.DARK_GREEN)
+	for kind in ["invalid JPEG", "missing upload reference", "missing sample reference"]:
+		var before := baseline(st)
+		var disk_before := saved_bytes(st)
+		var old_path := st.UPLOAD_DIR + "/pet_1.jpg"
+		check(DirAccess.make_dir_recursive_absolute(st.UPLOAD_DIR) == OK, "prepare old photo directory")
+		check(st._write_bytes_checked(old_path, old_photo), "write valid pre-import photo")
+		var incoming := before.duplicate(true)
+		incoming["pets"][0]["name"] = "Should not replace the old pet"
+		var uploads := {"pet_1.jpg": Marshalls.raw_to_base64(new_photo)}
+		match kind:
+			"invalid JPEG":
+				uploads["pet_1.jpg"] = Marshalls.raw_to_base64("not an image".to_utf8_buffer())
+			"missing upload reference":
+				incoming["pets"][0]["photo"] = st.UPLOAD_DIR + "/missing.jpg"
+			"missing sample reference":
+				incoming["pets"][0]["photo_kind"] = "sample"
+				incoming["pets"][0]["photo"] = "res://samples/absent-qa-photo.jpg"
+		var bundle := {"format": st.EXPORT_FORMAT, "save": incoming, "uploads": uploads}
+		check(not st.import_bundle(bundle), "reject " + kind)
+		check(st.data == before and saved_bytes(st) == disk_before, kind + " leaves the old save unchanged")
+		check(st.list_upload_files() == ["pet_1.jpg"] and FileAccess.get_file_as_bytes(old_path) == old_photo, kind + " leaves the old photo unchanged")
+		check(st.save_error != "", kind + " reports why import failed")
+	st.free()
+	print("PASS invalid_import_photos_rejected_without_mutation")
 
 func _test_file_commit_failures() -> void:
 	var st := FaultState.new()
@@ -224,7 +280,7 @@ func _test_file_commit_failures() -> void:
 func _test_import_schema_rejection() -> void:
 	var st := FaultState.new()
 	var before := baseline(st)
-	var normal := {"format": st.EXPORT_FORMAT, "version": 1, "exported_at": "2026-12-06T12:00:00", "save": before.duplicate(true), "uploads": {"new.jpg": Marshalls.raw_to_base64(PackedByteArray([7, 8, 9]))}}
+	var normal := {"format": st.EXPORT_FORMAT, "version": 1, "exported_at": "2026-12-06T12:00:00", "save": before.duplicate(true), "uploads": {"pet_1.jpg": Marshalls.raw_to_base64(synthetic_jpeg(Color.CORNFLOWER_BLUE))}}
 	var cases: Array = []
 	for field in ["level", "xp", "float", "stage", "bond", "battles", "name", "species", "photo", "variant", "guide_evo"]:
 		var bad := normal.duplicate(true)
@@ -287,6 +343,8 @@ func _test_import_schema_rejection() -> void:
 func _test_legacy_boolean_compatibility() -> void:
 	var st := FaultState.new()
 	var legacy := baseline(st)
+	legacy["pets"][0]["photo_kind"] = "sample"
+	legacy["pets"][0]["photo"] = ""
 	legacy["captures"] = 17
 	legacy["pets"][0]["manual_corrected"] = "yes"
 	legacy["pets"][0]["unverified"] = "false"
@@ -469,6 +527,8 @@ func _run() -> void:
 	_test_reset_and_daily_rewards()
 	_test_capture_transaction()
 	_test_import_transaction()
+	_test_invalid_import_photos()
+	_test_active_and_missing_export()
 	_test_file_commit_failures()
 	_test_import_schema_rejection()
 	_test_legacy_boolean_compatibility()

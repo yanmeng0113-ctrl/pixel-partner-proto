@@ -104,6 +104,21 @@ func _run() -> void:
 	check(p.recognized.size() == 2 and p.cap_upload_token != token, "poll eval failure invalidates its token without recognition")
 	print("PASS upload_poll_eval_failure_is_recoverable")
 
+	var st := root.get_node("State")
+	var saved: Dictionary = st.data.duplicate(true)
+	var known: Dictionary = st._default_pet_template("pet_1")
+	p.cap_from_upload = true
+	p.cap_upload_bytes = jpeg
+	known["photo_hash"] = p._photo_content_hash()
+	st.data["pets"] = [known]
+	st.data["active_pet"] = known["id"]
+	token = open_picker(p)
+	deliver(p, token, encoded)
+	check(p.current_screen == "petcare" and p.recognized.size() == 2 and st.pets().size() == 1, "duplicate JPEG returns to existing pet without another recognition")
+	st.data = saved
+	p.current_screen = "capture"
+	print("PASS duplicate_photo_skips_recognition")
+
 	token = open_picker(p)
 	timer = p._upload_poll_timer
 	p.show_screen("home")
