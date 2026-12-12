@@ -364,6 +364,31 @@ func bg_image(parent: Control, code: String) -> TextureRect:
 func pet_has_stage2_art(pet: Dictionary) -> bool:
 	return GameData.stage2_pack(String(pet.get("species","")), String(pet.get("coat",""))) != ""
 
+func _set_pet_contrast(sprite: TextureRect, pet: Dictionary) -> void:
+	# 只在深色卡片上的纯黑花色后面衬浅底，保持原画、照片和点击区域不变。
+	var plate := sprite.get_node_or_null("ContrastPlate") as Panel
+	if pet.get("coat", "") != "black":
+		if plate:
+			plate.hide()
+		return
+	if not plate:
+		plate = Panel.new()
+		plate.name = "ContrastPlate"
+		plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		plate.show_behind_parent = true
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color("9ab8ce")
+		style.set_corner_radius_all(16)
+		plate.add_theme_stylebox_override("panel", style)
+		sprite.add_child(plate)
+		sprite.resized.connect(_fit_pet_plate.bind(sprite, plate))
+	plate.show()
+	_fit_pet_plate(sprite, plate)
+
+func _fit_pet_plate(sprite: TextureRect, plate: Panel) -> void:
+	plate.size = Vector2(minf(sprite.size.x, sprite.size.y * 1.35), sprite.size.y)
+	plate.position = (sprite.size - plate.size) * 0.5
+
 func pet_texture(pet: Dictionary) -> Texture2D:
 	var coat := GameData.coat_info(pet["species"], pet["coat"])
 	if int(pet["stage"]) >= 2:
@@ -871,6 +896,7 @@ func _refresh_home() -> void:
 			_publish_qa_hook())
 		home_pet_row.add_child(b)
 	_stop_home_float()
+	_set_pet_contrast(home_pet_tex, pet)
 	if pet.is_empty():
 		home_pet_tex.texture = load_tex(PET_DIR + String(GameData.coat_info("cat", "orange")["pack"]) + ".png")
 		home_pet_info.text = "样本伙伴 · 橘猫\n点「收服新伙伴」开始第一次相遇。"
@@ -2038,6 +2064,7 @@ func _cap_show_result() -> void:
 	spr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	spr.custom_minimum_size = Vector2(340, 235)
 	row.add_child(spr)
+	_set_pet_contrast(spr, pet)
 	var stars_txt := ""
 	if variant:
 		stars_txt = "变异个体 · 专属标识（S 级邂逅）· 浮动顶格 1.30 · 领悟奇遇技「%s」（效果后续开放·不占技能位）" % String(sp["odd_skill"])
@@ -2235,9 +2262,10 @@ func _refresh_petcare() -> void:
 	var bs := GameData.bond_stage_of(int(pet["bond"]))
 	# 精灵固定在页眉下方，不随养成内容滚动，避免被页眉裁切
 	care_hero_tex.texture = pet_texture(pet)
+	_set_pet_contrast(care_hero_tex, pet)
 	var stage_line := "二段·成熟形" if int(pet["stage"]) >= 2 else "一段·本真形"
 	if int(pet["stage"]) >= 2 and not pet_has_stage2_art(pet):
-		stage_line = "二段·成熟形（成熟形原画制作中，暂以一段形象+光晕表示）"
+		stage_line = "二段·成熟形（暂用一段形象）"
 	var src_tag := "上传照片" if String(pet.get("photo_kind","")) == "upload" else ("样本库" if String(pet.get("photo_kind","")) == "sample" else "其他")
 	if bool(pet.get("manual_corrected", false)):
 		src_tag += " · 已手动修正识别"
@@ -2353,6 +2381,7 @@ func _refresh_petcare() -> void:
 		if int(pet["stage"]) >= 2 and not pet_has_stage2_art(pet):
 			pix.modulate = Color(1.08, 1.05, 0.85, 1.0)
 		prow.add_child(pix)
+		_set_pet_contrast(pix, pet)
 
 	var care_tail := Control.new()
 	care_tail.custom_minimum_size = Vector2(0, 28)
@@ -2437,6 +2466,7 @@ func _evolve() -> void:
 		if not bool(pet.get("voucher", false)):
 			toast("需要现实凭证（带它赢过一场探索）才能进化。", 3.5)
 			return
+	var previous_stats := GameData.stats_of(pet)
 	if not _evolve_apply():
 		toast(State.save_error if State.save_error != "" else "当前无法进化。", 4.5)
 		return
@@ -2454,15 +2484,18 @@ func _evolve() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 20)
 	care_body.add_child(row)
-	var coat := GameData.coat_info(pet["species"], pet["coat"])
-	var before := TextureRect.new()
-	before.texture = load_tex(PET_DIR + String(coat["pack"]) + ".png")
-	before.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	before.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	before.custom_minimum_size = Vector2(100, 240)
-	before.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(before)
-	row.add_child(lbl("→", 40, Color(1.0, 0.85, 0.4)))
+	var has_art := pet_has_stage2_art(pet)
+	if has_art:
+		var coat := GameData.coat_info(pet["species"], pet["coat"])
+		var before := TextureRect.new()
+		before.texture = load_tex(PET_DIR + String(coat["pack"]) + ".png")
+		before.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		before.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		before.custom_minimum_size = Vector2(100, 240)
+		before.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(before)
+		_set_pet_contrast(before, pet)
+		row.add_child(lbl("→", 40, GOLD))
 	var after := TextureRect.new()
 	after.texture = pet_texture(pet)
 	after.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -2470,11 +2503,14 @@ func _evolve() -> void:
 	after.custom_minimum_size = Vector2(100, 260)
 	after.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(after)
+	_set_pet_contrast(after, pet)
 	var st := GameData.stats_of(pet)
 	care_body.add_child(reading_label("%s 进化为二段·成熟形！" % String(pet["name"]), 22, MINT))
-	care_body.add_child(reading_label("战力 %.0f   ·   HP %d" % [float(st["power"]), int(st["hp"])], 20, SKY))
-	care_body.add_child(reading_label("天赋技已进阶   %s" % GameData.talent_desc(String(GameData.SPECIES[pet["species"]]["talent"]), 2), 17, INK))
-	care_body.add_child(reading_label("花色、斑纹、变异与相遇档案都已保留。", 16, MUTED))
+	care_body.add_child(reading_label("战力 %.0f → %.0f   ·   HP %d → %d" % [float(previous_stats["power"]), float(st["power"]), int(previous_stats["hp"]), int(st["hp"])], 20, SKY))
+	var talent := String(GameData.SPECIES[pet["species"]]["talent"])
+	care_body.add_child(reading_label("天赋 · %s   %s" % [GameData.TALENTS[talent]["name"], GameData.talent_desc(talent, 2)], 17, INK))
+	var note := "花色、斑纹、变异与相遇档案都已保留。" if has_art else "此花色暂用一段形象，成长与相遇档案已保留。"
+	care_body.add_child(reading_label(note, 16, MUTED))
 	var back := reading_button("返回养成", 160)
 	back.pressed.connect(_refresh_petcare)
 	care_body.add_child(back)
