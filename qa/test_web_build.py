@@ -43,6 +43,12 @@ class WebBuildTests(unittest.TestCase):
         self.info["files"] = web_build.artifact_files(self.web)
         self.write_manifest()
         web_build.verify(self.web, self.source, self.tree)
+        piece = next((self.web / "small").iterdir())
+        original = piece.read_bytes()
+        piece.write_bytes(b"broken")
+        with self.assertRaisesRegex(ValueError, "corrupt recovery segment"):
+            web_build.verify_segments(self.web)
+        piece.write_bytes(original)
         part = next((self.web / "parts").iterdir())
         part.write_bytes(b"broken")
         with self.assertRaisesRegex(ValueError, "Corrupt asset segment"):

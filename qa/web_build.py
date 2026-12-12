@@ -48,6 +48,7 @@ TEMPLATES_DIR_NAME = "4.4.1.stable"
 MAX_FILE = 100 * 1024 * 1024
 MAX_PCK = 15 * 1024 * 1024
 PART_SIZE = 1024 * 1024
+SMALL_SIZE = 256 * 1024
 LOAD_HOOK = "function loadFetch(file, tracker, fileSize, raw) {"
 
 
@@ -61,6 +62,8 @@ def add_segment_loader(web: Path) -> None:
         raise ValueError("Unexpected Godot Web preloader or script tag")
     parts = web / "parts"
     parts.mkdir()
+    small = web / "small"
+    small.mkdir()
     manifest = {}
     for name in ("index.wasm", "index.pck"):
         data = (web / name).read_bytes()
@@ -70,8 +73,11 @@ def add_segment_loader(web: Path) -> None:
             block = compressed[start:start + PART_SIZE]
             key = hashlib.sha256(block).hexdigest()
             (parts / f"{key}.bin").write_bytes(block)
+            for i, offset in enumerate(range(0, len(block), SMALL_SIZE)):
+                (small / f"{key}-{i}.bin").write_bytes(block[offset:offset + SMALL_SIZE])
             hashes.append(key)
-        manifest[name] = {"bytes": len(compressed), "parts": hashes}
+        manifest[name] = {"bytes": len(compressed), "parts": hashes,
+                          "partSize": PART_SIZE, "smallSize": SMALL_SIZE}
     loader = Path(__file__).with_name("web_segments.js").read_text(encoding="utf-8")
     wrapper = loader + "\nconst loadSegments = makeSegmentLoader(" + json.dumps(manifest) + ");\n" + """
     function loadFetch(file, tracker, fileSize, raw) {
@@ -93,12 +99,18 @@ def verify_segments(web: Path) -> None:
     manifest = json.loads(match.group(1))
     for name in ("index.wasm", "index.pck"):
         blocks = []
+        if (manifest[name].get("partSize"), manifest[name].get("smallSize")) != (PART_SIZE, SMALL_SIZE):
+            raise ValueError("Unexpected asset segment sizes")
         for key in manifest[name]["parts"]:
             if not re.fullmatch("[0-9a-f]{64}", key):
                 raise ValueError("Invalid segment name")
             block = (web / "parts" / f"{key}.bin").read_bytes()
             if not 0 < len(block) <= PART_SIZE or hashlib.sha256(block).hexdigest() != key:
                 raise ValueError("Corrupt asset segment")
+            for i, offset in enumerate(range(0, len(block), SMALL_SIZE)):
+                piece = web / "small" / f"{key}-{i}.bin"
+                if not piece.is_file() or piece.read_bytes() != block[offset:offset + SMALL_SIZE]:
+                    raise ValueError("Missing or corrupt recovery segment")
             blocks.append(block)
         zipped = b"".join(blocks)
         if len(zipped) != manifest[name]["bytes"] or gzip.decompress(zipped) != (web / name).read_bytes():

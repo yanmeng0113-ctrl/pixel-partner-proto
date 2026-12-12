@@ -11,13 +11,97 @@ const root = process.env.PP_WEB_TEST_SOURCE_ROOT || path.resolve(__dirname, '..'
 const { webcrypto, createHash } = require('node:crypto');
 const compressed = require('node:zlib').gzipSync(Buffer.from('verified asset'));
 const digest = b => createHash('sha256').update(b).digest('hex');
-function segments(parts, fetch, env = {}) {
+function segments(parts, fetch, env = {}, sizes = {}) {
   const context = { fetch, crypto: webcrypto, DecompressionStream, Blob, Response,
     AbortController, setTimeout, clearTimeout, ...env };
   const make = vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'web_segments.js'), 'utf8') +
     '\nmakeSegmentLoader', context);
-  return make({ 'index.wasm': { bytes: compressed.length, parts: parts.map(digest) } });
+  return make({ 'index.wasm': { bytes: compressed.length, parts: parts.map(digest), ...sizes } });
 }
+
+const sizes = { partSize: 64, smallSize: 10 };
+function sliceAt(url) {
+  const i = Number(url.match(/-(\d+)\.bin$/)[1]) * sizes.smallSize;
+  return compressed.subarray(i, i + sizes.smallSize);
+}
+
+test('a flowing segment renews the idle deadline and reports bytes before completion', async () => {
+  const timers = new Set();
+  let writer;
+  const progress = {total: 1000};
+  const load = segments([compressed], async () => new Response(new ReadableStream({
+    start(controller) { writer = controller; },
+  })), {
+    setTimeout(fn, ms) { assert.equal(ms, 12000); timers.add(fn); return fn; },
+    clearTimeout(fn) { timers.delete(fn); },
+  }, sizes);
+  const promise = load('index.wasm', progress, true, () => assert.fail('unexpected fallback'));
+  await flush();
+  let last = 0;
+  for (let i = 0; i < compressed.length; i += 8) {
+    const previous = [...timers][0];
+    writer.enqueue(compressed.subarray(i, i + 8));
+    await flush();
+    assert.equal(timers.size, 1);
+    assert.equal(timers.has(previous), false);
+    assert.ok(progress.loaded > last && progress.loaded < progress.total);
+    last = progress.loaded;
+  }
+  writer.close();
+  assert.equal(await (await promise).text(), 'verified asset');
+  assert.equal(timers.size, 0);
+  assert.equal(progress.loaded, progress.total);
+});
+
+test('a stalled segment is aborted and rebuilt from verified smaller pieces', async () => {
+  let idle;
+  const calls = [];
+  const load = segments([compressed], (url, opts) => {
+    calls.push(url);
+    if (url.startsWith('small/')) return Promise.resolve(new Response(sliceAt(url)));
+    return new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(Error('idle'))));
+  }, { setTimeout(fn) { idle = fn; }, clearTimeout() {} }, sizes);
+  const result = load('index.wasm', {total: 100}, false, () => assert.fail('unexpected fallback'));
+  idle();
+  assert.equal(Buffer.from(await result).toString(), 'verified asset');
+  assert.equal(calls.filter(x => x.startsWith('parts/')).length, 1);
+  assert.equal(calls.length, 1 + Math.ceil(compressed.length / sizes.smallSize));
+});
+
+test('slow mode skips standard URLs, retries just the failed piece and checks the entire block', async () => {
+  for (const corrupt of [false, true]) {
+    const seen = [];
+    const load = segments([compressed], async (url, opts) => {
+      seen.push(url);
+      if (url.endsWith('-1.bin') && opts.cache !== 'reload') return new Response('', {status:503});
+      const data = Buffer.from(sliceAt(url));
+      if (corrupt && url.endsWith('-2.bin')) data[0] ^= 1;
+      return new Response(data);
+    }, { location: {search:'?slow=1'}, URLSearchParams }, sizes);
+    const result = await load('index.wasm', {total:100}, false, () => 'rejected');
+    assert.equal(corrupt ? result : Buffer.from(result).toString(), corrupt ? 'rejected' : 'verified asset');
+    assert.ok(seen.every(x => x.startsWith('small/')));
+    assert.equal(seen.filter(x => x.endsWith('-0.bin')).length, 1);
+    assert.equal(seen.filter(x => x.endsWith('-1.bin')).length, 2);
+  }
+});
+
+test('the legacy whole-file path detects a truncated body before resolving WASM', async () => {
+  const data = Buffer.from('whole-engine-test');
+  let count = 0;
+  const load = segments([compressed], async url => {
+    assert.equal(url, 'index.wasm');
+    return new Response(count++ ? data : data.subarray(0, 4));
+  }, {DecompressionStream: undefined, ReadableStream}, sizes);
+  const progress = {total:data.length};
+  const get = () => load('index.wasm', progress, true, () => assert.fail('unexpected unmanaged fetch'));
+  await assert.rejects(get(), /Truncated/);
+  assert.ok(!progress.done);
+  const response = await get();
+  assert.equal(response.headers.get('content-type'), 'application/wasm');
+  assert.equal(await response.text(), data.toString());
+  assert.equal(progress.done, true);
+});
 
 test('a corrupt segment alone retries, ordered bytes reach the WASM stream', async () => {
   const chunks = [compressed.subarray(0, 8), compressed.subarray(8)];
