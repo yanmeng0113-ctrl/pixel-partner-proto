@@ -4,7 +4,7 @@
 
 - 试玩页（GitHub Pages，主入口）：https://yanmeng0113-ctrl.github.io/pixel-partner-proto/
 - Cloudflare Pages（旧入口，已冻结）：https://pixel-partner-proto.pages.dev/ —— 2026-12-09 起改用官方模板后 wasm 超其 25 MiB 单文件上限，停留在最后一版 megalean 构建，不再更新
-- 识别 Worker：https://pixel-partner-recognize.yanmeng0113.workers.dev
+- 手机与网页识别入口为 https://pixel-partner-recognize.pages.dev/recognize
 - 竖屏：已移除 `#pp-rotate` 拦截；主页/收服入口可竖屏点击（见 `docs/MOBILE-PORTRAIT-PLAN.md`）
 - 导出模板：Godot 4.4.1 官方标准 Web 模板（高级文本服务器），构建时由 `qa/web_build.py` 从官方 Release 下载导出模板包并按固定 SHA512 校验、只取 Web 无线程模板，不入库；2026-12-09 起替换 megalean 精简模板，megalean/ultralean zip 仅保留作桥接 ABI 回归测试夹具
 
@@ -41,9 +41,11 @@ npx wrangler deploy
 # 不再使用 RATE_KV：免费版 KV 每天约 1000 次写入，先前「每请求写 2 次、被拒也写、失败后退化成内存计数」的方案在免费版会失效。
 ```
 
+识别入口使用独立的 Pages 项目 `pixel-partner-recognize`，发布目录仅为 `backend/recognition-entry/`。生产环境和预览环境的服务绑定 `RECOGNIZER` 均指向现有 Worker `pixel-partner-recognize`。请求通过 Cloudflare 内部服务绑定原样送达一次，来源校验、IP 限流与每日额度都由该 Worker 执行。游戏主站仍从 GitHub Pages 发布。
+
 发布后请确认：
 
-- `GET https://pixel-partner-recognize.yanmeng0113.workers.dev/` 仍返回 `pixel-partner-recognize ok`
+- `GET https://pixel-partner-recognize.pages.dev/` 返回 `pixel-partner-recognize ok`
 - 来自 `https://yanmeng0113-ctrl.github.io` 的 `POST /recognize` 可以通过 CORS
 - 其他 Origin 的浏览器预检 / POST 为 403
 - 纯色、过小图在进模型前返回 `{"ok":false,"reason":"no_animal"}`
