@@ -15,3 +15,11 @@
 ## 样本照片
 
 见 `docs/CREDITS.md` 与游戏内「样本致谢」。
+
+## 伙伴立绘
+
+2026-12-12 版共 31 对初始与进化形象，使用 OpenAI 图像生成工具绘制，经图集拆分、透明边界校正和尺寸归一化后导入。以下三对参考样本照片改绘为 Q 版像素形象，保留作者署名与相应许可。其余 28 对按游戏花色设定绘制。
+
+- 三花猫 BC-10 / PE-18，原照 [Terragio67](https://commons.wikimedia.org/wiki/File:Calico_cat,_-_Assisi,_Italy.jpg)，改绘沿用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)。
+- 哈士奇 BD-06 / PE-26，原照 [localpups](https://commons.wikimedia.org/wiki/File:3218-siberian-husky-dog_(19881570453).jpg)，[CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)。
+- 青蛙 PS-03 / PE-09，原照 [Ryan Hodnett](https://commons.wikimedia.org/wiki/File:Green_Frog_(Lithobates_clamitans)_-_Guelph,_Ontario_03.jpg)，改绘沿用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)。

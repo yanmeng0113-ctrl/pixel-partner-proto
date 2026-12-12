@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Look = preload("res://scripts/appearance.gd")
+
 # Native geometry and rendered-scale regression with the production scene, font and textures.
 # Run through qa/run_godot_tests.py (isolated user directory); this is not an iPhone/WebGL test.
 const CONFIRM_TEXT := "确认无误 · 匹配已有形象"
@@ -403,6 +405,12 @@ func _rotation_preserves_result() -> void:
 	await _settle()
 	var edit: LineEdit = _nodes(main.cap_stage, "LineEdit")[0]
 	edit.text = "保留名字"
+	var toggle := _button(main.cap_stage, "调整造型")
+	toggle.pressed.emit()
+	var eye := _button(main.cap_stage, "眼睛 · 原色")
+	eye.pressed.emit()
+	var sprite: TextureRect = main.cap_result_images.get_child(1)
+	_check(eye.text == "眼睛 · 蓝色" and sprite.material is ShaderMaterial, "capture preview changes without adopting")
 	var edit_id := edit.get_instance_id()
 	var before := _capture_state()
 	for logical_size in [Vector2i(720, 1280), Vector2i(1280, 720)]:
@@ -410,6 +418,10 @@ func _rotation_preserves_result() -> void:
 		_check_result("rotate result " + str(logical_size))
 		_check(is_instance_valid(edit) and edit.get_instance_id() == edit_id and edit.text == "保留名字", "rotation preserves in-progress name editing")
 		_check(_capture_state() == before, "rotation must not allocate another pet or alter result state")
+		_check(eye.text == "眼睛 · 蓝色" and sprite.material != null, "rotation preserves edited appearance")
+		_fits_width(eye, main.cap_result_scroll.get_global_rect(), "appearance controls")
+	_button(main.cap_stage, "恢复原样").pressed.emit()
+	_check(sprite.material == null, "reset returns to the original sprite")
 	print("PASS rotation_preserves_result_state")
 
 func _check_commission_samples() -> void:
@@ -509,6 +521,22 @@ func _check_gallery_and_home() -> void:
 			_check(_css_rect(action).size.y >= 43.9 and action.get_theme_font_size("font_size") * _css_scale() >= 13.9, "phone landscape action size")
 	print("PASS home_gallery_touch_and_rotation")
 
+func _check_appearance() -> void:
+	var details := Look.infer(["琥珀色眼睛", "白胸白爪", "鼻梁有白色斑纹"], "cat", "orange", "deep")
+	_check(details == {"eye": "gold", "socks": "white", "bib": "white", "blaze": "white", "tone": "deep"}, "photo details supplement the coat")
+	_check(Look.infer(["蓝灰短毛", "无白爪", "疑似白胸", "蓝眼睛", "绿眼睛"], "cat", "blue", "deep").is_empty(), "uncertain, conflicting or unrelated colours are ignored")
+	_check(Look.infer(["白色爪子", "蓝色眼睛"], "frog", "green", "") == {"eye": "blue"}, "mammal markings never transfer to other species")
+	_check(Look.clean({"eye": 42, "tone": [], "unexpected": "data"}, "dog").is_empty(), "ignore unsupported appearance values")
+	var image := Image.create_empty(60, 60, false, Image.FORMAT_RGB8)
+	image.fill(Color("ae6737"))
+	_check(Look.sample_warm_tone(image) == "", "whole-frame warm background is ambiguous")
+	image.fill(Color("405ba8"))
+	image.fill_rect(Rect2i(12, 12, 36, 36), Color("864516"))
+	_check(Look.sample_warm_tone(image) == "deep", "dark ginger centre")
+	image.fill_rect(Rect2i(12, 12, 36, 36), Color("f5b860"))
+	_check(Look.sample_warm_tone(image) == "light", "light ginger centre")
+	print("PASS appearance_suggestions")
+
 func _check_evolution_art() -> void:
 	await _resize(Vector2i(720, 1280))
 	var artwork := {}
@@ -526,6 +554,11 @@ func _check_evolution_art() -> void:
 				var tex: Texture2D = main.pet_texture(candidate)
 				_check(tex.get_size() == Vector2(256, 256), "normalized canvas for " + key)
 				_check(not artwork.has(tex.resource_path), "unique sprite for " + key)
+				var pack := tex.resource_path.get_file().get_basename()
+				if _check(Look.ANCHORS.has(pack), "eye anchors for " + pack):
+					var anchors: Vector4 = Look.ANCHORS[pack][0]
+					var image := tex.get_image()
+					_check(image.get_pixel(int(anchors.x), int(anchors.y)).a > 0.9 and image.get_pixel(int(anchors.z), int(anchors.w)).a > 0.9, "both eyes inside " + pack)
 				artwork[tex.resource_path] = true
 	_check(artwork.size() == 62 and samples.size() == 31, "complete sprite and sample library")
 	for coat in ["black", "orange"]:
@@ -551,10 +584,20 @@ func _check_evolution_art() -> void:
 		await _settle()
 		var plate: Panel = main.care_hero_tex.get_node_or_null("ContrastPlate")
 		_check(plate != null and plate.visible == (coat == "black"), "dark card contrast follows selected coat")
+		_button(main.care_body, "调整造型").pressed.emit()
+		_button(main.care_body, "眼睛 · 原色").pressed.emit()
+		_check(S().data == stored and main.care_hero_tex.material != null, "preview cannot modify a saved pet")
+		_button(main.care_body, "取消调整").pressed.emit()
+		_check(S().data == stored and main.care_hero_tex.material == null, "cancel restores original art")
+		_button(main.care_body, "调整造型").pressed.emit()
+		_button(main.care_body, "眼睛 · 原色").pressed.emit()
+		_button(main.care_body, "保存造型").pressed.emit()
+		_check(S().active_pet().appearance == {"eye": "blue"}, "edited appearance saved")
 		main._evolve()
 		await _settle()
 		var images := _nodes(main.care_body, "TextureRect")
 		_check(images.size() == 2 and images[0].texture != images[1].texture, "distinct evolution art for " + coat)
+		_check(images[0].material != null and images[1].material != null and S().active_pet().appearance == {"eye": "blue"}, "both stages show the same personalisation")
 		var arrow: Label = images[0].get_parent().get_child(1)
 		var advance := arrow.get_theme_font("font").get_string_size("→", HORIZONTAL_ALIGNMENT_LEFT, -1, arrow.get_theme_font_size("font_size")).x
 		_check(arrow.text == "→" and arrow.size.x >= advance - 1.0, "evolution arrow has full glyph width")
@@ -588,6 +631,7 @@ func _run() -> void:
 	_check(main.settings_layer == null and main.credits_layer == null and main.bt_timer == null, "no inactive panels or battle timer before first use")
 	_check(main.sample_entries.size() == 31, "sample index is ready before opening capture")
 	_check_commission_samples()
+	_check_appearance()
 	main.show_screen("commission")
 	await _settle()
 	_check(main.screens.size() == 2 and not main.screens.has("capture"), "opening commissions first does not construct capture")
@@ -614,6 +658,8 @@ func _run() -> void:
 	main._refresh_home()
 	_check(main.theme != null and main.theme.default_font != null and main.theme.default_font.resource_path == "res://NotoSansSC-Subset.otf", "geometry must use the production Chinese font")
 	var supported: String = main.theme.default_font.get_supported_chars()
+	for character in "已匹配特征调整造型恢复原样收起取消保存造型已保存收下后保留照片与造型。也可在伙伴养成中调整。眼睛鼻梁白纹黑纹胸爪蓝色绿色金色棕色原色变亮加深冷色":
+		_check(supported.contains(character), "appearance has a glyph for " + character)
 	for character in main.UPLOAD_NOTICE:
 		if character.unicode_at(0) >= 0x3000:
 			_check(supported.contains(character), "upload notice has a glyph for " + character)

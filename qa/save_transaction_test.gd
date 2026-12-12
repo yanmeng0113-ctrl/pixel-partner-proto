@@ -91,6 +91,24 @@ func block_save(st: Node) -> void:
 func unblock_save(st: Node) -> void:
 	check(DirAccess.remove_absolute(st.SAVE_TMP_PATH) == OK, "remove write-failure fixture")
 
+func _test_appearance_round_trip() -> void:
+	var st := FaultState.new()
+	var original := baseline(st)
+	var edited: Dictionary = st.active_pet().duplicate(true)
+	edited["appearance"] = {"eye": "blue", "tone": "deep", "socks": "white"}
+	st.fail_save = true
+	check(not st.commit_pet_update(edited) and same_data(st.data, original), "failed style save does not change active pet")
+	st.fail_save = false
+	check(st.commit_pet_update(edited), "appearance retry succeeds")
+	original["pets"][0]["appearance"] = edited["appearance"]
+	st.load_game()
+	check(same_data(st.data, original), "appearance alone changes on reload, preserving photo, stats and inventory")
+	var legacy := edited.duplicate(true)
+	legacy.erase("appearance")
+	check(st._sanitize_one_pet(legacy, 0).appearance == {}, "pre-customisation saves have original art")
+	st.free()
+	print("PASS appearance_round_trip")
+
 func _test_care_transactions() -> void:
 	var st := S()
 	var main: Node = load("res://qa/save_transaction_main.gd").new()
@@ -538,6 +556,7 @@ func _test_reset_and_daily_rewards() -> void:
 func _run() -> void:
 	print("SAVE_TRANSACTION_START engine=", Engine.get_version_info().string, " user=", OS.get_user_data_dir())
 	_test_care_transactions()
+	_test_appearance_round_trip()
 	_test_reset_and_daily_rewards()
 	_test_capture_transaction()
 	_test_import_transaction()

@@ -1,5 +1,7 @@
 extends Node
 
+const Appearance = preload("res://scripts/appearance.gd")
+
 ## 《像素拍档》全局状态与存档（autoload State）
 ## 存档落 user://save.json（Web 端即 IndexedDB 持久化），重进自动读回。
 
@@ -253,6 +255,7 @@ func _default_pet_template(pid: String = "") -> Dictionary:
 		"ai_species": "",
 		"ai_coat": "",
 		"manual_corrected": false,
+		"appearance": {},
 		"unverified": false,
 		"odd_skill_locked": false,
 		"voucher": false,
@@ -320,6 +323,7 @@ func _sanitize_one_pet(raw: Variant, idx: int) -> Dictionary:
 	out["ai_species"] = String(p.get("ai_species", ""))
 	out["ai_coat"] = String(p.get("ai_coat", ""))
 	out["manual_corrected"] = _as_bool(p.get("manual_corrected", false))
+	out["appearance"] = Appearance.clean(p.get("appearance"), sp)
 	out["unverified"] = _as_bool(p.get("unverified", false))
 	out["odd_skill_locked"] = _as_bool(p.get("odd_skill_locked", false))
 	# 未验证宠：强制无变异（旧档兼容）

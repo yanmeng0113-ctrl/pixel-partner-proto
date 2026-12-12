@@ -4,6 +4,7 @@ extends Control
 ## deploy-stamp: 2026-12-12-moonlit-cottage
 const Fx = preload("res://scripts/companion_fx.gd")
 const PixelUI = preload("res://scripts/pixel_theme.gd")
+const Appearance = preload("res://scripts/appearance.gd")
 ## 核心循环：遇见→拍照收服→匹配已有形象→喂养培养升级→学技能→打怪探索→二段进化＋生境委托
 
 const PET_DIR := "res://assets/pets/"
@@ -47,6 +48,7 @@ var cap_coat: String = ""
 var cap_from_upload: bool = false
 var cap_upload_bytes: PackedByteArray = PackedByteArray()
 var cap_recog_features: Array = []
+var cap_photo_tone := ""
 var cap_recog_label: String = ""
 var cap_recog_confidence: float = -1.0
 var cap_http: HTTPRequest = null
@@ -464,6 +466,7 @@ func pet_has_stage2_art(pet: Dictionary) -> bool:
 	return not pack.is_empty() and ResourceLoader.exists(PE_DIR + pack + ".png")
 
 func _set_pet_contrast(sprite: TextureRect, pet: Dictionary) -> void:
+	Appearance.apply(sprite, pet)
 	# 只在深色卡片上的纯黑花色后面衬浅底，保持原画、照片和点击区域不变。
 	var plate := sprite.get_node_or_null("ContrastPlate") as Panel
 	if pet.get("coat", "") not in ["black", "blacklab", "tortoiseshell"]:
@@ -1054,10 +1057,12 @@ func _refresh_home() -> void:
 	_stop_home_float()
 	_idle_pet()
 	if pet.is_empty():
+		home_pet_tex.material = null
 		home_pet_tex.texture = load_tex(PET_DIR + String(GameData.coat_info("cat", "orange")["pack"]) + ".png")
 		home_pet_info.text = "拍照或选样本，收服第一只伙伴"
 		return
 	home_pet_tex.texture = pet_texture(pet)
+	Appearance.apply(home_pet_tex, pet)
 	var st := GameData.stats_of(pet)
 	var bs := GameData.bond_stage_of(int(pet["bond"]))
 	var display := pet_display_name(pet, false)
@@ -1188,6 +1193,7 @@ func _cap_abort_session(reset_ui: bool = true) -> void:
 	_web_clear_upload_session()
 	cap_upload_bytes = PackedByteArray()
 	cap_photo_tex = null
+	cap_photo_tone = ""
 	cap_photo_ref = ""
 	cap_from_upload = false
 	cap_unverified = false
@@ -1673,6 +1679,7 @@ func _on_web_file(args: Array) -> void:
 		_redirect_existing_capture(existing)
 		return
 	cap_photo_tex = ImageTexture.create_from_image(img)
+	cap_photo_tone = Appearance.sample_warm_tone(img)
 	cap_recog_features = []
 	cap_recog_label = ""
 	cap_recog_confidence = -1.0
@@ -2239,6 +2246,9 @@ func _cap_show_result() -> void:
 		"unverified": cap_from_upload and cap_unverified,
 		"odd_skill_locked": variant,  # 奇遇技展示但未开放，不占技能槽
 	}
+	pet["appearance"] = {}
+	if cap_from_upload and not cap_unverified and not pet["manual_corrected"]:
+		pet["appearance"] = Appearance.infer(cap_recog_features, cap_species, cap_coat, cap_photo_tone)
 	var st := GameData.stats_of(pet)
 	cap_stage.add_child(reading_label("相遇结果", 26, GOLD))
 	cap_result_scroll = ScrollContainer.new()
@@ -2257,7 +2267,7 @@ func _cap_show_result() -> void:
 	var photo_tr := TextureRect.new()
 	photo_tr.texture = cap_photo_tex
 	photo_tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	photo_tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	photo_tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	photo_tr.custom_minimum_size = Vector2(340, 235)
 	row.add_child(photo_tr)
 	var spr := TextureRect.new()
@@ -2268,6 +2278,7 @@ func _cap_show_result() -> void:
 	row.add_child(spr)
 	_set_pet_contrast(spr, pet)
 	Fx.burst(spr, icon_tex("ic-07"), GOLD)
+	_add_look_controls(cap_result_body, spr, pet, true)
 	var stars_txt := ""
 	if variant:
 		stars_txt = "变异个体 · 专属标识（S 级邂逅）· 浮动顶格 1.30 · 领悟奇遇技「%s」（效果后续开放·不占技能位）" % String(sp["odd_skill"])
@@ -2284,7 +2295,7 @@ func _cap_show_result() -> void:
 	result_copy.add_child(reading_label(stars_txt, 17, MINT))
 	result_copy.add_child(reading_label("战力 %.0f    HP %d\n力 %.0f    灵 %.0f    体 %.0f    精 %.0f" % [
 		st["power"], st["hp"], st["str"], st["agi"], st["con"], st["spr"]], 17, INK))
-	result_copy.add_child(reading_label("收下后保留相遇照片与名字。右侧形象按花色匹配。", 15, MUTED))
+	result_copy.add_child(reading_label("收下后保留照片与造型。也可在伙伴养成中调整。", 15, MUTED))
 	# 内容可以滚动；命名和接受/放弃始终固定在可用画布的底部。
 	cap_result_controls = BoxContainer.new()
 	cap_result_controls.vertical = _portrait_mode
@@ -2322,6 +2333,70 @@ func _cap_show_result() -> void:
 	actions.add_child(drop)
 	cap_result_scroll.resized.connect(_layout_capture)
 	_layout_capture()
+
+func _add_look_controls(parent: VBoxContainer, sprite: TextureRect, pet: Dictionary, capture: bool, archive: TextureRect = null) -> void:
+	# Capture is a private draft until 收下它. In care, never mutate State before a successful save.
+	var draft := pet if capture else pet.duplicate(true)
+	var species := String(pet["species"])
+	draft["appearance"] = Appearance.clean(pet.get("appearance"), species)
+	var toggle := reading_button("已匹配特征 · 调整造型" if capture and not draft["appearance"].is_empty() else "调整造型", 0)
+	parent.add_child(toggle)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 8)
+	grid.hide()
+	parent.add_child(grid)
+	var buttons := {}
+	var preview := func() -> void:
+		for key in buttons:
+			var choice: String = draft["appearance"].get(key, "")
+			buttons[key].text = Appearance.LABELS[key] + " · " + Appearance.OPTIONS[key][choice]
+		Appearance.apply(sprite, draft)
+		if is_instance_valid(archive):
+			Appearance.apply(archive, draft)
+	for key in Appearance.OPTIONS:
+		if not Appearance.available(key, species):
+			continue
+		var option := reading_button("", 0)
+		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(option)
+		buttons[key] = option
+		option.pressed.connect(func() -> void:
+			var values: Array = Appearance.OPTIONS[key].keys()
+			var index := values.find(draft["appearance"].get(key, ""))
+			if index + 1 == values.size():
+				draft["appearance"].erase(key)
+			else:
+				draft["appearance"][key] = values[index + 1]
+			preview.call())
+	var reset := reading_button("恢复原样", 0)
+	reset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_child(reset)
+	reset.pressed.connect(func() -> void:
+		draft["appearance"] = {}
+		preview.call())
+	if not capture:
+		var save := reading_button("保存造型", 0)
+		_style_capture_action(save)
+		grid.add_child(save)
+		save.pressed.connect(func() -> void:
+			var current := State.active_pet().duplicate(true)
+			if current_screen != "petcare" or current.get("id") != draft["id"] or grid.is_queued_for_deletion():
+				return
+			current["appearance"] = draft["appearance"].duplicate()
+			if not State.commit_pet_update(current):
+				toast(State.save_error)
+				return
+			grid.hide()
+			toggle.text = "调整造型"
+			toast("造型已保存"))
+	toggle.pressed.connect(func() -> void:
+		grid.visible = not grid.visible
+		if not capture:
+			draft["appearance"] = Appearance.clean(State.active_pet().get("appearance"), species)
+		toggle.text = ("收起" if capture else "取消调整") if grid.visible else "调整造型"
+		preview.call())
 
 func _cap_finalize(pet: Dictionary, expected_session: int) -> void:
 	# A queued result must not commit after an import or into a later capture session.
@@ -2580,6 +2655,7 @@ func _refresh_petcare() -> void:
 		st["power"], st["hp"], pet["float"], st["str"], st["agi"], st["con"], st["spr"]], 17))
 	care_body.add_child(reading_label("亲密度 · %s %d\n相遇 · %s    %s" % [
 		GameData.BOND_STAGES[bs], pet["bond"], pet.get("met_date", ""), src_tag], 16, MUTED))
+	var archive_sprite: TextureRect
 	var photo_path := String(pet.get("photo", ""))
 	if photo_path != "" and (photo_path.begins_with("res://") or photo_path.begins_with("user://")):
 		var prow := HBoxContainer.new()
@@ -2601,6 +2677,8 @@ func _refresh_petcare() -> void:
 			pix.modulate = Color(1.08, 1.05, 0.85, 1.0)
 		prow.add_child(pix)
 		_set_pet_contrast(pix, pet)
+		archive_sprite = pix
+	_add_look_controls(care_body, care_hero_tex, pet, false, archive_sprite)
 
 	var care_tail := Control.new()
 	care_tail.custom_minimum_size = Vector2(0, 28)
@@ -2739,6 +2817,7 @@ func _evolve() -> void:
 	back.pressed.connect(_refresh_petcare)
 	care_body.add_child(back)
 	toast("进化完成！", 3.0)
+	_publish_qa_hook()
 
 # ================= 探索 =================
 func _build_explore() -> void:
@@ -3673,7 +3752,7 @@ func _refresh_dex() -> void:
 			art.offset_bottom = 124
 			if not dex.has(key):
 				art.self_modulate = Color(0.96, 0.98, 1.0, 0.94)
-			_set_pet_contrast(art, {"coat": c["slug"]})
+			_set_pet_contrast(art, forms.get(key, {"coat": c["slug"]}))
 			if collection.available.has(key):
 				var meet := TextureButton.new()
 				meet.set_meta("coat_key", key)
