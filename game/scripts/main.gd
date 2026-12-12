@@ -24,6 +24,8 @@ var screens: Dictionary = {}
 var current_screen: String = ""
 var resource_bar: HBoxContainer
 var resource_buttons: Array[Button] = []
+var resource_tip: Label
+var resource_tip_timer: Timer
 var toast_label: Label
 var toast_panel: PanelContainer
 var toast_tween: Tween
@@ -165,6 +167,7 @@ func _build_chrome() -> void:
 	toast_label = Label.new()
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	toast_label.add_theme_font_size_override("font_size", 19)
 	toast_label.add_theme_color_override("font_color", Color(1, 0.95, 0.6))
 	toast_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	toast_label.max_lines_visible = 3
@@ -173,7 +176,8 @@ func _build_chrome() -> void:
 	add_child(toast_panel)
 
 func toast(msg: String, dur: float = 3.2) -> void:
-	toast_label.add_theme_font_size_override("font_size", 19)
+	if resource_tip:
+		resource_tip.hide()
 	toast_label.text = msg
 	var w := maxf(size.x - 32.0, 200.0)
 	toast_panel.custom_minimum_size = Vector2(w, 44)
@@ -221,6 +225,23 @@ func _build_resource_bar() -> void:
 		counter.pressed.connect(_show_resource.bind(counter))
 		resource_bar.add_child(counter)
 		resource_buttons.append(counter)
+	# 局部提示不占用存档警告的提示条，也不拦截返回键。
+	resource_tip = Label.new()
+	resource_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	resource_tip.z_index = 35
+	resource_tip.add_theme_color_override("font_color", GOLD)
+	var bubble := PixelUI.frame(Color("16293efa"), Color("547892"), 2)
+	bubble.content_margin_left = 14
+	bubble.content_margin_right = 14
+	bubble.content_margin_top = 6
+	bubble.content_margin_bottom = 6
+	resource_tip.add_theme_stylebox_override("normal", bubble)
+	resource_tip.hide()
+	add_child(resource_tip)
+	resource_tip_timer = Timer.new()
+	resource_tip_timer.one_shot = true
+	resource_tip_timer.timeout.connect(resource_tip.hide)
+	resource_tip.add_child(resource_tip_timer)
 
 func _layout_resource_bar() -> void:
 	var width := size.x * reading_scale
@@ -238,12 +259,21 @@ func _layout_resource_bar() -> void:
 func _show_resource(counter: Button) -> void:
 	if not Input.is_action_pressed("ui_accept"):
 		counter.release_focus()
-	toast(counter.tooltip_text, 1.8)
-	toast_label.add_theme_font_size_override("font_size", maxi(19, ceili(14.0 / reading_scale)))
+	resource_tip.text = counter.tooltip_text
+	resource_tip.add_theme_font_size_override("font_size", maxi(19, ceili(14.0 / reading_scale)))
+	resource_tip.reset_size()
+	var center := resource_bar.position.x + counter.position.x + counter.size.x * 0.5
+	var left := minf(resource_bar.position.x, chrome_top.size.x - resource_tip.size.x)
+	resource_tip.position = chrome_top.position + Vector2(
+		clampf(center - resource_tip.size.x * 0.5, left, chrome_top.size.x - resource_tip.size.x),
+		chrome_top.size.y + 5.0)
+	resource_tip.show()
+	resource_tip_timer.start(1.8)
 
 func _refresh_top() -> void:
 	if resource_bar == null:
 		return
+	resource_tip.hide()
 	if OS.has_feature("web"):
 		# 网页导入只需知道当前伙伴数，照片、名字和存档不传入确认框。
 		JavaScriptBridge.eval("window.__PP_localPartners = %d;" % State.pets().size())
@@ -271,6 +301,8 @@ func _ensure_screen(name: String) -> void:
 	move_child(toast_panel, get_child_count() - 1)
 
 func show_screen(name: String) -> void:
+	if resource_tip:
+		resource_tip.hide()
 	_ensure_screen(name)
 	if not screens.has(name):
 		return

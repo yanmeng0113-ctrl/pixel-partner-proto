@@ -451,7 +451,7 @@ func _check_resource_bar() -> void:
 		_check(counter.icon is AtlasTexture and counter.icon.atlas.resource_path.ends_with("/" + icons[i] + ".png"), "resource artwork " + keys[i])
 		var exact: int = S().pets().size() if i == 5 else inventory[keys[i]]
 		counter.pressed.emit()
-		_check(main.toast_label.text == "%s  ×  %d" % [names[i], exact], "resource tap shows full name and exact amount")
+		_check(main.resource_tip.visible and main.resource_tip.text == "%s  ×  %d" % [names[i], exact], "resource tap shows full name and exact amount")
 	for i in 5:
 		inventory[keys[i]] = 10000
 	S().state_changed.emit()
@@ -464,9 +464,13 @@ func _check_resource_bar() -> void:
 			_check(rect.position.x >= last - 0.5 and rect.end.x <= viewport.x + 0.5, "counters clear title and neighbours")
 			_check(rect.size.y >= 43.9 and rect.size.x >= 29.9, "resource touch area " + str(viewport))
 			_check(counter.size.x + 1.0 >= counter.get_minimum_size().x, "resource amount fits without clipping")
+			counter.pressed.emit()
+			_on_screen(main.resource_tip, "resource details " + str(viewport))
+			_check(_css_rect(main.resource_tip).position.x >= _css_rect(main.chrome_title).end.x - 1.0, "tip stays clear of back controls")
 			last = rect.end.x
 	S().data["inventory"] = original
 	S().state_changed.emit()
+	_check(not main.resource_tip.visible, "resource details dismiss when values change")
 	_check(main.resource_buttons[4].tooltip_text.ends_with(str(S().inv("evo_mat"))), "inventory restores on state change")
 	print("PASS resource_icons_and_exact_amounts")
 
