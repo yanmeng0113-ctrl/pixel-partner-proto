@@ -892,6 +892,7 @@ func _layout_battle() -> void:
 	var compact := _portrait_mode or size.x - 80.0 < 800.0
 	# 两只伙伴等比例缩小到原高度的约 75%，左右共用同一条基线。
 	var side := 120.0 if compact else 158.0
+	bt_bg.custom_minimum_size.y = clampf(size.y * 0.28, 264.0, 460.0) if compact else 212.0
 	for picture in [bt_enemy_tex, bt_pet_tex]:
 		picture.custom_minimum_size = Vector2(side, side)
 	_battle_fit_log()
@@ -2744,11 +2745,7 @@ func _hp_fill(color: Color) -> StyleBoxFlat:
 func _build_battle() -> void:
 	var s := make_screen()
 	screens["battle"] = s
-	bt_bg = TextureRect.new()
-	bt_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bt_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	bt_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	s.add_child(bt_bg)
+	bg_image(s, "BG-07")
 	var v := VBoxContainer.new()
 	v.set_anchors_preset(Control.PRESET_FULL_RECT)
 	v.offset_left = 40
@@ -2811,9 +2808,18 @@ func _build_battle() -> void:
 		title.autowrap_mode = TextServer.AUTOWRAP_OFF
 		title.clip_text = true
 		title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	# 独立裁切生境，让角色始终站在场地上，避免在长屏天空中悬空。
+	bt_bg = TextureRect.new()
+	bt_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bt_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	bt_bg.clip_contents = true
+	bt_bg.custom_minimum_size.y = 212
+	bt_content.add_child(bt_bg)
 	var arena := HBoxContainer.new()
 	arena.add_theme_constant_override("separation", 12)
-	bt_content.add_child(arena)
+	bt_bg.add_child(arena)
+	arena.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	arena.anchor_top = 0.22
 	bt_pet_tex = TextureRect.new()
 	bt_enemy_tex = TextureRect.new()
 	for sprite in [bt_pet_tex, bt_enemy_tex]:
@@ -2946,6 +2952,10 @@ func _start_battle(chid: String) -> void:
 		bt_pause_btn.disabled = false
 	bt_log_lines = ["在%s遇到了%s！\n战斗自动进行。可暂停、援护、替换伙伴或撤退。" % [String(ch["name"]), String(epet["name"])]]
 	_battle_sync_ui()
+	# 刚收服就出发时，收服奖励提示不能遮住双方血条。
+	if toast_tween and toast_tween.is_valid():
+		toast_tween.kill()
+		toast_panel.modulate.a = 0.0
 	show_screen("battle")
 	bt_timer.start()
 
