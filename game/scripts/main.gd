@@ -2570,7 +2570,10 @@ func _evolve() -> void:
 		before.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(before)
 		_set_pet_contrast(before, pet)
-		row.add_child(lbl("→", 40, GOLD))
+		var arrow := lbl("→", 40, GOLD)
+		arrow.autowrap_mode = TextServer.AUTOWRAP_OFF
+		arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(arrow)
 	var after := TextureRect.new()
 	after.texture = pet_texture(pet)
 	after.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -2717,7 +2720,8 @@ func _build_battle() -> void:
 	bt_enemy_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bt_enemy_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	bt_enemy_tex.custom_minimum_size = Vector2(300, 210)
-	bt_enemy_tex.flip_h = true
+	# 原画都朝左。对手在右上角，仅需镜像左下角的出战伙伴。
+	bt_enemy_tex.flip_h = false
 	erow.add_child(bt_enemy_tex)
 	# 我方
 	var prow := HBoxContainer.new()
@@ -2726,6 +2730,7 @@ func _build_battle() -> void:
 	bt_pet_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bt_pet_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	bt_pet_tex.custom_minimum_size = Vector2(300, 210)
+	bt_pet_tex.flip_h = true
 	prow.add_child(bt_pet_tex)
 	var pet_panel := panel_box(prow, Vector2.ZERO, Vector2.ZERO)
 	pet_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
