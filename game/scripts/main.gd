@@ -530,9 +530,10 @@ func _build_home() -> void:
 	home_pet_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	home_pet_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	home_scene.add_child(home_pet_tex)
-	home_pet_tex.anchor_left = 0.22
-	home_pet_tex.anchor_right = 0.78
-	home_pet_tex.anchor_top = 0.23
+	# 缩小约 18%，保持脚底落在地毯上。
+	home_pet_tex.anchor_left = 0.27
+	home_pet_tex.anchor_right = 0.73
+	home_pet_tex.anchor_top = 0.35
 	home_pet_tex.anchor_bottom = 0.88
 	home_pet_tex.mouse_filter = Control.MOUSE_FILTER_PASS
 	home_pet_tex.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -889,13 +890,10 @@ func _layout_battle() -> void:
 		return
 	_fit_scroll_body(bt_content_scroll, bt_content, size.x - 80.0)
 	var compact := _portrait_mode or size.x - 80.0 < 800.0
-	for info in [bt_enemy_info, bt_pet_info]:
-		info.custom_minimum_size.x = 0 if compact else 460
-		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL if compact else Control.SIZE_FILL
-	for hp in [bt_enemy_hp, bt_pet_hp]:
-		hp.custom_minimum_size.x = 0 if compact else 420
+	# 两只伙伴等比例缩小到原高度的约 75%，左右共用同一条基线。
+	var side := 120.0 if compact else 158.0
 	for picture in [bt_enemy_tex, bt_pet_tex]:
-		picture.custom_minimum_size = Vector2(180, 160) if compact else Vector2(300, 210)
+		picture.custom_minimum_size = Vector2(side, side)
 	_battle_fit_log()
 	bt_content_scroll.get_parent().offset_right = -40
 	bt_content_scroll.get_parent().offset_bottom = -ceilf(64.0 / reading_scale) if _portrait_mode or OS.has_feature("web") else -16.0
@@ -2727,8 +2725,6 @@ var bt_auto_paused: bool = false
 var _bt_log_scroll_gen: int = 0
 var bt_content_scroll: ScrollContainer
 var bt_content: VBoxContainer
-var bt_enemy_info: VBoxContainer
-var bt_pet_info: VBoxContainer
 
 func _progress_track(parent: Control, color: Color) -> ProgressBar:
 	var track := ProgressBar.new()
@@ -2772,61 +2768,64 @@ func _build_battle() -> void:
 	bt_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	bt_content.add_theme_constant_override("separation", 8)
 	bt_content_scroll.add_child(bt_content)
-	# 敌方
-	var erow := HBoxContainer.new()
-	bt_content.add_child(erow)
-	var enemy_panel := panel_box(erow, Vector2.ZERO, Vector2.ZERO)
+	# 两列血条与下方站位一一对应，长名字不挤走另一侧。
+	var hud := HBoxContainer.new()
+	hud.add_theme_constant_override("separation", 12)
+	bt_content.add_child(hud)
+	var pet_panel := panel_box(hud, Vector2.ZERO, Vector2.ZERO)
+	var enemy_panel := panel_box(hud, Vector2.ZERO, Vector2.ZERO)
 	enemy_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	enemy_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var einfo := VBoxContainer.new()
 	einfo.add_theme_constant_override("separation", 8)
-	bt_enemy_info = einfo
-	einfo.custom_minimum_size.x = 460
+	einfo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	enemy_panel.add_child(einfo)
 	bt_enemy_name = reading_label("", 21, CORAL)
 	einfo.add_child(bt_enemy_name)
 	bt_enemy_hp = ProgressBar.new()
-	bt_enemy_hp.custom_minimum_size = Vector2(420, 22)
+	bt_enemy_hp.custom_minimum_size = Vector2(0, 22)
 	PixelUI.gauge(bt_enemy_hp)
 	bt_enemy_hp.show_percentage = false
 	bt_enemy_hp.add_theme_stylebox_override("fill", _hp_fill(CORAL))
 	einfo.add_child(bt_enemy_hp)
 	bt_enemy_hp_lbl = reading_label("", 16, INK)
 	einfo.add_child(bt_enemy_hp_lbl)
-	bt_enemy_tex = TextureRect.new()
-	bt_enemy_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	bt_enemy_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	bt_enemy_tex.custom_minimum_size = Vector2(300, 210)
-	# 原画都朝左。对手在右上角，仅需镜像左下角的出战伙伴。
-	bt_enemy_tex.flip_h = false
-	erow.add_child(bt_enemy_tex)
 	# 我方
-	var prow := HBoxContainer.new()
-	bt_content.add_child(prow)
-	bt_pet_tex = TextureRect.new()
-	bt_pet_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	bt_pet_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	bt_pet_tex.custom_minimum_size = Vector2(300, 210)
-	bt_pet_tex.flip_h = true
-	prow.add_child(bt_pet_tex)
-	var pet_panel := panel_box(prow, Vector2.ZERO, Vector2.ZERO)
 	pet_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	pet_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var pinfo := VBoxContainer.new()
 	pinfo.add_theme_constant_override("separation", 8)
-	bt_pet_info = pinfo
-	pinfo.custom_minimum_size.x = 460
+	pinfo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pet_panel.add_child(pinfo)
 	bt_pet_name = reading_label("", 21, MINT)
 	pinfo.add_child(bt_pet_name)
 	bt_pet_hp = ProgressBar.new()
-	bt_pet_hp.custom_minimum_size = Vector2(420, 22)
+	bt_pet_hp.custom_minimum_size = Vector2(0, 22)
 	PixelUI.gauge(bt_pet_hp)
 	bt_pet_hp.show_percentage = false
 	bt_pet_hp.add_theme_stylebox_override("fill", _hp_fill(MINT))
 	pinfo.add_child(bt_pet_hp)
 	bt_pet_hp_lbl = reading_label("", 16, INK)
 	pinfo.add_child(bt_pet_hp_lbl)
+	for title in [bt_pet_name, bt_enemy_name]:
+		title.autowrap_mode = TextServer.AUTOWRAP_OFF
+		title.clip_text = true
+		title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var arena := HBoxContainer.new()
+	arena.add_theme_constant_override("separation", 12)
+	bt_content.add_child(arena)
+	bt_pet_tex = TextureRect.new()
+	bt_enemy_tex = TextureRect.new()
+	for sprite in [bt_pet_tex, bt_enemy_tex]:
+		var slot := CenterContainer.new()
+		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		arena.add_child(slot)
+		sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		sprite.custom_minimum_size = Vector2(120, 120)
+		# 原画均朝左。镜像左侧出战位，替换伙伴时仍与右侧对手相向。
+		sprite.flip_h = sprite == bt_pet_tex
+		slot.add_child(sprite)
 	# 日志：可滚动，结算/掉落行始终能看到；高度随剩余空间伸展，但不侵占底部操作区
 	bt_status = reading_label("", 18, SKY)
 	bt_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2964,14 +2963,16 @@ func _battle_sync_ui() -> void:
 		return
 	var me: Dictionary = battle["me"]
 	var foe: Dictionary = battle["foe"]
-	bt_pet_name.text = "伙伴 · %s    Lv%d" % [String(me["name"]), int(me["pet"]["level"])]
-	bt_enemy_name.text = "对手 · " + String(foe["name"])
+	bt_pet_name.text = "Lv%d  %s" % [int(me["pet"]["level"]), String(me["name"])]
+	bt_enemy_name.text = String(foe["name"])
 	bt_pet_hp.max_value = me["max_hp"]
 	bt_pet_hp.value = me["hp"]
 	bt_enemy_hp.max_value = foe["max_hp"]
 	bt_enemy_hp.value = foe["hp"]
 	if bt_pet_hp_lbl:
-		bt_pet_hp_lbl.text = "HP  %d / %d     护盾 %d" % [int(me["hp"]), int(me["max_hp"]), int(me["shield"])]
+		bt_pet_hp_lbl.text = "HP %d / %d" % [int(me["hp"]), int(me["max_hp"])]
+		if int(me["shield"]) > 0:
+			bt_pet_hp_lbl.text += "   护盾 %d" % int(me["shield"])
 	if bt_enemy_hp_lbl:
 		bt_enemy_hp_lbl.text = "HP %d / %d" % [int(foe["hp"]), int(foe["max_hp"])]
 		if int(foe["shield"]) > 0:
@@ -3101,7 +3102,7 @@ func _queue_strike(target: TextureRect, caption: String, critical := false) -> v
 	if combat_motion == null or not combat_motion.is_valid():
 		combat_motion = bt_content.create_tween()
 	var attacker := bt_pet_tex if target == bt_enemy_tex else bt_enemy_tex
-	var direction := Vector2(1, -1) if target == bt_enemy_tex else Vector2(-1, 1)
+	var direction := Vector2.RIGHT if target == bt_enemy_tex else Vector2.LEFT
 	var lunge := direction * Vector2(24, 16)
 	var recoil := direction * Vector2(10, 6)
 	var color := GOLD if critical else (CORAL if target == bt_pet_tex else INK)
