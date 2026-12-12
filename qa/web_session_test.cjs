@@ -104,7 +104,7 @@ function bootHarness(environment = {}) {
   function getElementById(id) {
     if (!elements.has(id)) {
       elements.set(id, {
-        hidden: true, style: {}, classList: { add() {} }, appendChild() {}, remove() {}, removeAttribute() {},
+        hidden: true, style: {}, dataset: {}, isConnected: true, focus() {}, classList: { add() {} }, appendChild() {}, remove() {}, removeAttribute() {},
         addEventListener(event, cb) { this[event] = cb; },
       });
     }
@@ -126,6 +126,46 @@ test('a missing engine script leaves a visible retry and one click reloads', () 
   assert.equal(reloads(), 0);
   retry.click();
   assert.equal(reloads(), 1);
+});
+
+test('graphics loss waits for save confirmation, ignores late boot success and never auto-reloads', async () => {
+  let finish, notify;
+  class Engine {
+    static getMissingFeatures() { return []; }
+    startGame() { return new Promise(resolve => { finish = resolve; }); }
+  }
+  class MutationObserver {
+    constructor(callback) { notify = callback; }
+    observe() {}
+  }
+  for (const code of ['context', 'shader']) {
+    const config = {};
+    const { retry, getElementById, reloads } = bootHarness({
+      Engine, GODOT_CONFIG: config, GODOT_THREADS_ENABLED: false, MutationObserver,
+      setTimeout() {}, clearTimeout() {},
+    });
+    const status = getElementById('pp-save-status');
+    status.dataset.state = 'pending';
+    config.onPrintError('unrelated warning');
+    assert.equal(retry.hidden, true);
+    if (code === 'context') {
+      getElementById('canvas').webglcontextlost({preventDefault() {}, stopImmediatePropagation() {}});
+    } else {
+      config.onPrintError('Fragment shader active uniforms exceed GL_MAX_FRAGMENT_UNIFORM_VECTORS (261)');
+    }
+    finish();
+    await Promise.resolve();
+    assert.equal(retry.hidden, false);
+    assert.equal(retry.disabled, true);
+    assert.match(getElementById('pp-boot-title').textContent, /画面已中断/);
+    status.dataset.state = code === 'context' ? 'saved' : 'unconfirmed';
+    notify();
+    assert.equal(retry.disabled, false);
+    assert.match(getElementById('pp-boot-hint').textContent, code === 'context' ? /已保存/ : /可能丢失/);
+    assert.equal(reloads(), 0);
+    retry.click();
+    assert.equal(reloads(), 1);
+  }
 });
 
 test('a stalled game download offers a manual retry and can still finish', async () => {
@@ -266,7 +306,7 @@ test('only file picker clicks preconnect, without posting an image', () => {
 });
 
 function importHarness() {
-  const nodes = new Map(), readers = [], window = {};
+  const nodes = new Map(), readers = [], window = { __PP_localPartners: 0 };
   function node(id) {
     if (nodes.has(id)) return nodes.get(id);
     const classes = new Set();
@@ -300,7 +340,7 @@ function importHarness() {
   }
   function fail(reader) { reader.readyState = 2; reader.queuedError(); }
   function state() { return { event: window.__pp_import_event, payload: window.__pp_import_payload, open: window.__PP_importOverlayOpen() }; }
-  return { window, readers, begin, select, complete, fail, state };
+  return { window, readers, begin, select, complete, fail, state, node };
 }
 
 test('photo overlay blocks canvas pointer events until cleanup', async () => {
@@ -542,6 +582,33 @@ test('reopening before an old result is polled discards that result', async () =
   assert.deepEqual(h.received, []);
   assert.equal(h.nodes.get('pp_file_input'), b.input);
   assert.equal(h.nodes.get('pp-photo-overlay').classList.contains('open'), true);
+});
+
+test('existing partners require explicit approval of the current file only', () => {
+  const h = importHarness();
+  h.window.__PP_localPartners = 2;
+  h.begin();
+  const button = h.node('pp-import-replace');
+  h.complete(h.select('one.json'), 'one');
+  assert.deepEqual(h.state(), { event: '', payload: '', open: '1' });
+  assert.match(h.node('pp-import-review').textContent, /2 只伙伴.*one\.json/);
+  const stale = button.onclick;
+  const second = h.select('two.json');
+  assert.equal(button.hidden, true);
+  h.complete(second, 'two');
+  stale();
+  assert.equal(h.state().event, '');
+  const cancelled = button.onclick;
+  h.window.__PP_cancelImportSave();
+  cancelled();
+  assert.deepEqual(h.state(), {event:'cancel',payload:'',open:'0'});
+  h.begin();
+  h.complete(h.select('three.json'), 'three');
+  cancelled();
+  assert.equal(h.state().event, '');
+  button.onclick();
+  assert.deepEqual(h.state(), { event: 'ok', payload: 'three', open: '0' });
+  assert.equal(button.onclick, null);
 });
 
 test('normal import preserves a realistic exported JSON payload including photos', () => {

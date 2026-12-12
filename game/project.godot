@@ -9,7 +9,7 @@ config/name="像素拍档"
 config/description="实拍收服像素宠物：遇见→拍照收服→匹配已有形象→喂养升级→学技能→打怪探索→二段进化"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
-config/icon="res://assets/icons/ic-07.png"
+config/icon="res://assets/icons/partner.png"
 
 [autoload]
 
