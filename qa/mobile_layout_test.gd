@@ -433,6 +433,43 @@ func _check_commission_samples() -> void:
 		main.sample_entries = entries
 	_check(S().data == before, "recommendations do not grant rewards or change the pet")
 
+func _check_resource_bar() -> void:
+	var keys := ["meat", "grass", "mix", "book", "evo_mat", "partners"]
+	var icons := ["ic-01", "ic-02", "ic-03", "ic-04", "ic-05", "nav-03"]
+	var names := ["肉系食材", "草系食材", "杂系食材", "技能书", "进化材料", "伙伴"]
+	if not _check(main.resource_buttons.size() == 6, "six resource counters"):
+		return
+	var original: Dictionary = S().data["inventory"].duplicate(true)
+	var inventory: Dictionary = S().data["inventory"]
+	for i in 5:
+		inventory[keys[i]] = [0, 1, 20, 999, 10425][i]
+	S().state_changed.emit()
+	var expected := ["0", "1", "20", "999", "999+", str(S().pets().size())]
+	for i in 6:
+		var counter: Button = main.resource_buttons[i]
+		_check(counter.name == keys[i] and counter.text == expected[i], "resource quantity " + keys[i])
+		_check(counter.icon is AtlasTexture and counter.icon.atlas.resource_path.ends_with("/" + icons[i] + ".png"), "resource artwork " + keys[i])
+		var exact: int = S().pets().size() if i == 5 else inventory[keys[i]]
+		counter.pressed.emit()
+		_check(main.toast_label.text == "%s  ×  %d" % [names[i], exact], "resource tap shows full name and exact amount")
+	for i in 5:
+		inventory[keys[i]] = 10000
+	S().state_changed.emit()
+	for viewport in [Vector2i(320, 568), Vector2i(390, 688), Vector2i(430, 932), Vector2i(568, 320), Vector2i(844, 390)]:
+		await _resize_css(viewport)
+		_on_screen(main.chrome_top, "resource header " + str(viewport))
+		var last := _css_rect(main.chrome_title).end.x
+		for counter in main.resource_buttons:
+			var rect := _css_rect(counter)
+			_check(rect.position.x >= last - 0.5 and rect.end.x <= viewport.x + 0.5, "counters clear title and neighbours")
+			_check(rect.size.y >= 43.9 and rect.size.x >= 29.9, "resource touch area " + str(viewport))
+			_check(counter.size.x + 1.0 >= counter.get_minimum_size().x, "resource amount fits without clipping")
+			last = rect.end.x
+	S().data["inventory"] = original
+	S().state_changed.emit()
+	_check(main.resource_buttons[4].tooltip_text.ends_with(str(S().inv("evo_mat"))), "inventory restores on state change")
+	print("PASS resource_icons_and_exact_amounts")
+
 func _check_gallery_and_home() -> void:
 	for viewport in [Vector2i(320, 568), Vector2i(390, 780), Vector2i(430, 932)]:
 		await _resize_css(viewport)
@@ -593,6 +630,7 @@ func _run() -> void:
 	await _rotation_preserves_confirmation()
 	await _rotation_preserves_result()
 	await _scaled_confirmation_readability()
+	await _check_resource_bar()
 	await _check_gallery_and_home()
 	await _check_evolution_art()
 	finished = true
