@@ -5,7 +5,12 @@ var messages: Array[String] = []
 var recognized: Array[Vector2i] = []
 
 func _ready() -> void:
-	pass
+	# Keep production screen teardown, but supply the pages that this headless
+	# fixture navigates between instead of constructing the real UI without chrome.
+	for screen_name in ["home", "capture", "petcare"]:
+		var screen := Control.new()
+		screens[screen_name] = screen
+		add_child(screen)
 
 func _eval_upload_js(code: String) -> Variant:
 	eval_calls.append(code)

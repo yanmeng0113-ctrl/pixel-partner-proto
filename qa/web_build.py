@@ -50,6 +50,11 @@ MAX_PCK = 15 * 1024 * 1024
 PART_SIZE = 1024 * 1024
 SMALL_SIZE = 256 * 1024
 LOAD_HOOK = "function loadFetch(file, tracker, fileSize, raw) {"
+EARLY_HOOK = "const earlyBlocks = [];"
+
+
+def early_blocks(manifest: dict) -> str:
+    return "const earlyBlocks = " + json.dumps(manifest["index.wasm"]["parts"][:3]) + ";"
 
 
 def add_segment_loader(web: Path) -> None:
@@ -58,7 +63,7 @@ def add_segment_loader(web: Path) -> None:
     engine = js.read_text(encoding="utf-8")
     html = web / "index.html"
     page = html.read_text(encoding="utf-8")
-    if engine.count(LOAD_HOOK) != 1 or page.count('src="index.js"') != 1:
+    if engine.count(LOAD_HOOK) != 1 or page.count('src="index.js"') != 1 or page.count(EARLY_HOOK) != 1:
         raise ValueError("Unexpected Godot Web preloader or script tag")
     parts = web / "parts"
     parts.mkdir()
@@ -86,6 +91,7 @@ def add_segment_loader(web: Path) -> None:
     }
     function loadWhole(file, tracker, fileSize, raw) {"""
     js.write_text(engine.replace(LOAD_HOOK, wrapper), encoding="utf-8", newline="\n")
+    page = page.replace(EARLY_HOOK, early_blocks(manifest))
     page = page.replace('src="index.js"', f'src="index.js?v={sha256(js)}"')
     html.write_text(page, encoding="utf-8", newline="\n")
     verify_segments(web)
@@ -94,9 +100,12 @@ def add_segment_loader(web: Path) -> None:
 def verify_segments(web: Path) -> None:
     js = web / "index.js"
     match = re.search(r"const loadSegments = makeSegmentLoader\((\{.*\})\);", js.read_text(encoding="utf-8"))
-    if not match or f'src="index.js?v={sha256(js)}"' not in (web / "index.html").read_text(encoding="utf-8"):
+    page = (web / "index.html").read_text(encoding="utf-8")
+    if not match or f'src="index.js?v={sha256(js)}"' not in page:
         raise ValueError("Missing or stale segment loader")
     manifest = json.loads(match.group(1))
+    if page.count(early_blocks(manifest)) != 1:
+        raise ValueError("Missing or stale early engine blocks")
     for name in ("index.wasm", "index.pck"):
         blocks = []
         if (manifest[name].get("partSize"), manifest[name].get("smallSize")) != (PART_SIZE, SMALL_SIZE):

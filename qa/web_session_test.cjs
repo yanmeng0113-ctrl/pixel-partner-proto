@@ -86,6 +86,35 @@ test('slow mode skips standard URLs, retries just the failed piece and checks th
   }
 });
 
+test('small downloads overlap at most two blocks, then serialize new blocks on error', async () => {
+  const parts = [];
+  for (let i = 0; i < compressed.length; i += 8) parts.push(compressed.subarray(i, i + 8));
+  for (const fail of [false, true]) {
+    const active = new Set();
+    let peak = 0, later = 0, retries = 0;
+    const load = segments(parts, async (url, opts) => {
+      const [, hash, n] = url.match(/^small\/([a-f0-9]+)-(\d+)\.bin$/);
+      const i = parts.findIndex(b => digest(b) === hash);
+      assert.ok(i >= 0);
+      if (fail && !i && n === '0' && opts.cache !== 'reload') {
+        retries++;
+        return new Response('', {status:503});
+      }
+      active.add(i);
+      peak = Math.max(peak, active.size);
+      later = Math.max(later, [...active].filter(j => j > 1).length);
+      await flush();
+      active.delete(i);
+      return new Response(parts[i].subarray(Number(n) * 4, Number(n) * 4 + 4));
+    }, { location: {search:'?slow=1'}, URLSearchParams }, {partSize:8, smallSize:4});
+    const result = await load('index.wasm', {total:100}, false, () => assert.fail('fallback'));
+    assert.equal(Buffer.from(result).toString(), 'verified asset');
+    assert.equal(peak, 2);
+    assert.equal(later, fail ? 1 : 2);
+    assert.equal(retries, Number(fail));
+  }
+});
+
 test('the legacy whole-file path detects a truncated body before resolving WASM', async () => {
   const data = Buffer.from('whole-engine-test');
   let count = 0;
@@ -180,6 +209,49 @@ const importStart = html.indexOf("(function () {\n\tconst overlay = document.get
 assert.ok(importStart >= 0, 'missing import shell IIFE');
 const importJs = html.slice(importStart, html.indexOf('</script>', importStart));
 const flush = () => new Promise(resolve => setImmediate(resolve));
+
+test('early engine fetch is claimed once, verified and recovered even if the early response was bad', async () => {
+  const earlyCode = html.match(/<script id="pp-early-download">([\s\S]*?)<\/script>/)[1]
+    .replace('const earlyBlocks = [];', 'const earlyBlocks = ["' + digest(compressed) + '"];');
+  for (const mode of ['normal', 'corrupt', 'failed', 'expired', 'slow', 'saveData', 'legacy']) {
+    const calls = [], timers = new Set();
+    const window = { crypto: webcrypto };
+    const env = {
+      window, URLSearchParams, location: { search: mode === 'slow' ? '?slow=1' : '' },
+      navigator: { connection: { saveData: mode === 'saveData' } },
+      Blob, AbortController, DecompressionStream: mode === 'legacy' ? undefined : DecompressionStream,
+      setTimeout(fn, delay) { assert.equal(delay, 12000); timers.add(fn); return fn; },
+      clearTimeout(fn) { timers.delete(fn); },
+    };
+    const fetch = async (url, options) => {
+      calls.push(url);
+      assert.equal(options.credentials, 'omit');
+      if (url.startsWith('small/')) return new Response(sliceAt(url));
+      if (mode === 'failed') throw Error('early network error');
+      return new Response(mode === 'corrupt' ? Buffer.alloc(compressed.length) : compressed);
+    };
+    vm.runInNewContext(earlyCode, { ...env, fetch });
+    if (['slow', 'saveData', 'legacy'].includes(mode)) {
+      assert.equal(calls.length, 0);
+      continue;
+    }
+    assert.deepEqual(calls, ['parts/' + digest(compressed) + '.bin']);
+    if (mode === 'expired') {
+      const item = window.__PP_earlyBlocks.get(calls[0]);
+      item.timer();
+      assert.ok(item.abort.signal.aborted);
+      assert.equal(window.__PP_earlyBlocks.size, 0);
+      continue;
+    }
+    const result = await segments([compressed], fetch, env, sizes)('index.wasm', {total:100}, false,
+      () => assert.fail('unexpected full file fallback'));
+    assert.equal(Buffer.from(result).toString(), 'verified asset');
+    assert.equal(calls.filter(x => x.startsWith('parts/')).length, 1);
+    assert.equal(calls.length, mode === 'normal' ? 1 : 1 + Math.ceil(compressed.length / sizes.smallSize));
+    assert.equal(window.__PP_earlyBlocks.size, 0);
+    assert.equal(timers.size, 0);
+  }
+});
 
 function bootHarness(environment = {}) {
   const start = html.indexOf("(function () {\n\tconst statusOverlay = ");

@@ -94,7 +94,7 @@ body {
 	background: radial-gradient(ellipse at 50% 35%, #203f54, #0c1b33 75%);
 	padding: max(20px, env(safe-area-inset-top)) 22px max(20px, env(safe-area-inset-bottom));
 	text-align: center;
-	transition: opacity .35s;
+	transition: opacity .14s;
 }
 #pp-boot > * { flex: none; }
 #pp-boot::before, #pp-boot::after { content: ""; margin: auto 0; }
@@ -444,6 +444,30 @@ if (new URLSearchParams(location.search).get('slow') === '1') {
 	};
 })();
 </script>
+<script id="pp-early-download">
+(function () {
+	// The build fills in only the first wave of immutable engine blocks.
+	const earlyBlocks = [];
+	if (!earlyBlocks.length || typeof fetch !== 'function' || typeof AbortController !== 'function' ||
+		typeof DecompressionStream !== 'function' || typeof Blob === 'undefined' ||
+		typeof Blob.prototype.stream !== 'function' || !window.crypto?.subtle ||
+		navigator.connection?.saveData || new URLSearchParams(location.search).get('slow') === '1') return;
+	const pending = window.__PP_earlyBlocks = new Map();
+	for (const hash of earlyBlocks) {
+		const url = 'parts/' + hash + '.bin';
+		const abort = new AbortController();
+		const response = fetch(url, {
+			cache: 'force-cache', credentials: 'omit', redirect: 'error', signal: abort.signal,
+		}).catch(() => null);
+		// A missing engine script must not leave these requests running.
+		const timer = setTimeout(() => {
+			pending.delete(url);
+			abort.abort();
+		}, 12000);
+		pending.set(url, { response, abort, timer });
+	}
+}());
+</script>
 <script src="$GODOT_URL"></script>
 <script>
 const GODOT_CONFIG = $GODOT_CONFIG;
@@ -490,8 +514,9 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 
 	function hideBoot() {
 		if (!boot || bootFailed) return;
+		boot.style.pointerEvents = 'none';
 		boot.style.opacity = '0';
-		setTimeout(function () { if (!graphicsLost && boot && boot.parentNode) boot.remove(); }, 400);
+		setTimeout(function () { if (!graphicsLost && boot && boot.parentNode) boot.remove(); }, 160);
 	}
 
 	function setStatusMode(mode) {
@@ -551,6 +576,7 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		clearTimeout(retryTimer);
 		window.__PP_setImportEntryEnabled?.(false);
 		if (!boot.isConnected) document.body.appendChild(boot);
+		boot.style.pointerEvents = '';
 		boot.style.opacity = '1';
 		boot.style.zIndex = '11000';
 		document.getElementById('pp-boot-title').textContent = '游戏画面已中断';
