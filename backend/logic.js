@@ -1,4 +1,5 @@
 import { runVisionModel } from "./providers.js";
+import { wechatConfigured, verifyWechatLogin } from "./wechat.js";
 
 // 逻辑模块（非常量入口）。workerd 入口是 worker.js，只导出 RecogLimiterDO 与 default。
 // 《像素拍档》识别后端：接收照片 base64 → 预检 → Workers AI 视觉模型识别物种/花色/关键特征 → 校验归一化后返回
@@ -549,11 +550,15 @@ export default {
       if (request.method === "GET" && url.pathname === "/") {
         return new Response("pixel-partner-recognize ok", { headers: cors });
       }
-      if (request.method !== "POST" || url.pathname !== "/recognize") {
+      const wechat = url.pathname === "/wechat/recognize" && wechatConfigured(env);
+      if (request.method !== "POST" || (url.pathname !== "/recognize" && !wechat)) {
         return json({ ok: false, reason: "not_found" }, 404, cors);
       }
-      const auth = authorizeRequest(request, env);
-      if (!auth.ok) return json({ ok: false, reason: "forbidden" }, 403, cors);
+      // A web Origin or debug token never substitutes for a WeChat login.
+      const code = wechat ? request.headers.get("X-WeChat-Code") : null;
+      if (wechat ? !code : !authorizeRequest(request, env).ok) {
+        return json({ ok: false, reason: "forbidden" }, 403, cors);
+      }
       if (!clientIp(request)) {
         return json({ ok: false, reason: "no_client_ip" }, 400, cors);
       }
@@ -586,6 +591,10 @@ export default {
       // 扣全站预算前再确认图像结构可完结（伪造文件头/截断体不得耗额度）
       if (!imageStructurallyDecodable(bytes)) {
         return json({ ok: false, reason: "bad_image" }, 400, cors);
+      }
+      // Both routes use the same IP counter, bounded image checks and global budget.
+      if (wechat && !(await verifyWechatLogin(code, env))) {
+        return json({ ok: false, reason: "forbidden" }, 403, cors);
       }
       const budget = await consumeAiBudget(env);
       if (!budget.ok) {
