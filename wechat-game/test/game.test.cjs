@@ -141,6 +141,39 @@ test('recognition contract and strict 0.7 cutoff; unbound build never calls logi
   for(const reason of ['face','no_animal','uncertain','budget','rate_limited','forbidden'])assert.throws(()=>check({ok:false,reason}))
   await assert.rejects(Photo.recognize({}, {}, {}),/仅在本机预览/)
 })
+test('leaving the camera screen during a privacy prompt cannot reopen the camera',async()=>{
+  const op={}
+  let opened=0
+  const wx={requirePrivacyAuthorize:o=>{op.cancelled=true;o.success({})},
+    chooseMedia:o=>{opened++;o.fail({})}}
+  await assert.rejects(Photo.choose(wx,'camera',op),/取消/)
+  wx.requirePrivacyAuthorize=o=>o.fail({errMsg:'denied'})
+  await assert.rejects(Photo.choose(wx,'album',{}))
+  assert.equal(opened,0)
+})
+test('simulated camera and album compress to JPEG only after approval, without logging in or sending',async()=>{
+  for(const source of ['camera','album']){
+    const trace=[]
+    const wx={
+      requirePrivacyAuthorize:o=>{trace.push('privacy');o.success({})},
+      chooseMedia:o=>{
+        assert.deepEqual(o.sourceType,[source]);assert.deepEqual(o.mediaType,['image'])
+        trace.push(source);o.success({tempFiles:[{tempFilePath:'original'}]})
+      },
+      createImage:()=>({width:1200,height:1600,set src(v){assert.equal(v,'original');this.onload()}}),
+      createCanvas:()=>({getContext:()=>({fillRect(){},drawImage(){trace.push('draw')}}),
+        toTempFilePathSync(o){
+          assert.equal(o.fileType,'jpg');assert.equal(o.destWidth,576);assert.equal(o.destHeight,768)
+          return 'compressed'
+        }}),
+      getFileSystemManager:()=>({getFileInfo:o=>{
+        assert.equal(o.filePath,'compressed');o.success({digest:'a'.repeat(40),size:30000})}})
+    }
+    const photo=await Photo.choose(wx,source,{})
+    assert.equal(photo.preview,'compressed')
+    assert.deepEqual(trace,['privacy',source,'draw'])
+  }
+})
 test('test gateway transport mocked only, cancellation never submits late login',async()=>{
   const file=path.join(root,'photo.js')
   const stubs={exports:{}}

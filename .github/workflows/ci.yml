@@ -18,6 +18,10 @@ jobs:
       - name: backend npm test
         working-directory: backend
         run: npm test
+      - name: WeChat client and recognition integration (offline)
+        run: |
+          node wechat-game/build.cjs
+          node --test wechat-game/test/game.test.cjs wechat-game/test/gate.test.mjs
       - name: check sample credits
         run: node qa/check-credits.js
       - name: verify regression runner and artifact guards

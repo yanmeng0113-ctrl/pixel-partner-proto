@@ -110,7 +110,7 @@ function start(wx) {
     if(task)return
     const op={};task=op
     try{
-      const result=await Photo.choose(wx,source)
+      const result=await Photo.choose(wx,source,op)
       if(op.cancelled)return
       task=null
       const already=value().pets.find(p=>p.ref===result.key)

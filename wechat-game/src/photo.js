@@ -18,12 +18,15 @@ function parse({data,statusCode}) {
     Number.isFinite(data.confidence) && data.confidence>=.7 && data.confidence<=1,reasons.uncertain)
   return {species:data.species,coat:data.coat,confidence:data.confidence}
 }
-async function choose(wx,source) {
+async function choose(wx,source,session={}) {
   if(wx.requirePrivacyAuthorize)await call(wx,'requirePrivacyAuthorize')
+  M.must(!session.cancelled,'本次选择已取消')
   const result=await call(wx,'chooseMedia',{count:1,mediaType:['image'],sourceType:[source],sizeType:['compressed']})
+  M.must(!session.cancelled,'本次选择已取消')
   const path=result.tempFiles[0].tempFilePath
   const img=wx.createImage()
   await new Promise((ok,no)=>{img.onload=ok;img.onerror=no;img.src=path})
+  M.must(!session.cancelled,'本次选择已取消')
   M.must(img.width>0 && img.height>0,'无法读取照片')
   const factor=Math.min(1,768/Math.max(img.width,img.height))
   const buffer=wx.createCanvas()

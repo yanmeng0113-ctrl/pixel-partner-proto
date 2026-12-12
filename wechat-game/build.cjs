@@ -3,7 +3,10 @@ const fs = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert/strict')
 const src = path.resolve(__dirname, '../game')
-const out = path.resolve(__dirname, '../build/wechat-game')
+const linked = process.argv[2] === '--with-wechat-login'
+assert(process.argv.length === (linked ? 3 : 2), 'Unsupported build option')
+const target = linked ? 'build/wechat-game-linked' : 'build/wechat-game'
+const out = path.resolve(__dirname, '..', target)
 const read = p => fs.readFileSync(path.join(src, p), 'utf8')
 const gd = read('scripts/gamedata.gd').replace(/\r\n/g,'\n')
 const data = {}
@@ -36,6 +39,15 @@ function walk(dir, prefix='') {
   }
 }
 walk(path.join(__dirname,'src'))
+if (linked) {
+  const appid = process.env.PP_WECHAT_APP_ID
+  assert(/^wx[a-f0-9]{16}$/.test(appid || ''), 'Set PP_WECHAT_APP_ID to the registered game AppID')
+  const cfg = JSON.parse(todo.get('project.config.json'))
+  assert(cfg.setting.urlCheck === true)
+  cfg.appid = appid
+  todo.set('project.config.json',Buffer.from(JSON.stringify(cfg,null,2)+'\n'))
+  todo.set('channel.js',Buffer.from("module.exports = { endpoint: 'https://pixel-partner-recognize.pages.dev/wechat/recognize' }\n"))
+}
 for (const item of data.entries) {
   add('pets/'+item.pack+'.png',path.join(src,'assets/pets',item.pack+'.png'))
   add('evolution/'+item.advanced+'.png',path.join(src,'assets/pe',item.advanced+'.png'))
@@ -65,4 +77,4 @@ function check(dir) {
   }
 }
 check(out)
-console.log('build/wechat-game',todo.size,'files',size,'bytes',data.entries.length,'coats')
+console.log(target,todo.size,'files',size,'bytes',data.entries.length,'coats')
