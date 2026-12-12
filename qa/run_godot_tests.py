@@ -44,6 +44,7 @@ TESTS = {
     "save_recovery_restart_test": "SAVE_RECOVERY_RESTART_PASS",
     "import_session_boundary_test": "IMPORT_SESSION_BOUNDARY_PASS",
     "mobile_layout_test": "MOBILE_LAYOUT_PASS",
+    "photo_pattern_test": "PHOTO_PATTERN_PASS",
 }
 TEST_SUPPORT = {
     "save_transaction_test": ["save_transaction_main.gd"],

@@ -95,7 +95,7 @@ func _test_appearance_round_trip() -> void:
 	var st := FaultState.new()
 	var original := baseline(st)
 	var edited: Dictionary = st.active_pet().duplicate(true)
-	edited["appearance"] = {"eye": "blue", "tone": "deep", "socks": "white"}
+	edited["appearance"] = {"eye": "blue", "tone": "deep", "socks": "white", "pattern":"1a".repeat(96), "face":"c7".repeat(54)}
 	st.fail_save = true
 	check(not st.commit_pet_update(edited) and same_data(st.data, original), "failed style save does not change active pet")
 	st.fail_save = false
