@@ -9,7 +9,14 @@ function makeSegmentLoader(manifest) {
 
   // A slow download that keeps moving must not hit a fixed wall-clock deadline.
   async function readPart(url, reload, active, expected, report) {
-    const abort = new AbortController();
+    // Adopt an in-flight request only for the exact content hash. The body
+    // still goes through normal size, idle timeout and SHA-256 checks.
+    const early = !weak && !reload && typeof window !== 'undefined' && window.__PP_earlyBlocks?.get(url);
+    if (early) {
+      window.__PP_earlyBlocks.delete(url);
+      clearTimeout(early.timer);
+    }
+    const abort = early ? early.abort : new AbortController();
     active.add(abort);
     let timer;
     function heartbeat() {
@@ -18,10 +25,10 @@ function makeSegmentLoader(manifest) {
     }
     heartbeat();
     try {
-      const response = await fetch(url, {
+      const response = early ? await early.response : await fetch(url, {
         cache: reload ? 'reload' : 'force-cache', credentials: 'omit', redirect: 'error', signal: abort.signal,
       });
-      if (response.status !== 200) throw new Error('Missing asset segment');
+      if (!response || response.status !== 200) throw new Error('Missing asset segment');
       if (!response.body?.getReader || !expected) {
         const bytes = new Uint8Array(await response.arrayBuffer());
         if (expected && bytes.length !== expected) throw new Error('Truncated asset segment');
@@ -85,6 +92,7 @@ function makeSegmentLoader(manifest) {
     let pending = 0;
     let received = 0;
     let small = weak && !!info.smallSize;
+    let throttled = false;
 
     async function part(i) {
       const hash = info.parts[i];
@@ -105,6 +113,7 @@ function makeSegmentLoader(manifest) {
           if (fallback.has(file)) throw error;
           if (!info.smallSize) return regular(true);
           small = true;
+          throttled = true;
         }
       }
       // The alternate URLs avoid a stalled cached object. Retry just the missing
@@ -117,6 +126,7 @@ function makeSegmentLoader(manifest) {
         if (fallback.has(file)) throw new Error('Cancelled download');
         const piece = await get(false).catch(error => {
           if (fallback.has(file)) throw error;
+          throttled = true;
           return get(true);
         });
         bytes.set(piece, offset);
@@ -127,14 +137,15 @@ function makeSegmentLoader(manifest) {
 
     async function download(worker) {
       while (pending < info.parts.length && !fallback.has(file)) {
-        if (small && worker > 0) return;
+        // Let in-flight blocks finish. After an error, only one worker takes new blocks.
+        if (throttled && worker > 0) return;
         const i = pending++;
         buffers[i] = await part(i);
       }
     }
     async function assemble() {
       const inflate = new DecompressionStream('gzip');
-      const workers = Math.min(small ? 1 : 3, info.parts.length);
+      const workers = Math.min(small ? 2 : 3, info.parts.length);
       await Promise.all(Array.from({length:workers}, (_, i) => download(i)));
       const body = new Blob(buffers).stream().pipeThrough(inflate);
       const response = new Response(body, {

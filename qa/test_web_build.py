@@ -38,11 +38,17 @@ class WebBuildTests(unittest.TestCase):
         js = self.web / "index.js"
         js.write_text(web_build.LOAD_HOOK + " return fetch(file); }")
         html = self.web / "index.html"
-        html.write_text('<script src="index.js"></script>\n' + html.read_text())
+        html.write_text('<script>const earlyBlocks = [];</script><script src="index.js"></script>\n' + html.read_text())
         web_build.add_segment_loader(self.web)
         self.info["files"] = web_build.artifact_files(self.web)
         self.write_manifest()
         web_build.verify(self.web, self.source, self.tree)
+        built = html.read_text()
+        self.assertLess(built.index('const earlyBlocks = ["'), built.index('src="index.js?v='))
+        html.write_text(built.replace("const earlyBlocks", "const staleBlocks"))
+        with self.assertRaisesRegex(ValueError, "stale early engine blocks"):
+            web_build.verify_segments(self.web)
+        html.write_text(built)
         piece = next((self.web / "small").iterdir())
         original = piece.read_bytes()
         piece.write_bytes(b"broken")

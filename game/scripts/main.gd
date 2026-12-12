@@ -86,13 +86,8 @@ func _ready() -> void:
 		theme = th
 	_build_chrome()
 	_build_home()
-	_build_capture()
-	_build_petcare()
-	_build_explore()
-	_build_battle()
-	_build_dex()
-	_build_commission()
-	_build_credits()
+	# 图鉴和委托可以先于收服页打开，共享的样本索引独立于页面。
+	_load_sample_index()
 	move_child(toast_panel, get_child_count() - 1)  # 提示条置顶，不被各屏背景盖住
 	State.state_changed.connect(_refresh_top)
 	State.state_changed.connect(_on_state_changed_save_check)
@@ -100,7 +95,6 @@ func _ready() -> void:
 	show_screen("home")
 	if State.load_warning != "":
 		toast(State.load_warning, 6.0)
-	_build_settings()
 	# 启动阶段禁止 get_interface / 亮按钮 / 开信箱轮询（由页面 startGame.then 亮按钮）
 	# 信箱：欢迎淡出后约 8s 用 eval 轮询；首次画布输入也可提前武装
 	if OS.has_feature("web"):
@@ -223,7 +217,25 @@ func _refresh_top() -> void:
 		State.inv("meat"), State.inv("grass"), State.inv("mix"),
 		State.inv("book"), State.inv("evo_mat"), State.pets().size()]
 
+func _ensure_screen(name: String) -> void:
+	if screens.has(name):
+		return
+	match name:
+		"capture": _build_capture()
+		"petcare": _build_petcare()
+		"explore": _build_explore()
+		"battle": _build_battle()
+		"dex": _build_dex()
+		"commission": _build_commission()
+		_: return
+	# 首次打开可能已经过旋转或窗口缩放，沿用当前屏幕的触控布局。
+	_apply_responsive_layout(_portrait_mode)
+	move_child(toast_panel, get_child_count() - 1)
+
 func show_screen(name: String) -> void:
+	_ensure_screen(name)
+	if not screens.has(name):
+		return
 	var prev := current_screen
 	if prev == "home" and name != prev:
 		_stop_home_float()
@@ -1043,7 +1055,6 @@ func _build_capture() -> void:
 	cap_stage.add_theme_constant_override("separation", 10)
 	s.add_child(cap_stage)
 	cap_stage.resized.connect(_layout_capture)
-	_load_sample_index()
 
 func _load_sample_index() -> void:
 	sample_entries.clear()
@@ -2910,6 +2921,8 @@ func _start_battle(chid: String) -> void:
 			ch = c
 	if ch.is_empty():
 		return
+	# 组装首回合数据时已需访问战斗控件，不能等到 show_screen。
+	_ensure_screen("battle")
 	var wild: Array = ch["wild"]
 	var esp: String = String(wild[rng.randi_range(0, wild.size() - 1)])
 	var main_lv: int = int(pet["level"])
@@ -3871,7 +3884,7 @@ func _is_safe_credit_url(url: String) -> bool:
 
 func _show_credits() -> void:
 	if credits_layer == null:
-		return
+		_build_credits()
 	credits_layer.visible = true
 	move_child(credits_layer, get_child_count() - 1)
 	if toast_panel:
@@ -3978,7 +3991,8 @@ func _build_settings() -> void:
 
 func _show_settings() -> void:
 	if settings_layer == null:
-		return
+		_build_settings()
+		_apply_responsive_layout(_portrait_mode)
 	settings_layer.visible = true
 	move_child(settings_layer, get_child_count() - 1)
 	if toast_panel:
