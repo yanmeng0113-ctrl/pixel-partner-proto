@@ -1,0 +1,57 @@
+shader_type canvas_item;
+render_mode unshaded;
+
+uniform vec4 eyes;
+uniform float ground;
+uniform bool seated_cat;
+uniform vec4 iris;
+uniform int tone;
+uniform int blaze;
+uniform bool bib;
+uniform bool socks;
+
+void fragment() {
+	// Use texture coordinates so the same markings follow facing, bounce and scale.
+	vec2 pixel = floor(UV * 256.0) + 0.5;
+	vec2 axis = eyes.zw - eyes.xy;
+	float span = max(length(axis), 1.0);
+	axis /= span;
+	vec2 offset = (pixel - 0.5 * (eyes.xy + eyes.zw)) / span;
+	vec2 p = vec2(dot(offset, axis), dot(offset, vec2(-axis.y, axis.x)));
+	float radius = length((vec2(abs(p.x), p.y) - vec2(0.5, 0.0)) / vec2(0.213, 0.27));
+	vec3 c = COLOR.rgb;
+	float light = dot(c, vec3(0.30, 0.59, 0.11));
+	float fur = smoothstep(0.115, 0.225, light) * (1.0 - smoothstep(0.80, 0.99, light));
+	vec3 tint = c;
+	if (tone == 1) {
+		tint = mix(c, vec3(1.0, 0.965, 0.92), 0.24);
+	} else if (tone == 2) {
+		tint *= vec3(0.78, 0.73, 0.73);
+	} else if (tone == 3) {
+		tint = c * vec3(1.10, 0.95, 0.80) + vec3(0.055, 0.012, 0.0);
+	} else if (tone == 4) {
+		tint = c * vec3(0.83, 0.97, 1.13) + vec3(0.0, 0.02, 0.07);
+	}
+	if (radius > 1.05) {
+		c = mix(c, tint, fur);
+	}
+	// The lower curve of the iris carries the colour. Preserve the pupil, glint and ink.
+	if (iris.a > 0.0 && radius < 1.0 && light < 0.77 && p.y > -0.09) {
+		float ring = smoothstep(0.22, 0.67, radius) * (1.0 - smoothstep(0.84, 1.0, radius));
+		float weight = max(ring * smoothstep(-0.08, 0.10, p.y), smoothstep(0.19, 0.34, light));
+		c = mix(c, iris.rgb * clamp(light * 1.9 + 0.29, 0.43, 1.12), weight * 0.95);
+	}
+	bool stripe = blaze != 0 && p.y > -0.72 && p.y < 0.15 && abs(p.x) < 0.076 + 0.11 * abs(p.y + 0.18);
+	bool chest = bib && p.y > 0.76 && p.y < 1.47 && abs(p.x - 0.16) < 0.32 - 0.44 * (p.y - 0.76);
+	bool paws = socks && pixel.y > ground - 21.0 + 3.0 * sin(pixel.x * 0.14);
+	if (socks && seated_cat) {
+		// Keep the curled tail and pink pads on the raised paw in their original colours.
+		bool raised = length(p - vec2(-0.56, 1.00)) < 0.32 && c.g > c.b;
+		paws = (paws && pixel.x < eyes.z + span * 0.65) || raised;
+	}
+	if (chest || stripe || paws) {
+		vec3 mark = stripe && blaze == 2 ? vec3(0.17, 0.115, 0.13) : vec3(1.0, 0.965, 0.915);
+		c = mix(c, mark, smoothstep(0.12, 0.22, light) * 0.82);
+	}
+	COLOR.rgb = clamp(c, 0.0, 1.0);
+}
