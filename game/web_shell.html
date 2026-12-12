@@ -109,6 +109,7 @@ body {
 #pp-bar { width: min(380px, 89%); height: 12px; background: #0d192a; border: 2px solid #527d98; border-radius: 5px; overflow: hidden; }
 #pp-bar > i { display: block; height: 100%; width: 0; background: #77dbb1; transition: width .2s; }
 #pp-status { font-size: 15px; color: #94edc5; font-variant-numeric: tabular-nums; }
+#pp-boot-mode { padding: 12px 18px; font-size: 15px; color: #ffda87; text-underline-offset: 4px; }
 #pp-boot-retry { min-height: 44px; padding: 0 22px; border: 0; border-radius: 6px; background: #ffd27a; color: #171c28; font: inherit; cursor: pointer; }
 /* portrait layout is implemented in-game; no input-blocking rotate overlay */
 .pp-warn { color: #ffb4a0; }
@@ -325,13 +326,23 @@ $GODOT_HEAD_INCLUDE
 </div>
 <div id="pp-boot">
 	<h1 id="pp-boot-title">像素拍档</h1>
-	<p id="pp-boot-hint">正在准备小屋。首次加载需要联网，<br>中断后可重新加载，继续使用缓存。</p>
+	<p id="pp-boot-hint">正在准备小屋。首次加载需要联网，<br>下载中断时会自动重试。</p>
 	<div id="pp-bar"><i id="pp-bar-fill"></i></div>
 	<div id="pp-status">准备中…</div>
 	<p id="pp-gl" class="pp-warn" hidden>当前环境缺少 WebGL2，无法运行本游戏（这是浏览器/环境限制，不是资源下载失败）。请换用较新的 Chrome / Safari / Edge，或在支持 WebGL2 的设备上打开。</p>
 	<p id="pp-fail" class="pp-err" role="alert" hidden></p>
+	<a id="pp-boot-mode" href="?slow=1">网络慢？切换到小包加载</a>
 	<button type="button" id="pp-boot-retry" hidden>重新加载</button>
 </div>
+<script>
+// Keep the link usable even when the external engine script hasn't arrived.
+if (new URLSearchParams(location.search).get('slow') === '1') {
+	const mode = document.getElementById('pp-boot-mode');
+	mode.href = '?';
+	mode.textContent = '返回标准加载';
+	document.getElementById('pp-boot-hint').textContent = '小包加载模式 · 使用原来的本机存档';
+}
+</script>
 
 <div id="pp-photo-overlay" aria-hidden="true">
 	<div id="pp-photo-card" role="dialog" aria-modal="true" aria-labelledby="pp-photo-title">
@@ -528,12 +539,6 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		retry.hidden = !allowRetry;
 	}
 
-	function fmt(n) {
-		if (!n || n <= 0) return '';
-		const mb = n / (1024 * 1024);
-		return (mb >= 10 ? mb.toFixed(0) : mb.toFixed(1)) + ' MiB';
-	}
-
 	if (typeof Engine === 'undefined') {
 		displayFailureNotice('游戏引擎未能加载，请检查网络后重试。');
 		return;
@@ -549,6 +554,7 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		boot.style.opacity = '1';
 		boot.style.zIndex = '11000';
 		document.getElementById('pp-boot-title').textContent = '游戏画面已中断';
+		document.getElementById('pp-boot-mode').hidden = true;
 		document.getElementById('pp-bar').hidden = true;
 		statusEl.hidden = true;
 		failEl.hidden = true;
@@ -584,6 +590,7 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 	});
 
 	if (missing.length !== 0) {
+		document.getElementById('pp-boot-mode').hidden = true;
 		const missingLower = missing.join('\n').toLowerCase();
 		const isWebGL = missingLower.indexOf('webgl') >= 0;
 		if (isWebGL && glEl) glEl.hidden = false;
@@ -632,7 +639,7 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 					const complete = current >= total;
 					const pct = complete ? 100 : Math.floor(current / total * 100);
 					if (fill) fill.style.width = pct + '%';
-					setBootStatus(complete ? '资源已加载，正在启动游戏…' : '已加载 ' + fmt(current) + ' / ' + fmt(total) + '（' + pct + '%）', false);
+					setBootStatus(complete ? '资源已加载，正在启动游戏…' : '正在下载游戏资源 · ' + pct + '%', false);
 				} else {
 					statusProgress.removeAttribute('value');
 					statusProgress.removeAttribute('max');
