@@ -91,7 +91,7 @@ body {
 	touch-action: pan-y;
 	gap: 14px;
 	z-index: 20;
-	background: #14263b;
+	background: radial-gradient(ellipse at 50% 35%, #203f54, #0c1b33 75%);
 	padding: max(20px, env(safe-area-inset-top)) 22px max(20px, env(safe-area-inset-bottom));
 	text-align: center;
 	transition: opacity .35s;
@@ -100,10 +100,11 @@ body {
 #pp-boot::before, #pp-boot::after { content: ""; margin: auto 0; }
 #pp-boot h1 { font-size: 26px; letter-spacing: .08em; margin: 0; color: #ffda87; }
 #pp-boot h1::before {
-	content: ""; display: block; margin: 0 auto 14px; width: 64px; height: 64px;
+	content: ""; display: block; margin: 0 auto 14px; width: 88px; height: 88px;
 	background: url("index.icon.png") center / contain no-repeat;
 	image-rendering: pixelated;
 }
+#pp-boot-retry:disabled { opacity: .55; cursor: wait; }
 #pp-boot p { margin: 0; font-size: 15px; line-height: 1.65; max-width: 25em; }
 #pp-bar { width: min(380px, 89%); height: 12px; background: #0d192a; border: 2px solid #527d98; border-radius: 5px; overflow: hidden; }
 #pp-bar > i { display: block; height: 100%; width: 0; background: #77dbb1; transition: width .2s; }
@@ -264,6 +265,9 @@ body {
 	background: #2a354d;
 	color: #e8ecf5;
 }
+#pp-import-replace[hidden] { display: none; }
+#pp-import-replace { color: #211b19; background: #ffd27a; border-color: #ffdf9e; }
+#pp-import-review { color: #ffd9a7; overflow-wrap: anywhere; }
 #pp-import-card.pp-dragover {
 	outline: 2px dashed #6aa8ff;
 	outline-offset: 4px;
@@ -309,7 +313,7 @@ $GODOT_HEAD_INCLUDE
 </head>
 <body>
 <canvas id="canvas">
-	Your browser does not support the canvas tag.
+	当前浏览器无法显示游戏画面，请使用支持画布的浏览器打开。
 </canvas>
 <noscript>
 	请启用 JavaScript 后刷新本页。
@@ -320,8 +324,8 @@ $GODOT_HEAD_INCLUDE
 	<div id="status-notice"></div>
 </div>
 <div id="pp-boot">
-	<h1>像素拍档</h1>
-	<p>正在准备小屋。首次加载需要联网，<br>中断后可重新加载，继续使用缓存。</p>
+	<h1 id="pp-boot-title">像素拍档</h1>
+	<p id="pp-boot-hint">正在准备小屋。首次加载需要联网，<br>中断后可重新加载，继续使用缓存。</p>
 	<div id="pp-bar"><i id="pp-bar-fill"></i></div>
 	<div id="pp-status">准备中…</div>
 	<p id="pp-gl" class="pp-warn" hidden>当前环境缺少 WebGL2，无法运行本游戏（这是浏览器/环境限制，不是资源下载失败）。请换用较新的 Chrome / Safari / Edge，或在支持 WebGL2 的设备上打开。</p>
@@ -344,11 +348,13 @@ $GODOT_HEAD_INCLUDE
 <div id="pp-import-overlay" aria-hidden="true">
 	<div id="pp-import-card" role="dialog" aria-modal="true" aria-labelledby="pp-import-title">
 		<h2 id="pp-import-title">导入存档包</h2>
-		<p>请选择之前导出的 <code>pixel-partner-save.json</code>，或把存档文件拖到这里。取消或关闭选择器后可继续操作设置。</p>
+		<p>选择之前导出的 JSON 存档，或将文件拖到这里。导入会替换本机进度，建议先导出备份。</p>
+		<p id="pp-import-review" role="status" hidden></p>
 		<div id="pp-import-actions">
 			<input type="file" id="pp-import-input" accept="application/json,.json,text/json">
 			<label for="pp-import-input" id="pp-import-pick" class="pp-import-btn">选择文件</label>
 			<button type="button" id="pp-import-cancel">取消</button>
+			<button type="button" id="pp-import-replace" class="pp-import-btn" hidden>确认替换</button>
 		</div>
 	</div>
 </div>
@@ -448,6 +454,7 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 	let statusMode = '';
 	let bootFailed = false;
 	let gameStarted = false;
+	let graphicsLost = false;
 	let retryTimer;
 	let downloaded = 0;
 
@@ -473,7 +480,7 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 	function hideBoot() {
 		if (!boot || bootFailed) return;
 		boot.style.opacity = '0';
-		setTimeout(function () { if (boot && boot.parentNode) boot.remove(); }, 400);
+		setTimeout(function () { if (!graphicsLost && boot && boot.parentNode) boot.remove(); }, 400);
 	}
 
 	function setStatusMode(mode) {
@@ -503,6 +510,7 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 	}
 
 	function displayFailureNotice(err, allowRetry = true) {
+		if (graphicsLost) return;
 		if (retryTimer !== undefined) clearTimeout(retryTimer);
 		console.error(err);
 		let msg;
@@ -530,6 +538,46 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		displayFailureNotice('游戏引擎未能加载，请检查网络后重试。');
 		return;
 	}
+	// 图形中断时不要自动刷新。先等 IndexedDB 的独立确认计时器给出结果。
+	function graphicsFailure() {
+		if (graphicsLost) return;
+		graphicsLost = true;
+		bootFailed = true;
+		clearTimeout(retryTimer);
+		window.__PP_setImportEntryEnabled?.(false);
+		if (!boot.isConnected) document.body.appendChild(boot);
+		boot.style.opacity = '1';
+		boot.style.zIndex = '11000';
+		document.getElementById('pp-boot-title').textContent = '游戏画面已中断';
+		document.getElementById('pp-bar').hidden = true;
+		statusEl.hidden = true;
+		failEl.hidden = true;
+		const hint = document.getElementById('pp-boot-hint');
+		const save = document.getElementById('pp-save-status');
+		const update = () => {
+			const state = save.dataset.state;
+			retry.disabled = state === 'pending';
+			hint.textContent = retry.disabled ? '正在确认存档，请稍候…'
+				: state === 'unconfirmed' ? '最近进度未确认保存。重新打开可能丢失最近的操作。'
+				: '重新打开可读取本机已保存的进度。若仍无画面，请换用支持 WebGL 2 的环境。';
+		};
+		new MutationObserver(update).observe(save, { attributes: true, attributeFilter: ['data-state'] });
+		update();
+		retry.hidden = false;
+		retry.focus();
+	}
+	document.getElementById('canvas').addEventListener('webglcontextlost', event => {
+		event.preventDefault();
+		// 替代导出模板的英文阻塞弹窗，避免打断存档确认。
+		event.stopImmediatePropagation();
+		graphicsFailure();
+	}, true);
+	GODOT_CONFIG.onPrintError = function (...parts) {
+		console.error(...parts);
+		if (/CanvasShaderGLES3: Program linking failed|Fragment shader active uniforms exceed GL_MAX_FRAGMENT_UNIFORM_VECTORS/.test(parts.join(' '))) {
+			graphicsFailure();
+		}
+	};
 	const engine = new Engine(GODOT_CONFIG);
 	const missing = Engine.getMissingFeatures({
 		threads: GODOT_THREADS_ENABLED,
@@ -592,6 +640,7 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 				}
 			},
 		}).then(() => {
+			if (graphicsLost) return;
 			gameStarted = true;
 			clearTimeout(retryTimer);
 			retry.hidden = true;
@@ -616,6 +665,8 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 	const input = document.getElementById('pp-import-input');
 	const cancelBtn = document.getElementById('pp-import-cancel');
 	const entryBtn = document.getElementById('pp-import-entry');
+	const replaceBtn = document.getElementById('pp-import-replace');
+	const review = document.getElementById('pp-import-review');
 	if (!overlay || !input || !cancelBtn) return;
 
 	let active = false;
@@ -628,6 +679,10 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 
 	function abortRead() {
 		readSerial += 1;
+		replaceBtn.hidden = true;
+		replaceBtn.onclick = null;
+		review.hidden = true;
+		review.textContent = '';
 		const old = reader;
 		reader = null;
 		if (!old) return;
@@ -699,7 +754,23 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		function isCurrentRead() {
 			return active && !settled && generation === ownGeneration && readSerial === ownRead && reader === r;
 		}
-		r.onload = function () { if (isCurrentRead()) finish('ok', r.result, ownGeneration); };
+		r.onload = function () {
+			if (!isCurrentRead()) return;
+			// 有伙伴时先核对文件，取消、换文件、重新打开都会销毁这次授权。
+			const count = window.__PP_localPartners;
+			if (count === 0) {
+				finish('ok', r.result, ownGeneration);
+				return;
+			}
+			const current = Number.isInteger(count) ? '本机有 ' + count + ' 只伙伴。' : '';
+			review.textContent = current + '确认用「' + f.name + '」替换当前进度吗？';
+			review.hidden = false;
+			replaceBtn.hidden = false;
+			replaceBtn.onclick = function () {
+				if (isCurrentRead()) finish('ok', r.result, ownGeneration);
+			};
+			cancelBtn.focus();
+		};
 		r.onerror = function () { if (isCurrentRead()) finish('error', '存档文件读取失败，请重新选择。', ownGeneration); };
 		r.onabort = function () { if (isCurrentRead()) finish('cancel', '', ownGeneration); };
 		try { r.readAsText(f); } catch (e) {

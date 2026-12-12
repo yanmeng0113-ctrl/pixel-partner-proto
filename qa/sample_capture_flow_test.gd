@@ -201,6 +201,22 @@ func _check_collection_goals() -> bool:
 	if not _check(next.species != "cat", "offer a new species before another cat coat"):
 		return false
 	main.show_screen("dex")
+	var tiles := _nodes(main.dex_body, "TextureButton")
+	if not _check(tiles.size() == progress.available.size() and not progress.available.has("cat:tabby"), "only unlit coats with unused photos open samples"):
+		return false
+	var before: Dictionary = st.data.duplicate(true)
+	var matched := false
+	for tile in tiles:
+		if tile.get_meta("coat_key") != "cat:orange":
+			continue
+		tile.pressed.emit()
+		await _settle()
+		matched = main.current_screen == "capture" and main.cap_coat == "orange" and main.cap_species == "cat" and not main.cap_from_upload and main.cap_http == null
+		break
+	if not _check(matched and st.data == before and _button(main.cap_stage, CONFIRM_TEXT) != null, "tap orange coat for confirmation without consuming a photo or calling recognition"):
+		return false
+	main.show_screen("dex")
+	await _settle()
 	var actions := _nodes(main.dex_body, "Button")
 	if not _check(actions.size() == 1, "one collection action"):
 		return false

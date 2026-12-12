@@ -200,6 +200,9 @@ func _scaled_confirmation_readability() -> void:
 		_check(main.care_hero_name.get_theme_color("font_color") != main.care_hero_level.get_theme_color("font_color"), "partner name and progress have distinct text roles")
 		_check(main.care_hero_info.get_theme_font_size("font_size") * _css_scale() >= 13.9, "partner identity remains readable at phone scale")
 		var feed_button: Button = _nodes(main.care_body, "Button")[0]
+		_check(main.care_xp.value == S().active_pet().xp and main.care_xp.max_value == GameData.xp_need(S().active_pet().level), "experience gauge uses current level")
+		for food in feed_button.get_parent().get_children():
+			_fits_width(food, main.care_scroll.get_global_rect(), "food on " + str(css_size))
 		_check(feed_button.get_theme_font_size("font_size") * _css_scale() >= 13.9 and _css_rect(feed_button).size.y >= 43.9, "feeding buttons retain readable text and touch height")
 		_check(_css_rect(main.care_scroll).position.y >= _css_rect(main.care_hero).end.y - 1, "partner header leaves room for scrolling actions")
 		print("CSS_DEX ", css_size, " body_min_px=", smallest)
@@ -306,6 +309,11 @@ func _check_battle(label: String) -> void:
 	main.bt_timer.stop()
 	await _settle()
 	_check(main.bt_pet_tex.flip_h and not main.bt_enemy_tex.flip_h, label + " both combatants face inward")
+	main._battle_toggle_pause()
+	_check(main.bt_status.text.contains("已暂停"), label + " pause visible in header")
+	main._battle_toggle_pause()
+	main.bt_timer.stop()
+	_check(main.bt_status.text.contains("自动战斗"), label + " resume visible in header")
 	var target := {"hp": 12, "shield": 8}
 	_check(main._deal_damage(target, 6) == 0 and target == {"hp": 12, "shield": 2}, label + " shield absorbs a hit")
 	_check(main._deal_damage(target, 5) == 3 and target == {"hp": 9, "shield": 0}, label + " shield carries over to follow-up hits")
@@ -324,8 +332,9 @@ func _check_battle(label: String) -> void:
 	main._battle_lose()
 	await _settle()
 	_on_screen(main.bt_end_btn, label + " battle ended return")
+	_check(main.bt_status.text.contains("战败") and not main.bt_aid_btn.visible, label + " result replaces combat controls")
 	for button in [main.bt_aid_btn, main.bt_swap_btn, main.bt_flee_btn, main.bt_pause_btn]:
-		_on_screen(button, label + " ended battle " + button.text)
+		_check(not button.is_visible_in_tree() and button.disabled, label + " ended battle cannot trigger " + button.text)
 	main.bt_end_btn.pressed.emit()
 	_check(main.current_screen == "explore", label + " battle return action remains connected")
 
@@ -336,10 +345,12 @@ func _check_battle_save_boundary() -> void:
 	DirAccess.make_dir_absolute(S().SAVE_TMP_PATH)
 	main._battle_win()
 	_check(main.bt_end_btn.text == "重试保存" and S().data == before, "all battle rewards roll back on failed save")
+	_check(main.bt_status.text.contains("保存失败") and not main.bt_status.text.contains("胜利"), "failed save cannot claim victory")
 	var rolled: Dictionary = main.battle["settlement"].duplicate(true)
 	DirAccess.remove_absolute(S().SAVE_TMP_PATH)
 	main.bt_end_btn.pressed.emit()
 	_check(S().data == rolled and S().data["commission"].get("won", false), "retry commits same reward and daily victory")
+	_check(main.bt_status.text.contains("胜利") and main.bt_log.get_theme_color("font_color") == main.INK, "reward heading leaves log readable")
 	main._battle_win()
 	_check(S().data == rolled and main.bt_end_btn.text == "返回探索", "completed battle cannot reward twice")
 	main.bt_end_btn.pressed.emit()
@@ -428,6 +439,9 @@ func _check_gallery_and_home() -> void:
 		main.show_screen("home")
 		await _settle()
 		_check(main.home_shortcuts.columns == 2, "two home shortcuts per row")
+		_check_css_button(main.home_light, "cottage light")
+		_check(not main.home_light.get_global_rect().intersects(main.home_pet_tex.get_global_rect()), "light switch clear of partner")
+		_check(main.chrome_mark.texture != null and main.chrome_mark.size.x * _css_scale() >= 30, "camera mark fits phone header")
 		for action in main.home_buttons:
 			_fits_width(action, main.home_scroll.get_global_rect(), "home " + action.text)
 			_check(_css_rect(action).size.y >= 43.9 and action.icon != null, "touch and icon " + action.text)
@@ -443,6 +457,15 @@ func _check_gallery_and_home() -> void:
 		await _resize_css(Vector2i(960, 540))
 		_check(grid.columns == 5, "same gallery reflows on rotation")
 		_fits_width(grid, grid.get_parent().get_global_rect(), "landscape gallery")
+	for viewport in [Vector2i(568, 320), Vector2i(820, 390)]:
+		await _resize_css(viewport)
+		main.show_screen("home")
+		await _settle()
+		_fits_width(main.chrome_top, root.get_visible_rect(), "phone landscape header")
+		_check(_css_rect(main.home_scroll).end.y <= viewport.y - 60, "landscape clears web import button")
+		for action in main.home_buttons:
+			_fits_width(action, main.home_scroll.get_global_rect(), "phone landscape " + action.text)
+			_check(_css_rect(action).size.y >= 43.9 and action.get_theme_font_size("font_size") * _css_scale() >= 13.9, "phone landscape action size")
 	print("PASS home_gallery_touch_and_rotation")
 
 func _check_evolution_art() -> void:
@@ -475,7 +498,13 @@ func _check_evolution_art() -> void:
 		S().data["inventory"]["evo_mat"] = 20
 		main.show_screen("home")
 		await _settle()
+		main._set_home_light(false)
 		_check(main.home_scene.texture.resource_path.ends_with("BG-05.webp"), "home has a sunlit rug for dark coats")
+		var stored: Dictionary = S().data.duplicate(true)
+		main.home_light.pressed.emit()
+		_check(main.home_scene.texture.resource_path.ends_with("BG-06.webp") and main.home_light.text == "日光", "moonlit room and daylight action")
+		main.home_light.pressed.emit()
+		_check(main.home_light.text == "月光" and S().data == stored, "changing light preserves progress")
 		_check(main.home_scene.get_global_rect().encloses(main.home_pet_tex.get_global_rect()), "home sprite fits room")
 		main.show_screen("petcare")
 		await _settle()
