@@ -78,6 +78,11 @@ def run(pw):
             shot('explore-'+str(w));tap('城市公园');wait('撤退');tap('暂停')
             shot('battle-'+str(w))
             assert p.evaluate("test.logs.sprites.some(v=>v.startsWith('pets/')) && test.logs.sprites.includes('evolution/PE-01.png')")
+            left,right=sorted(p.evaluate('test.logs.poses'),key=lambda sprite:sprite['x'])
+            assert left['mirror'] and not right['mirror'] and left['path']=='evolution/PE-01.png'
+            assert abs(left['y']-right['y'])<1
+            assert all(0<sprite['w']<=89.01 and 0<sprite['h']<=89.01 for sprite in [left,right])
+            result.setdefault('battleLayout',{})[str(w)]=[left,right]
             p.evaluate('test.hide();test.show()')
             tap('继续');wait('暂停')
             p.wait_for_function("test.logs.texts.some(t=>t.s==='胜利！')",timeout=38000)

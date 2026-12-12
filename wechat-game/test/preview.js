@@ -2,6 +2,7 @@
 const wxEvents={}, logs={requests:0,offscreen:0,subpackages:[],picks:[],texts:[],shared:0,fail:[]}
 let screenCanvas, callbacks=null, testPick='cancel'
 logs.sprites=[]
+logs.poses=[]
 const stats={logs,select:mode=>{testPick=mode}}
 window.test=stats
 let tempPath=''
@@ -15,7 +16,11 @@ function canvas(){
     const write=ctx.fillText.bind(ctx),fill=ctx.fill.bind(ctx),draw=ctx.drawImage.bind(ctx)
     ctx.drawImage=(img,...args)=>{
       const path=img.src.replace(location.origin+'/','')
-      if(/^(pets|evolution)\//.test(path))logs.sprites.push(path)
+      if(/^(pets|evolution)\//.test(path)){
+        logs.sprites.push(path)
+        const m=ctx.getTransform(),[x,y,w,h]=args
+        logs.poses.push({path,x:m.a*(x+w/2)+m.e,y:m.d*(y+h/2)+m.f,mirror:m.a<0,w,h})
+      }
       draw(img,...args)
     }
     ctx.fillText=(s,x,y)=>{
@@ -28,7 +33,7 @@ function canvas(){
       logs.texts.push(pos);write(s,x,y)
     }
     ctx.fill=(...params)=>{
-      if(ctx.fillStyle==='#0d192b'){logs.texts=[];logs.sprites=[]}
+      if(ctx.fillStyle==='#0d192b'){logs.texts=[];logs.sprites=[];logs.poses=[]}
       fill(...params)
     }
     for(const type of ['touchstart','touchend','touchcancel']){

@@ -67,7 +67,7 @@ function start(wx) {
     box(12,86,351,hero,C.navy,'#c19b65',14)
     image('bg/'+(s.night?'BG-06':'BG-05')+'.webp',14,88,347,hero-4,true,12)
     const lift=Math.sin(Date.now()/470)*2
-    const size=Math.min(151,hero*.53)
+    const size=Math.min(124,hero*.435)
     pet(p||{species:'cat',coat:'orange'},(375-size)/2,86+hero*.78-size+lift,size,size,false)
     const y=hero+86
     box(20,y-45,335,38,'rgba(12,26,42,.90)','',9)
@@ -95,7 +95,7 @@ function start(wx) {
     header('遇见伙伴')
     const h=H-370
     image('bg/BG-01.webp',14,59,347,h,true,14)
-    pet({species:'cat',coat:'orange'},125,59+h*.34,125,h*.58,false)
+    pet({species:'cat',coat:'orange'},136,59+h*.405,103,h*.48,false)
     const y=59+h
     primary('samples','从图鉴挑选  ·  31 种花色',y+15,()=>go('dex'),'nav-04')
     center('内置照片可直接收服，离线也能玩',y+88,14,C.dim)
@@ -231,7 +231,7 @@ function start(wx) {
     header('伙伴养成')
     const h=H-423,y=h+53
     box(14,53,347,h,C.navy,C.edge)
-    pet(p,22,65,124,h-24)
+    pet(p,32,65+(h-24)*.08,104,(h-24)*.84)
     text(p.name,156,79,18,C.gold,193,'left',true)
     text('Lv.'+p.level+'  ·  '+(p.stage===2?'二段':'初形')+'   战力 '+Math.round(st.power),156,108,15,C.ink,194)
     text(D.BOND_STAGES[M.bondIndex(p.bond)]+'  '+p.bond+'  ·  爱吃'+sp.diet+'系',156,137,14,C.mint,192)
@@ -260,9 +260,9 @@ function start(wx) {
     header('进化时刻',()=>go('care'))
     const p=current(),st=M.stats(p),h=H-310
     box(14,69,347,h,'#203653','#d9b26d')
-    pet({...p,stage:1},25,99,118,h-60)
+    pet({...p,stage:1},34,99+(h-60)*.08,100,(h-60)*.84)
     center('›',69+h/2,40,C.gold)
-    pet(p,205,84,147,h-30)
+    pet(p,216,84+(h-30)*.08,125,(h-30)*.84)
     center(p.name+'  ·  成熟形态',H-197,21,C.mint,345,true)
     center('战力  '+levelBefore+'   →   '+Math.round(st.power)+'     生命  '+st.hp,H-147,17,C.gold)
     center('初遇照片、名字和花色都保留了',H-108,15,C.dim)
@@ -333,17 +333,26 @@ function start(wx) {
     const b=battle,won=b.foe.hp===0,h=H-300
     center(b.chapter.name+'   ·   '+(b.round?'第 '+b.round+' 回合':'准备出发'),26,20,C.gold,325,true)
     image('bg/'+b.chapter.bg+'.webp',14,56,347,h,true,13)
-    const unit=(a,x,y)=>{
-      box(x,y,193,71,'rgba(11,27,48,.93)')
-      text(a.p.name+'  Lv.'+a.p.level,x+12,y+17,15,C.ink,168)
-      bar(x+12,y+34,169,a.hp/a.st.hp,a===b.me?C.mint:C.rose)
-      text(a.hp+' / '+a.st.hp+(a.shield?'   盾 '+a.shield:''),x+12,y+56,13,C.dim,164)
+    // Art faces left in all 62 source files. Keep both feet on one line, even during a swap.
+    const unit=(a,x,color)=>{
+      box(x,64,161,76,'rgba(11,27,48,.93)')
+      text(a.p.name,x+10,82,15,color,101,'left',true)
+      text('Lv.'+a.p.level,x+151,82,13,C.ink,45,'right')
+      bar(x+10,100,141,a.hp/a.st.hp,color)
+      text(a.hp+' / '+a.st.hp+(a.shield?'   盾 '+a.shield:''),x+10,122,13,C.ink,141)
     }
-    unit(b.foe,22,66)
-    unit(b.me,159,56+h-84)
-    const shift=!b.over&&!paused?Math.max(0,1-(Date.now()-lastRound)/240)*14:0
-    pet(b.foe.p,229-shift,82,117,h*.41,false)
-    pet(b.me.p,24+shift,56+h*.48,121,h*.46,false,true)
+    unit(b.me,22,C.mint)
+    unit(b.foe,192,C.rose)
+    const shift=b.round&&!b.over&&!paused?Math.max(0,1-(Date.now()-lastRound)/240)*12:0
+    const side=Math.min(89,Math.floor((h-92)*.53))
+    const ground=56+Math.round(h*.81)
+    const left=103+shift,right=272-shift
+    for(const cx of [left,right]) {
+      box(cx-34,ground-8,68,9,'rgba(16,37,37,.32)','',5)
+      box(cx-24,ground-6,48,6,'rgba(16,37,37,.23)','',3)
+    }
+    pet(b.me.p,left-side/2,ground-side,side,side,false,true)
+    pet(b.foe.p,right-side/2,ground-side,side,side,false)
     const y=56+h
     box(14,y+12,347,107,C.navy,C.edge)
     if(b.over){
