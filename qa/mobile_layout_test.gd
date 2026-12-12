@@ -421,6 +421,36 @@ func _check_commission_samples() -> void:
 		main.sample_entries = entries
 	_check(S().data == before, "recommendations do not grant rewards or change the pet")
 
+func _check_evolution_art() -> void:
+	await _resize(Vector2i(720, 1280))
+	for coat in ["black", "orange"]:
+		var pet: Dictionary = S()._default_pet_template("qa_evolve")
+		pet["species"] = "cat"
+		pet["coat"] = coat
+		pet["guide_evo"] = true
+		S().data = S().default_data()
+		S().data["pets"] = [pet]
+		S().data["active_pet"] = pet["id"]
+		S().data["inventory"]["evo_mat"] = 20
+		main.show_screen("home")
+		await _settle()
+		var plate: Panel = main.home_pet_tex.get_node_or_null("ContrastPlate")
+		_check(plate != null and plate.visible == (coat == "black"), "contrast plate follows selected coat")
+		main.show_screen("petcare")
+		await _settle()
+		main._evolve()
+		await _settle()
+		var images := _nodes(main.care_body, "TextureRect")
+		_check(images.size() == (1 if coat == "black" else 2), "only show distinct evolution art for " + coat)
+		for picture in images:
+			_fits_width(picture, main.care_scroll.get_global_rect(), "evolution art " + coat)
+		var lines := PackedStringArray()
+		for item in _nodes(main.care_body, "Label"):
+			lines.append(item.text)
+		var copy := "\n".join(lines)
+		_check(copy.contains("战力") and copy.contains("HP") and copy.count("→") >= 2, "evolution shows old and new stats")
+		_check(copy.contains("暂用一段形象") == (coat == "black") and copy.count("已进阶") == 1, "art and talent captions match actual state")
+
 func _run() -> void:
 	create_timer(40.0).timeout.connect(func() -> void:
 		if not finished:
@@ -468,6 +498,7 @@ func _run() -> void:
 	await _rotation_preserves_confirmation()
 	await _rotation_preserves_result()
 	await _scaled_confirmation_readability()
+	await _check_evolution_art()
 	finished = true
 	main.queue_free()
 	await _settle()
