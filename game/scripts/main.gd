@@ -22,7 +22,10 @@ var reading_scale := 1.0
 
 var screens: Dictionary = {}
 var current_screen: String = ""
-var top_info: Label
+var resource_bar: HBoxContainer
+var resource_buttons: Array[Button] = []
+var resource_tip: Label
+var resource_tip_timer: Timer
 var toast_label: Label
 var toast_panel: PanelContainer
 var toast_tween: Tween
@@ -141,21 +144,7 @@ func _build_chrome() -> void:
 	chrome_sub.add_theme_font_size_override("font_size", 15)
 	chrome_sub.add_theme_color_override("font_color", Color(0.75, 0.8, 0.9))
 	chrome_top.add_child(chrome_sub)
-	var pack_icon := TextureRect.new()
-	pack_icon.name = "Backpack"
-	pack_icon.texture = icon_tex("nav-08")
-	pack_icon.custom_minimum_size = Vector2(32, 32)
-	pack_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	pack_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	pack_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	chrome_top.add_child(pack_icon)
-	top_info = Label.new()
-	top_info.add_theme_color_override("font_color", Color("c8deee"))
-	top_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	top_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_info.add_theme_font_size_override("font_size", 16)
-	top_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	chrome_top.add_child(top_info)
+	_build_resource_bar()
 	chrome_top.resized.connect(_layout_header)
 
 	toast_panel = PanelContainer.new()
@@ -187,6 +176,8 @@ func _build_chrome() -> void:
 	add_child(toast_panel)
 
 func toast(msg: String, dur: float = 3.2) -> void:
+	if resource_tip:
+		resource_tip.hide()
 	toast_label.text = msg
 	var w := maxf(size.x - 32.0, 200.0)
 	toast_panel.custom_minimum_size = Vector2(w, 44)
@@ -206,16 +197,93 @@ func _on_state_changed_save_check() -> void:
 	elif State.save_error == "":
 		_last_save_error = ""
 
+# 图标复用喂养、技能、进化和伙伴入口的原画。仅去除透明外沿，让小图在顶栏等大。
+const RESOURCE_ICONS := [
+	["meat", "肉系食材", "ic-01", Rect2(20, 19, 92, 92)],
+	["grass", "草系食材", "ic-02", Rect2(7, 8, 112, 112)],
+	["mix", "杂系食材", "ic-03", Rect2(19, 19, 90, 90)],
+	["book", "技能书", "ic-04", Rect2(16, 16, 96, 96)],
+	["evo_mat", "进化材料", "ic-05", Rect2(15, 14, 100, 100)],
+	["partners", "伙伴", "nav-03", Rect2(2, 2, 92, 92)],
+]
+
+func _build_resource_bar() -> void:
+	resource_bar = HBoxContainer.new()
+	resource_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	resource_bar.alignment = BoxContainer.ALIGNMENT_END
+	resource_bar.add_theme_constant_override("separation", 0)
+	chrome_top.add_child(resource_bar)
+	for item in RESOURCE_ICONS:
+		var art := AtlasTexture.new()
+		art.atlas = icon_tex(item[2])
+		art.region = item[3]
+		var counter := Button.new()
+		counter.name = item[0]
+		counter.flat = true
+		counter.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+		PixelUI.icon(counter, art)
+		counter.pressed.connect(_show_resource.bind(counter))
+		resource_bar.add_child(counter)
+		resource_buttons.append(counter)
+	# 局部提示不占用存档警告的提示条，也不拦截返回键。
+	resource_tip = Label.new()
+	resource_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	resource_tip.z_index = 35
+	resource_tip.add_theme_color_override("font_color", GOLD)
+	var bubble := PixelUI.frame(Color("16293efa"), Color("547892"), 2)
+	bubble.content_margin_left = 14
+	bubble.content_margin_right = 14
+	bubble.content_margin_top = 6
+	bubble.content_margin_bottom = 6
+	resource_tip.add_theme_stylebox_override("normal", bubble)
+	resource_tip.hide()
+	add_child(resource_tip)
+	resource_tip_timer = Timer.new()
+	resource_tip_timer.one_shot = true
+	resource_tip_timer.timeout.connect(resource_tip.hide)
+	resource_tip.add_child(resource_tip_timer)
+
+func _layout_resource_bar() -> void:
+	var width := size.x * reading_scale
+	var stacked := _portrait_mode or width < 560.0
+	var cell_width := clampf(floorf((width - 128.0) / RESOURCE_ICONS.size()), 30.0, 44.0) if stacked else 72.0
+	for counter in resource_buttons:
+		counter.custom_minimum_size = Vector2(floorf(cell_width / reading_scale), ceilf(44.0 / reading_scale))
+		counter.alignment = HORIZONTAL_ALIGNMENT_CENTER if stacked else HORIZONTAL_ALIGNMENT_LEFT
+		counter.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER if stacked else HORIZONTAL_ALIGNMENT_LEFT
+		counter.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP if stacked else VERTICAL_ALIGNMENT_CENTER
+		counter.add_theme_constant_override("icon_max_width", ceili((21.0 if stacked else 26.0) / reading_scale))
+		counter.add_theme_constant_override("h_separation", 0 if stacked else ceili(4.0 / reading_scale))
+		counter.add_theme_font_size_override("font_size", ceili((13.0 if stacked else 16.0) / reading_scale))
+
+func _show_resource(counter: Button) -> void:
+	if not Input.is_action_pressed("ui_accept"):
+		counter.release_focus()
+	resource_tip.text = counter.tooltip_text
+	resource_tip.add_theme_font_size_override("font_size", maxi(19, ceili(14.0 / reading_scale)))
+	resource_tip.reset_size()
+	var center := resource_bar.position.x + counter.position.x + counter.size.x * 0.5
+	var left := minf(resource_bar.position.x, chrome_top.size.x - resource_tip.size.x)
+	resource_tip.position = chrome_top.position + Vector2(
+		clampf(center - resource_tip.size.x * 0.5, left, chrome_top.size.x - resource_tip.size.x),
+		chrome_top.size.y + 5.0)
+	resource_tip.show()
+	resource_tip_timer.start(1.8)
+
 func _refresh_top() -> void:
-	if top_info == null:
+	if resource_bar == null:
 		return
+	resource_tip.hide()
 	if OS.has_feature("web"):
 		# 网页导入只需知道当前伙伴数，照片、名字和存档不传入确认框。
 		JavaScriptBridge.eval("window.__PP_localPartners = %d;" % State.pets().size())
-	var format := "肉 %d   草 %d   杂 %d\n技能书 %d   材料 %d   伙伴 %d" if _portrait_mode else "食材   肉 %d   草 %d   杂 %d     ｜     技能书 %d     进化材料 %d     伙伴 %d"
-	top_info.text = format % [
-		State.inv("meat"), State.inv("grass"), State.inv("mix"),
-		State.inv("book"), State.inv("evo_mat"), State.pets().size()]
+	for i in resource_buttons.size():
+		var counter := resource_buttons[i]
+		var item: Array = RESOURCE_ICONS[i]
+		var count := State.pets().size() if item[0] == "partners" else State.inv(item[0])
+		counter.text = str(count) if count <= 999 else "999+"
+		counter.tooltip_text = "%s  ×  %d" % [item[1], count]
+		counter.add_theme_color_override("font_color", INK if count > 0 else MUTED)
 
 func _ensure_screen(name: String) -> void:
 	if screens.has(name):
@@ -233,6 +301,8 @@ func _ensure_screen(name: String) -> void:
 	move_child(toast_panel, get_child_count() - 1)
 
 func show_screen(name: String) -> void:
+	if resource_tip:
+		resource_tip.hide()
 	_ensure_screen(name)
 	if not screens.has(name):
 		return
@@ -701,14 +771,12 @@ func _apply_responsive_layout(portrait: bool) -> void:
 		_size_reading_button(button)
 	if chrome_title:
 		chrome_mark.custom_minimum_size = Vector2.ONE * (ceilf(31.0 / reading_scale) if portrait else 42.0)
-		chrome_top.get_node("Backpack").visible = not portrait
 		chrome_top.add_theme_constant_override("separation", ceili(5.0 / reading_scale) if portrait else 14)
 		chrome_title.add_theme_font_size_override("font_size", ceili(16.0 / reading_scale) if portrait else maxi(30, ceili(16.0 / reading_scale)))
 	if chrome_sub:
 		chrome_sub.visible = not portrait and reading_scale >= 0.8
-	if top_info:
-		top_info.add_theme_font_size_override("font_size", maxi(12 if portrait else 16, ceili(12.0 / reading_scale)))
-		top_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	if resource_bar:
+		_layout_resource_bar()
 		chrome_top.offset_top = 5 if portrait else 10
 		chrome_top.offset_bottom = chrome_top.offset_top
 		_refresh_top()
