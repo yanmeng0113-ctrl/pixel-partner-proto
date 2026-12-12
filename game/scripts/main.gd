@@ -66,7 +66,7 @@ var _css_size_poll: Timer = null
 var _last_css_w: float = 0.0
 var _last_css_h: float = 0.0
 
-const RECOG_URL_DEFAULT := "https://pixel-partner-recognize.yanmeng0113.workers.dev/recognize"
+const RECOG_URL_DEFAULT := "https://pixel-partner-recognize.pages.dev/recognize"
 # Complete JSON bundle, including base64 photos; keep in sync with web_shell.html.
 const MAX_IMPORT_BUNDLE_BYTES := 128 * 1024 * 1024
 
@@ -1429,7 +1429,7 @@ func _on_web_file(args: Array) -> void:
 	_cap_recognize(img)
 
 func _recog_endpoint() -> String:
-	# 可配置：Web 读 window.__PP_RECOG_URL；否则项目设置 pixel_partner/recog_url；默认现有 workers.dev
+	# 网页和项目配置可覆盖默认的识别服务地址。
 	if OS.has_feature("web"):
 		var from_js = JavaScriptBridge.eval("window.__PP_RECOG_URL || ''", true)
 		if typeof(from_js) == TYPE_STRING and String(from_js).strip_edges() != "":
