@@ -305,6 +305,7 @@ func _check_battle(label: String) -> void:
 	main._start_battle("park")
 	main.bt_timer.stop()
 	await _settle()
+	_check(main.bt_pet_tex.flip_h and not main.bt_enemy_tex.flip_h, label + " both combatants face inward")
 	var target := {"hp": 12, "shield": 8}
 	_check(main._deal_damage(target, 6) == 0 and target == {"hp": 12, "shield": 2}, label + " shield absorbs a hit")
 	_check(main._deal_damage(target, 5) == 3 and target == {"hp": 9, "shield": 0}, label + " shield carries over to follow-up hits")
@@ -484,6 +485,10 @@ func _check_evolution_art() -> void:
 		await _settle()
 		var images := _nodes(main.care_body, "TextureRect")
 		_check(images.size() == 2 and images[0].texture != images[1].texture, "distinct evolution art for " + coat)
+		var arrow: Label = images[0].get_parent().get_child(1)
+		var advance := arrow.get_theme_font("font").get_string_size("→", HORIZONTAL_ALIGNMENT_LEFT, -1, arrow.get_theme_font_size("font_size")).x
+		_check(arrow.text == "→" and arrow.size.x >= advance - 1.0, "evolution arrow has full glyph width")
+		_check(arrow.get_global_rect().end.x <= images[1].get_global_rect().position.x, "arrow stays clear of second sprite")
 		for picture in images:
 			_fits_width(picture, main.care_scroll.get_global_rect(), "evolution art " + coat)
 		var lines := PackedStringArray()
