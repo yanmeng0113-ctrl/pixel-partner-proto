@@ -43,6 +43,28 @@ test('failed split downloads fall back once and leave subsequent Godot retries a
   assert.equal(calls, 2);
 });
 
+test('full-file fallback cancels sibling segments without triggering fresh retries', async () => {
+  const first = compressed.subarray(0, 8);
+  const calls = [], aborted = [];
+  const load = segments([first, compressed.subarray(8, 16), compressed.subarray(16)], (url, opts) => {
+    calls.push(opts.cache);
+    if (url === 'parts/' + digest(first) + '.bin') return Promise.resolve(new Response('', { status: 404 }));
+    return new Promise((_, reject) => {
+      opts.signal.addEventListener('abort', () => {
+        aborted.push(url);
+        reject(new Error('cancelled'));
+      });
+    });
+  }, { setTimeout() {}, clearTimeout() {} });
+  const value = await load('index.wasm', {}, true, () => {
+    assert.equal(aborted.length, 2, 'release both connections before fetching the full file');
+    return 'original';
+  });
+  await flush();
+  assert.equal(value, 'original');
+  assert.deepEqual(calls, ['force-cache', 'force-cache', 'force-cache', 'reload']);
+});
+
 test('unsupported browsers and unlisted URLs never download segments', async () => {
   const fail = () => assert.fail('unexpected fetch');
   const legacy = segments([compressed], fail, { DecompressionStream: undefined });
@@ -445,6 +467,7 @@ test('photo entry opens a visible native input without synthesizing a click or f
 
 test('explicit cancel closes the photo layer, consumes its token and permits a fresh picker', () => {
   const h = uploadHarness(); h.begin('A');
+  h.nodes.get('pp-photo-status').textContent = '正在读取照片…';
   h.nodes.get('pp-photo-cancel').dispatch('click'); h.poll();
   assert.equal(h.nodes.get('pp-photo-overlay').classList.contains('open'), false);
   assert.equal(h.window.__pp_upload_session, undefined);
@@ -452,6 +475,7 @@ test('explicit cancel closes the photo layer, consumes its token and permits a f
   assert.deepEqual(h.received, [{ label: 'A', value: '__CANCEL_PICKER__' }]);
   const next = h.begin('B');
   assert.ok(next.input); assert.equal(h.nodes.get('pp-photo-overlay').classList.contains('open'), true);
+  assert.equal(h.nodes.get('pp-photo-status').textContent, '', 'fresh picker clears stale progress and leaves instructions to the label and hint');
 });
 
 test('native file-dialog cancel and Escape release only their current photo session', () => {
@@ -604,7 +628,7 @@ test('shell and GDScript agree on the byte limit before parsing or mutating a sa
   assert.ok(fn.indexOf('JSON.parse_string') < fn.indexOf('State.import_bundle'));
 });
 
-test('browser releases the reload guard only after the latest saved bytes are durable', async () => {
+function saveHarness() {
   const code = html.match(/<script id="pp-durable-save">([\s\S]*?)<\/script>/)[1];
   const status = { dataset: {} };
   const listeners = new Map();
@@ -632,18 +656,23 @@ test('browser releases the reload guard only after the latest saved bytes are du
     } });
     return open;
   } };
-  const crypto = require('node:crypto');
-  const digest = s => crypto.createHash('sha256').update(s).digest('hex');
   vm.runInNewContext(code, {
-    window, indexedDB, document: { getElementById: () => status }, crypto: crypto.webcrypto,
-    setTimeout: callback => { timers.set(++nextTimer, callback); return nextTimer; },
+    window, indexedDB, document: { getElementById: () => status }, crypto: webcrypto,
+    setTimeout(callback, delay) { timers.set(++nextTimer, { callback, delay }); return nextTimer; },
     clearTimeout: id => timers.delete(id),
   });
-  const tick = () => {
-    const [id, callback] = [...timers].at(-1);
+  const tick = (delay = 100) => {
+    const task = [...timers].find(([, value]) => value.delay === delay);
+    assert.ok(task, 'missing timer for ' + delay + ' ms');
+    const [id, { callback }] = task;
     timers.delete(id);
     return callback();
   };
+  return { window, tick, reads, status, listeners, timers };
+}
+
+test('browser releases the reload guard only after the latest saved bytes are durable', async () => {
+  const { window, tick, reads, status, listeners, timers } = saveHarness();
   window.ppConfirmSave('/userfs/save.json', digest('first'));
   const old = tick();
   window.ppConfirmSave('/userfs/save.json', digest('second'));
@@ -652,11 +681,31 @@ test('browser releases the reload guard only after the latest saved bytes are du
   assert.ok(listeners.has('beforeunload'));
   const check = tick(); reads[1].finish('first'); await check;
   assert.equal(status.dataset.state, 'pending');
-  const retry = tick(); reads[2].finish('second'); await retry;
+  const retry = tick(400); reads[2].finish('second'); await retry;
   assert.equal(status.dataset.state, 'saved');
   assert.equal(listeners.has('beforeunload'), false);
+  assert.deepEqual([...timers.values()].map(t => t.delay), [1200]);
   window.ppConfirmSave('/userfs/save.json', digest('third'));
   const denied = tick(); reads[3].open.onerror(); await denied;
   assert.equal(status.dataset.state, 'unconfirmed');
   assert.ok(listeners.has('beforeunload'));
+  assert.equal(timers.size, 0);
+});
+
+test('a stalled save read times out, ignores late success and allows a fresh confirmation', async () => {
+  const { window, tick, reads, status, listeners, timers } = saveHarness();
+  window.ppConfirmSave('/userfs/save.json', digest('first'));
+  const stalled = tick();
+  tick(20000);
+  assert.equal(status.dataset.state, 'unconfirmed');
+  assert.ok(listeners.has('beforeunload'));
+  reads[0].finish('first');
+  await stalled;
+  assert.equal(status.dataset.state, 'unconfirmed');
+  assert.ok(listeners.has('beforeunload'));
+  assert.equal(timers.size, 0);
+  window.ppConfirmSave('/userfs/save.json', digest('second'));
+  const retry = tick(); reads[1].finish('second'); await retry;
+  assert.equal(status.dataset.state, 'saved');
+  assert.equal(listeners.has('beforeunload'), false);
 });

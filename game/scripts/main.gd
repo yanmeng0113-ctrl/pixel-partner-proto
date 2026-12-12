@@ -1441,7 +1441,7 @@ func _web_pick_file() -> void:
 		overlay.addEventListener('click', onBackdrop);
 		document.addEventListener('keydown', onKey);
 		slot.appendChild(i);
-		if (status) status.textContent = '点紫色按钮或下方文件框选图；关闭系统选择器或点取消可返回。';
+		if (status) status.textContent = '';
 		setCanvasBlocked(true);
 		overlay.classList.add('open');
 		overlay.setAttribute('aria-hidden', 'false');

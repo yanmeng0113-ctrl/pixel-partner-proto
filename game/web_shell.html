@@ -335,7 +335,7 @@ $GODOT_HEAD_INCLUDE
 		<p id="pp-photo-help">选好后，压缩照片将经 Cloudflare Workers 发给 Kimi（月之暗面）识别。也可以返回游戏，使用内置样本。请使用不含人物面孔、你有权上传的宠物照片，支持 JPEG、PNG、WebP；HEIC 会先尝试由浏览器读取。</p>
 		<label id="pp-photo-label" for="pp_file_input">选择照片或拍照</label>
 		<div id="pp-photo-input-slot"></div>
-		<p id="pp-photo-hint" style="margin:8px 0 0;font-size:13px;color:#9eb0cc;">也可点下方系统文件框。选好后会自动继续识别。</p>
+		<p id="pp-photo-hint" style="margin:8px 0 0;font-size:13px;color:#9eb0cc;">也可点击上方系统文件框，选好照片后会自动识别。</p>
 		<p id="pp-photo-status" role="status" aria-live="polite"></p>
 		<button type="button" id="pp-photo-cancel">取消 · 返回游戏</button>
 	</div>
@@ -361,6 +361,7 @@ $GODOT_HEAD_INCLUDE
 	const status = document.getElementById('pp-save-status');
 	let serial = 0;
 	let timer = 0;
+	let deadlineTimer = 0;
 	function guard(event) {
 		event.preventDefault();
 		event.returnValue = true;
@@ -386,13 +387,17 @@ $GODOT_HEAD_INCLUDE
 	window.ppConfirmSave = function (path, expected) {
 		const current = ++serial;
 		clearTimeout(timer);
+		clearTimeout(deadlineTimer);
 		window.addEventListener('beforeunload', guard);
 		status.hidden = false;
 		status.dataset.state = 'pending';
 		status.textContent = '正在保存进度，请稍候…';
-		const deadline = Date.now() + 20000;
 		function unconfirmed() {
 			if (current !== serial) return;
+			// A blocked IndexedDB read or digest may finish after this deadline.
+			++serial;
+			clearTimeout(timer);
+			clearTimeout(deadlineTimer);
 			status.dataset.state = 'unconfirmed';
 			status.textContent = '未确认存档。请到设置重试或导出备份。';
 		}
@@ -406,6 +411,7 @@ $GODOT_HEAD_INCLUDE
 					if (current !== serial) return;
 					const hex = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
 					if (hex === expected) {
+						clearTimeout(deadlineTimer);
 						window.removeEventListener('beforeunload', guard);
 						status.dataset.state = 'saved';
 						status.textContent = '进度已保存';
@@ -413,10 +419,10 @@ $GODOT_HEAD_INCLUDE
 						return;
 					}
 				}
-				if (Date.now() >= deadline) unconfirmed();
-				else timer = setTimeout(check, 400);
+				timer = setTimeout(check, 400);
 			} catch (_) { unconfirmed(); }
 		}
+		deadlineTimer = setTimeout(unconfirmed, 20000);
 		timer = setTimeout(check, 100);
 	};
 })();
