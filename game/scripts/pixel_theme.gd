@@ -1,11 +1,16 @@
 extends RefCounted
 
 # 四种交互状态共用像素边线与底部厚度，按下时文字下沉，布局尺寸不变。
+static func rank_color(tier: String) -> Color:
+	# Grade letters stay visible for players who cannot distinguish the hues.
+	return {"D": Color("d1e1f5"), "C": Color("87e6ca"), "B": Color("9ed6ff"),
+		"A": Color("d9bcff"), "S": Color("ffdb83")}.get(tier, Color.WHITE)
+
 static func frame(fill: Color, rim: Color, depth := 4) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
 	box.bg_color = fill
 	box.border_color = rim
-	box.set_corner_radius_all(6)
+	box.set_corner_radius_all(9)
 	box.corner_detail = 1
 	box.anti_aliasing = false
 	box.set_border_width_all(2)
@@ -15,7 +20,7 @@ static func frame(fill: Color, rim: Color, depth := 4) -> StyleBoxFlat:
 	box.shadow_size = 2
 	return box
 
-static func button(b: Button, fill := Color("223d58"), edge := Color("527d98")) -> void:
+static func button(b: Button, fill := Color("244363"), edge := Color("6c9bb9")) -> void:
 	var normal := frame(fill, edge, 5)
 	normal.content_margin_left = 10
 	normal.content_margin_right = 10
@@ -25,16 +30,23 @@ static func button(b: Button, fill := Color("223d58"), edge := Color("527d98")) 
 	hover.bg_color = fill.lightened(0.085)
 	hover.border_color = edge.lightened(0.21)
 	var pressed := normal.duplicate() as StyleBoxFlat
-	pressed.bg_color = fill.darkened(0.18)
+	pressed.bg_color = fill.darkened(0.22)
+	pressed.border_color = edge.lightened(0.25)
+	pressed.shadow_size = 0
 	pressed.border_width_bottom = 2
 	pressed.content_margin_top = 6
 	pressed.content_margin_bottom = 3
 	var muted := normal.duplicate() as StyleBoxFlat
 	muted.bg_color = Color("233044")
-	muted.border_color = Color("455569")
+	muted.border_color = Color("4f6279")
+	muted.shadow_size = 0
 	var focus := frame(Color.TRANSPARENT, Color("ffda87"), 2)
 	focus.shadow_size = 0
 	focus.draw_center = false
+	focus.expand_margin_left = 2
+	focus.expand_margin_right = 2
+	focus.expand_margin_top = 2
+	focus.expand_margin_bottom = 2
 	b.add_theme_stylebox_override("normal", normal)
 	b.add_theme_stylebox_override("hover", hover)
 	b.add_theme_stylebox_override("pressed", pressed)

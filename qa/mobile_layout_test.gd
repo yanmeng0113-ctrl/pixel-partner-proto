@@ -562,6 +562,44 @@ func _check_appearance() -> void:
 	_check(Look.Pattern.tone(Look.Pattern.analyze(image,"orange")) == "light", "light ginger subject")
 	print("PASS appearance_suggestions")
 
+func _check_soundscape() -> void:
+	main.show_screen("home")
+	await _settle()
+	var stored: Dictionary = S().data.duplicate(true)
+	var seed_before: int = main.rng.state
+	var sound = main.sound
+	var pet = main.life
+	main._set_home_light(false)
+	_check(sound.sky("room") == 2, "daylight leaves")
+	main._set_home_light(true)
+	_check(sound.sky("room") == 3, "moonlight fireflies")
+	pet.elapsed = 9
+	pet._update_pose()
+	_check(pet.asleep and pet.pose.get_shader_parameter("lids") == 1, "night sleep")
+	pet.greet()
+	_check(not pet.asleep and pet.pose.get_shader_parameter("lids") == 2, "greeting wakes a sleeping pet")
+	pet.resume()
+	for i in range(1, 7):
+		sound.change("weather")
+		_check(sound.weather == i % 6, "weather cycles without losing automatic mode")
+		if i < 6:
+			_check(sound.sky("BG-03") == i and sound.sky("room") == i, "manual weather follows scenes")
+	for key in ["music", "nature", "effects"]:
+		sound.change(key)
+		_check(not sound.enabled[key], "mute " + key)
+		sound.change(key)
+	for key in ["porch", "moon", "trail", "rain", "garden", "crickets", "tap", "hello", "win", "heal", "feed", "shield", "dodge", "bite", "hit"]:
+		var clip: AudioStream = sound._clip(key)
+		_check(clip != null and clip.get_length() > 0.1, "packaged audio " + key)
+		_check(clip.loop == (key in ["porch", "moon", "trail", "rain", "garden", "crickets"]), "loop policy " + key)
+	_check(stored == S().data and seed_before == main.rng.state, "soundscape preserves progress and RNG")
+	main._set_home_light(false)
+	main.show_screen("explore")
+	_check(not pet.is_processing(), "hidden cottage stops updating")
+	main.show_screen("home")
+	_check(pet.is_processing(), "return resumes companion")
+	print("PASS soundscape_and_pet_pose")
+
 func _check_evolution_art() -> void:
 	await _resize(Vector2i(720, 1280))
 	var artwork := {}
@@ -685,6 +723,8 @@ func _run() -> void:
 	var supported: String = main.theme.default_font.get_supported_chars()
 	for character in "已匹配特征调整造型恢复原样收起取消保存造型已保存收下后保留照片与造型。也可在伙伴养成中调整。眼睛鼻梁白纹黑纹胸爪蓝色绿色金色棕色原色变亮加深冷色":
 		_check(supported.contains(character), "appearance has a glyph for " + character)
+	for character in "背景音乐音效环境声天气自动晴天落叶萤火虫小雨飘雪视听设置开关设置保存失败仅本次生效":
+		_check(supported.contains(character), "soundscape glyph " + character)
 	for character in main.UPLOAD_NOTICE:
 		if character.unicode_at(0) >= 0x3000:
 			_check(supported.contains(character), "upload notice has a glyph for " + character)
@@ -707,6 +747,7 @@ func _run() -> void:
 	await _scaled_confirmation_readability()
 	await _check_resource_bar()
 	await _check_gallery_and_home()
+	await _check_soundscape()
 	await _check_evolution_art()
 	finished = true
 	main.queue_free()
