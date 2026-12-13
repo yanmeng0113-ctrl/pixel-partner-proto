@@ -6,6 +6,7 @@ const Fx = preload("res://scripts/companion_fx.gd")
 const Detail = preload("res://scripts/pixel_detail.gd")
 const PixelUI = preload("res://scripts/pixel_theme.gd")
 const WildMatch = preload("res://scripts/wild_match.gd")
+const Outing = preload("res://scripts/pet_outing.gd")
 const Journal = preload("res://scripts/field_journal.gd")
 const Growth = preload("res://scripts/partner_growth.gd")
 const Appearance = preload("res://scripts/appearance.gd")
@@ -340,6 +341,8 @@ func _ensure_screen(name: String) -> void:
 	move_child(toast_panel, get_child_count() - 1)
 
 func show_screen(name: String) -> void:
+	if name in ["explore", "petcare"] and _outing_guard():
+		return
 	_close_pattern_editor()
 	if resource_tip:
 		resource_tip.hide()
@@ -677,6 +680,7 @@ func _build_home() -> void:
 	home_scene.add_child(home_light)
 	life = CompanionLife.new()
 	home_pet_tex.add_child(life)
+	_build_outing()
 	sound.home_weather = btn("")
 	var sky_button := sound.home_weather
 	home_scene.add_child(sky_button)
@@ -883,6 +887,8 @@ func _apply_responsive_layout(portrait: bool) -> void:
 		home_light.add_theme_font_size_override("font_size", maxi(20, ceili(16.0 / reading_scale)))
 		home_light.custom_minimum_size = Vector2(ceilf(52.0 / reading_scale), ceilf(44.0 / reading_scale))
 		home_light.reset_size()
+		outing_button.add_theme_font_size_override("font_size", maxi(20, ceili(16.0 / reading_scale)))
+		outing_button.custom_minimum_size.x = maxf(180.0, ceilf(132.0 / reading_scale))
 		var side := maxf(48.0, ceilf(44.0 / reading_scale))
 		sound.home_weather.custom_minimum_size = Vector2.ONE * side
 		sound.home_weather.offset_left = -12.0 - side
@@ -1109,6 +1115,122 @@ func _layout_dex() -> void:
 	dex_scroll.offset_right = -40
 
 
+# A trip is scheduled only in the cottage. The alarm is local to this
+# session. A trip that actually started uses stored timestamps across boots.
+var outing_rng := RandomNumberGenerator.new()
+var outing_pet := ""
+var outing_alarm := 0
+var outing_button: Button
+var outing_slot: CenterContainer
+var outing_timer: Timer
+
+func _build_outing() -> void:
+	outing_rng.randomize()
+	outing_slot = CenterContainer.new()
+	outing_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	home_scene.add_child(outing_slot)
+	outing_button = reading_button("提前回家", 0)
+	outing_button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	PixelUI.icon(outing_button, icon_tex("nav-02"), 42)
+	_style_capture_action(outing_button)
+	outing_button.pressed.connect(_outing_intervene)
+	outing_slot.add_child(outing_button)
+	outing_slot.hide()
+	outing_timer = Timer.new()
+	outing_timer.wait_time = 1.0
+	outing_timer.timeout.connect(_outing_tick)
+	add_child(outing_timer)
+	outing_timer.start()
+
+func _outing_now() -> int:
+	return int(Time.get_unix_time_from_system())
+
+func _outing_tick() -> void:
+	if current_screen != "home" or _import_ui_busy or (settings_layer and settings_layer.visible) or (credits_layer and credits_layer.visible):
+		return
+	var now := _outing_now()
+	var trip: Dictionary = State.data.get("outing", {})
+	if trip.get("phase") in ["away", "rest"]:
+		if now >= Outing.due(trip) and State.save_error.is_empty():
+			_finish_outing(now, false)
+		else:
+			_update_outing_view(now)
+		return
+	var pet := State.active_pet()
+	if not Outing.eligible(State.data, pet, now) or not State.save_error.is_empty():
+		outing_pet = ""
+		return
+	var ticks := Time.get_ticks_msec()
+	if outing_pet != pet.id:
+		outing_pet = pet.id
+		outing_alarm = ticks + 1000 * outing_rng.randi_range(Outing.WAIT_MIN, Outing.WAIT_MAX)
+		return
+	if ticks < outing_alarm or life.greeting > 0:
+		return
+	var duration := outing_rng.randi_range(Outing.TRIP_MIN, Outing.TRIP_MAX)
+	var candidate := Outing.begin(State.data, pet, now, duration, outing_rng.randi_range(0, 99))
+	outing_pet = ""
+	if not candidate.is_empty() and State.commit_transaction(candidate):
+		_refresh_home()
+		sound.cue("tap")
+
+func _finish_outing(now: int, intervene: bool) -> void:
+	var candidate := Outing.advance(State.data, now, intervene)
+	if candidate.is_empty():
+		return
+	if not State.commit_transaction(candidate):
+		_update_outing_view(now)
+		return
+	var trip: Dictionary = State.data.outing
+	var pet := State.get_pet(trip.id)
+	_refresh_home()
+	toast("%s · %s" % [pet_display_name(pet, false), Outing.report(trip)], 5.0)
+	if trip.phase == "home":
+		sound.cue("hello")
+
+func _outing_intervene() -> void:
+	if current_screen == "home" and Outing.busy(State.data, State.active_pet().get("id", "")):
+		_finish_outing(_outing_now(), true)
+
+func _update_outing_view(now: int) -> void:
+	var pet := State.active_pet()
+	var busy := Outing.busy(State.data, pet.get("id", ""))
+	outing_slot.visible = busy
+	if not busy:
+		home_pet_tex.show()
+		return
+	var trip: Dictionary = State.data.outing
+	var away: bool = trip.phase == "away"
+	home_pet_tex.visible = not away
+	if outing_button.get_meta("outing_phase", "") != trip.phase:
+		outing_button.set_meta("outing_phase", trip.phase)
+		outing_button.icon = icon_tex("nav-02" if away else "ic-06")
+		outing_slot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		outing_slot.anchor_top = 0.34 if away else 0.0
+		outing_slot.anchor_bottom = 1.0 if away else 0.30
+	var seconds := Outing.remaining(trip, now)
+	var action := "提前回家" if away else "立即照料"
+	outing_button.text = "重试保存" if seconds == 0 and not State.save_error.is_empty() else action
+	var status := "在" + Outing.destination(pet) if away else "轻伤 · 养伤中"
+	var clock := "%02d:%02d" % [floori(seconds / 60.0), seconds % 60]
+	var note := clock + (" 后回家 · 提前回家无道具" if away else " 后恢复 · 照料不需要道具")
+	home_pet_info.add_theme_color_override("font_color", SKY if away else GOLD)
+	home_pet_info.text = "%s · %s\n%s" % [pet_display_name(pet, false), status, note]
+
+func _outing_guard() -> bool:
+	var id := String(State.active_pet().get("id", ""))
+	if not Outing.busy(State.data, id):
+		return false
+	# At the exact deadline the scheduled result takes precedence over recall.
+	if _outing_now() >= Outing.due(State.data.outing):
+		_finish_outing(_outing_now(), false)
+		if not Outing.busy(State.data, id):
+			return false
+	show_screen("home")
+	var away: bool = State.data.outing.phase == "away"
+	toast("伙伴外出中，可以提前回家。" if away else "伙伴在养伤，点立即照料就能恢复。", 3.0)
+	return true
+
 func _refresh_home() -> void:
 	if home_pet_tex == null:
 		return
@@ -1141,8 +1263,10 @@ func _refresh_home() -> void:
 		ch.queue_free()
 	for p in State.pets():
 		var b := reading_button(String(p["name"]), 0)
+		if Outing.busy(State.data, p.id):
+			b.text += " · 外出" if State.data.outing.phase == "away" else " · 养伤"
 		if p["id"] == pet.get("id", ""):
-			b.text = "▶" + String(p["name"])
+			b.text = "▶" + b.text
 		b.pressed.connect(func(pid := String(p["id"])) -> void:
 			if not State.set_active(pid):
 				toast(State.save_error, 4.5)
@@ -1152,6 +1276,8 @@ func _refresh_home() -> void:
 		home_pet_row.add_child(b)
 	_stop_home_float()
 	_idle_pet()
+	outing_slot.hide()
+	home_pet_tex.show()
 	if pet.is_empty():
 		home_pet_tex.material = null
 		home_pet_tex.texture = load_tex(PET_DIR + String(GameData.coat_info("cat", "orange")["pack"]) + ".png")
@@ -1171,6 +1297,7 @@ func _refresh_home() -> void:
 	home_pet_info.text = "%s   Lv%d   ·   %s\n战力 %.0f  ·  亲密度 %d  ·  %s" % [
 		display, int(pet["level"]), tier_badge(pet), float(st["power"]), int(pet["bond"]),
 		"二段·成熟形" if int(pet["stage"]) >= 2 else "一段·本真形"]
+	_update_outing_view(_outing_now())
 
 func _idle_pet() -> void:
 	life.resume()
@@ -1184,6 +1311,8 @@ func _hop(height: float) -> void:
 		home_float_tween.parallel().tween_property(home_pet_tex, "offset_bottom", y, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(ease)
 
 func _pet_greeting(event: InputEvent) -> void:
+	if outing_slot.visible:
+		return
 	if not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed):
 		return
 	_stop_home_float()
@@ -2856,6 +2985,9 @@ func _refresh_petcare() -> void:
 	var kind := "%s · %s" % [sp["name"], coat["name"]]
 	care_hero_info.add_theme_color_override("font_color", PixelUI.rank_color("S" if pet.get("variant") else sp["tier"]))
 	care_hero_info.text = "%s    %s" % [tier_badge(pet), stage_line] if care_hero_name.text.replace(" ", "") == kind.replace(" ", "") else "%s · %s\n%s" % [kind, tier_badge(pet), stage_line]
+	var trip: Dictionary = State.data.get("outing", {})
+	if trip.get("id") == pet.id and trip.phase in ["home", "recalled"]:
+		care_body.add_child(reading_label("上次外出 · " + Outing.report(trip), 16, MINT))
 	# ---- 喂养 ----
 	_care_section("喂养  ·  %s系" % sp["diet"], "ic-03")
 	care_body.add_child(reading_label("喂%s系食材，获得更多经验与亲密度。" % sp["diet"], 16, MUTED))
@@ -3519,6 +3651,8 @@ func _mk_combatant(pet: Dictionary, is_enemy: bool, lv: int, floatval: float) ->
 	}
 
 func _start_battle(chid: String) -> void:
+	if _outing_guard():
+		return
 	var pet := State.active_pet()
 	if pet.is_empty():
 		show_screen("capture")
@@ -3605,7 +3739,7 @@ func _prepare_encounter(ch: Dictionary, pet: Dictionary, others: Array, save: Di
 func _partner_pets(exclude_id: String) -> Array:
 	var out: Array = []
 	for p in State.pets():
-		if p["id"] != exclude_id:
+		if p["id"] != exclude_id and not Outing.busy(State.data, p["id"]):
 			out.append(p)
 	return out
 
@@ -3977,15 +4111,13 @@ func _battle_combatant_for(pet: Dictionary) -> Dictionary:
 	return c
 
 func _battle_apply_swap(np: Dictionary) -> void:
+	if Outing.busy(State.data, np.id):
+		return
 	var me_pet: Dictionary = battle["me"]["pet"]
 	_battle_store_me()
 	battle["me"] = _battle_combatant_for(np)
 	# 其余伙伴按「未出战」列出，保证第三只也能上场（不再总把旧主角插回队头导致卡死）
-	var new_partners: Array = []
-	for p in State.pets():
-		if String(p["id"]) != String(np["id"]):
-			new_partners.append(p)
-	battle["partners"] = new_partners
+	battle["partners"] = _partner_pets(String(np["id"]))
 	battle["swap_cd"] = 3
 	if bt_pet_tex:
 		bt_pet_tex.texture = pet_texture(np)

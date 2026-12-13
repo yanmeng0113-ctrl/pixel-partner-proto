@@ -33,6 +33,7 @@ GODOT_SHA512 = (
     "3920a0f3012882dd4bbde83028a67549825794e2d2c3cf76eba7918b71370e"
 )
 TESTS = {
+    "pet_outing_test": "PET_OUTING_PASS",
     "field_journal_test": "FIELD_JOURNAL_PASS",
     "wild_match_test": "WILD_MATCH_PASS",
     "image_create_empty_smoke": "IMAGE_CREATE_EMPTY_OK",
