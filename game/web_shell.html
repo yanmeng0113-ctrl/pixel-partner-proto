@@ -547,7 +547,7 @@ window.ppBindCamera = function (useFrame) {
 	}
 	// The pinned Godot 4.4.1 template stores user:// on the /userfs IDBFS mount.
 	// Read the committed record only. The engine remains the sole database writer.
-	function readCommitted(path) {
+	function readCommitted(paths) {
 		return new Promise((resolve, reject) => {
 			const open = indexedDB.open('/userfs');
 			open.onupgradeneeded = () => open.transaction.abort();
@@ -556,8 +556,10 @@ window.ppBindCamera = function (useFrame) {
 				const db = open.result;
 				try {
 					const tx = db.transaction('FILE_DATA', 'readonly');
-					const read = tx.objectStore('FILE_DATA').get(path);
-					tx.oncomplete = () => { db.close(); resolve(read.result?.contents); };
+					// A single transaction gives us a consistent progress + photos snapshot.
+					const store = tx.objectStore('FILE_DATA');
+					const reads = paths.map(path => store.get(path));
+					tx.oncomplete = () => { db.close(); resolve(reads.map(r => r.result?.contents)); };
 					tx.onabort = () => { db.close(); reject(tx.error); };
 				} catch (error) { db.close(); reject(error); }
 			};
@@ -569,8 +571,8 @@ window.ppBindCamera = function (useFrame) {
 	window.addEventListener('visibilitychange', function () {
 		if (!document.hidden && resumeCheck) resumeCheck();
 	});
-	window.ppConfirmSave = (path, expected) => confirmSave(path, expected, true);
-	function confirmSave(path, expected, allowResume) {
+	window.ppConfirmSave = (path, expected, photos = {}) => confirmSave(path, expected, photos, true);
+	function confirmSave(path, expected, photos, allowResume) {
 		resumeCheck = null;
 		const current = ++serial;
 		clearTimeout(timer);
@@ -585,29 +587,34 @@ window.ppBindCamera = function (useFrame) {
 			++serial;
 			clearTimeout(timer);
 			clearTimeout(deadlineTimer);
-			if (timedOut && allowResume) resumeCheck = () => confirmSave(path, expected, false);
+			if (timedOut && allowResume) resumeCheck = () => confirmSave(path, expected, photos, false);
 			status.dataset.state = 'unconfirmed';
 			status.textContent = '未确认存档。请到设置重试或导出备份。';
 		}
+		if (!photos || Object.values(photos).some(hash => !hash)) return unconfirmed();
+		const entries = [[path, expected], ...Object.entries(photos)];
+		const paths = entries.map(([name]) => name);
 		async function check() {
 			if (current !== serial) return;
 			try {
-				const bytes = await readCommitted(path);
+				const files = await readCommitted(paths);
 				if (current !== serial) return;
-				if (bytes) {
-					const hash = await crypto.subtle.digest('SHA-256', bytes);
-					if (current !== serial) return;
-					const hex = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
-					if (hex === expected) {
-						clearTimeout(deadlineTimer);
-						window.removeEventListener('beforeunload', guard);
-						status.dataset.state = 'saved';
-						status.textContent = '进度已保存';
-						timer = setTimeout(() => { if (current === serial) status.hidden = true; }, 1200);
-						return;
+				for (let i = 0; i < files.length; i++) {
+					const bytes = files[i];
+					if (bytes?.byteLength) {
+						const hash = await crypto.subtle.digest('SHA-256', bytes);
+						if (current !== serial) return;
+						const hex = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+						if (hex === entries[i][1]) continue;
 					}
+					timer = setTimeout(check, 400);
+					return;
 				}
-				timer = setTimeout(check, 400);
+				clearTimeout(deadlineTimer);
+				window.removeEventListener('beforeunload', guard);
+				status.dataset.state = 'saved';
+				status.textContent = '进度已保存';
+				timer = setTimeout(() => { if (current === serial) status.hidden = true; }, 1200);
 			} catch (_) { unconfirmed(); }
 		}
 		deadlineTimer = setTimeout(() => unconfirmed(true), 20000);

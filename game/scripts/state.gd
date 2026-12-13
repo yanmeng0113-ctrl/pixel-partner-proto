@@ -463,6 +463,10 @@ func _sanitize_commission() -> void:
 	var idx := int(c.get("idx", 0))
 	if idx < 0 or idx >= GameData.COMMISSIONS.size():
 		c["idx"] = 0
+	# JSON numbers load as floats. A dictionary comparison with tomorrow's
+	# integer index would otherwise trigger an unnecessary save on every boot.
+	if c.has("next_idx"):
+		c["next_idx"] = int(c["next_idx"])
 	c["done"] = _as_bool(c.get("done", false))
 	c["claimed"] = _as_bool(c.get("claimed", false))
 	c["date"] = String(c.get("date", ""))
@@ -542,9 +546,25 @@ func save_game() -> bool:
 	if OS.has_feature("web"):
 		_mirror_save()
 		var path := ProjectSettings.globalize_path(SAVE_PATH)
-		JavaScriptBridge.eval("window.ppConfirmSave(%s, %s)" % [JSON.stringify(path), JSON.stringify(save_text.sha256_text())], true)
+		JavaScriptBridge.eval("window.ppConfirmSave(%s, %s, %s)" % [
+			JSON.stringify(path), JSON.stringify(save_text.sha256_text()), JSON.stringify(_web_photo_hashes())
+		], true)
 	emit_signal("state_changed")
 	return true
+
+func _web_photo_hashes() -> Variant:
+	var hashes := {}
+	for pet in pets():
+		if pet.get("photo_kind") != "upload":
+			continue
+		var path := String(pet.get("photo", ""))
+		var name := path.get_file()
+		if name.is_empty() or name.contains("..") or path != UPLOAD_DIR + "/" + name or not FileAccess.file_exists(path):
+			return null # Refuse to confirm an incomplete save.
+		var absolute := ProjectSettings.globalize_path(path)
+		if not hashes.has(absolute):
+			hashes[absolute] = FileAccess.get_sha256(path)
+	return hashes
 
 func _write_bytes_checked(path: String, raw: PackedByteArray) -> bool:
 	var f := FileAccess.open(path, FileAccess.WRITE)

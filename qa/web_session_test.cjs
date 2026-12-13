@@ -868,17 +868,22 @@ function saveHarness() {
   const indexedDB = { open: (name) => {
     assert.equal(name, '/userfs');
     const open = {};
-    const read = {};
+    const requests = new Map();
     const tx = { objectStore: name => {
       assert.equal(name, 'FILE_DATA');
-      return { get: () => read };
+      return { get: path => { const req = {}; requests.set(path, req); return req; } };
     } };
     open.result = { close() {}, transaction: (_store, mode) => {
       assert.equal(mode, 'readonly');
       return tx;
     } };
-    reads.push({ open, finish(bytes) {
-      open.onsuccess(); read.result = { contents: Buffer.from(bytes) }; tx.oncomplete();
+    reads.push({ open, requests, finish(bytes, photos = {}) {
+      open.onsuccess();
+      for (const [path, request] of requests) {
+        const data = path === '/userfs/save.json' ? bytes : photos[path];
+        if (data !== undefined) request.result = { contents: Buffer.from(data) };
+      }
+      tx.oncomplete();
     } });
     return open;
   } };
@@ -896,6 +901,31 @@ function saveHarness() {
   };
   return { window, tick, reads, status, listeners, timers };
 }
+
+test('save confirmation needs every referenced photo in the same committed snapshot', async () => {
+  const { window, tick, reads, status, listeners } = saveHarness();
+  const path = '/userfs/save.json';
+  const photos = { a: digest('aaa'), b: digest('bbb') };
+  window.ppConfirmSave(path, digest('progress'), photos);
+  let p = tick(); reads[0].finish('progress', { a: 'aaa' }); await p;
+  assert.deepEqual([...reads[0].requests.keys()], [path, 'a', 'b']);
+  assert.equal(status.dataset.state, 'pending');
+  p = tick(400); reads[1].finish('progress', { a: 'aaa', b: 'bad' }); await p;
+  assert.equal(status.dataset.state, 'pending');
+  assert.ok(listeners.has('beforeunload'));
+  tick(20000);
+  assert.equal(status.dataset.state, 'unconfirmed');
+  listeners.get('visibilitychange')();
+  p = tick(); reads[2].finish('progress', { a: 'aaa' }); await p;
+  assert.equal(status.dataset.state, 'pending');
+  p = tick(400); reads[3].finish('progress', { a: 'aaa', b: 'bbb' }); await p;
+  assert.equal(status.dataset.state, 'saved');
+  for (const invalid of [null, { a: '' }]) {
+    window.ppConfirmSave(path, digest('progress'), invalid);
+    assert.equal(status.dataset.state, 'unconfirmed');
+    assert.ok(listeners.has('beforeunload'));
+  }
+});
 
 test('browser releases the reload guard only after the latest saved bytes are durable', async () => {
   const { window, tick, reads, status, listeners, timers } = saveHarness();
