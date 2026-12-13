@@ -149,6 +149,80 @@ func _flow() -> void:
 	check(st.data.outing.phase == "home" and st.data.inventory.meat == before.inventory.meat + 1, "free care persists")
 	print("CHECKED home, capture lock, offline reload, recall, battle switch, retry, free care and import")
 
+func _handoff() -> void:
+	var now := int(Time.get_unix_time_from_system())
+	st.data.erase("outing")
+	var trip: Dictionary = Outing.begin(st.data, st.active_pet(), now, 120, 53)
+	var before: Dictionary = trip.inventory.duplicate(true)
+	check(st.commit_transaction(trip) and st.set_active("pet_2"), "switch away from traveler")
+	main.show_screen("explore")
+	check(st.data.outing.phase == "away" and main._partner_pets("pet_2").size() == 1, "no early payout or assistance")
+	# Let the trip expire while the player chooses a region. Enter combat
+	# before the next timer tick, without returning to the cottage.
+	st.data.outing.start = now - 121
+	main._start_battle("park")
+	main.bt_timer.stop()
+	check(main.battle.partners.size() == 2 and main.battle.me.pet.id == "pet_2", "returned pet available at battle entry")
+	check(st.data.outing.phase == "home" and st.inv("evo_mat") == before.evo_mat + 1, "pay on time with another leader")
+	main._battle_flee()
+	main.show_screen("home")
+	for i in 3:
+		st.load_game()
+		main._outing_tick()
+		check(st.inv("evo_mat") == before.evo_mat + 1 and st.active_pet().id == "pet_2", "no duplicate on reopen %d" % i)
+	st.data.erase("outing")
+	trip = Outing.begin(st.data, st.get_pet("pet_1"), now, 120, 55)
+	check(st.commit_transaction(trip), "injury fixture with second leader")
+	main.show_screen("explore")
+	st.data.outing.start = now - 121
+	main._outing_tick()
+	check(st.data.outing.phase == "rest" and main.current_screen == "explore" and st.active_pet().id == "pet_2", "injured traveler still rests off team")
+	main._start_battle("park")
+	main.bt_timer.stop()
+	check(main.battle.partners.size() == 1, "resting partner excluded")
+	st.data.outing.start = now - 181
+	main._outing_tick()
+	check(st.data.outing.phase == "rest" and main.battle.partners.size() == 1, "no roster change mid-battle")
+	main._battle_flee()
+	main._outing_tick()
+	check(st.data.outing.phase == "home" and main._partner_pets("pet_2").size() == 2, "recovery before next battle")
+	print("CHECKED outing across leader change, battle entry, rest, three reopens and retreat")
+
+func _phone_care() -> void:
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	st.data.erase("outing")
+	var now := int(Time.get_unix_time_from_system())
+	var trip: Dictionary = Outing.begin(st.data, st.get_pet("pet_1"), now - 121, 120, 55)
+	check(st.commit_transaction(trip), "phone injury")
+	main.show_screen("home")
+	main._outing_tick()
+	for viewport in [Vector2i(384, 687), Vector2i(320, 568)]:
+		root.size = viewport
+		main._on_viewport_size_changed()
+		check(st.set_active("pet_2"), "select second leader")
+		main._refresh_home()
+		for i in 6:
+			await process_frame
+		main.home_scroll.scroll_vertical = 10000
+		await process_frame
+		main.home_pet_row.get_child(0).pressed.emit()
+		for i in 4:
+			await process_frame
+		check(st.active_pet().id == "pet_1" and main.home_scroll.scroll_vertical == 0, "selecting hurt pet reveals care")
+		main.home_scroll.scroll_vertical = 10000
+		await process_frame
+		main.show_screen("explore")
+		for i in 4:
+			await process_frame
+		var button: Rect2 = main.outing_button.get_global_rect()
+		check(main.current_screen == "home" and main.outing_button.is_visible_in_tree(), "blocked combat shows care")
+		check(main.home_scroll.get_global_rect().encloses(button) and not button.intersects(main.toast_panel.get_global_rect()), "care visible below toast " + str(viewport))
+	var inventory: Dictionary = st.data.inventory.duplicate(true)
+	main.outing_button.pressed.emit()
+	check(st.data.outing.phase == "home" and st.data.inventory == inventory, "free care after switching back")
+	print("CHECKED care and guard feedback at 384x687 and 320x568")
+
 func _run() -> void:
 	st = root.get_node("State")
 	main = load("res://main.tscn").instantiate()
@@ -158,6 +232,8 @@ func _run() -> void:
 	_art()
 	_rules()
 	_flow()
+	_handoff()
+	await _phone_care()
 	await process_frame
 	print("PET_OUTING_PASS" if failed == 0 else "PET_OUTING_FAIL %d" % failed)
 	quit(1 if failed else 0)
