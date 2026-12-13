@@ -12,7 +12,7 @@ static func rating(save: Dictionary) -> int:
 static func settle(candidate: Dictionary, won: bool) -> void:
 	# At 60% wins the expected change is zero (0.6 × 2 - 0.4 × 3).
 	# Never count withdrawals, old victories, or a failed write.
-	candidate.wild_rating = clampi(rating(candidate) + (2 if won else -3), MIN_RATING, MAX_RATING)
+	candidate["wild_rating"] = clampi(rating(candidate) + (2 if won else -3), MIN_RATING, MAX_RATING)
 
 static func _strength(pet: Dictionary) -> float:
 	# Estimate time to defeat × damage per turn. Keep a real advantage for

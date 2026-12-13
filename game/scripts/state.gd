@@ -1,5 +1,6 @@
 extends Node
 
+const Journal = preload("res://scripts/field_journal.gd")
 const Growth = preload("res://scripts/partner_growth.gd")
 const Appearance = preload("res://scripts/appearance.gd")
 
@@ -626,6 +627,13 @@ func commit_pet_update(pet: Dictionary, inventory_delta: Dictionary = {}, fed: b
 		candidate["commission"]["fed"] = true
 	return commit_transaction(candidate)
 
+# Save immediately, including a first opponent that the player later flees.
+func record_encounter(key: String, source: String) -> bool:
+	if Journal.snapshot(data).seen.has(key):
+		return false
+	var candidate := data.duplicate(true)
+	return Journal.note(candidate, key, source, today_str()) and commit_transaction(candidate)
+
 func commit_capture(pet: Dictionary) -> bool:
 	# Admission only. A full or over-capacity roster can still load and grow.
 	if pet.get("photo_kind") == "upload" and Growth.progress(data).full:
@@ -641,6 +649,7 @@ func commit_capture(pet: Dictionary) -> bool:
 		candidate["inventory"]["evo_mat"] = int(candidate["inventory"].get("evo_mat", 0)) + 20
 		captured["guide_evo"] = true
 		candidate["guide_done"] = true
+	Journal.note(candidate, Journal.key_for(captured), captured.get("photo_kind", "sample"), today_str())
 	candidate["pets"].append(captured)
 	var captured_id := String(captured["id"])
 	if captured_id.begins_with("pet_") and captured_id.substr(4).is_valid_int():
@@ -833,6 +842,8 @@ func _save_schema_valid(save: Dictionary) -> bool:
 	if not _fields_match_schema(save.get("inventory", {}), defaults["inventory"]) or not _fields_match_schema(save.get("pity", {}), defaults["pity"]):
 		return false
 	if not _fields_match_schema(save.get("commission", {}), {"date": "", "idx": 0, "next_idx": 0, "done": false, "claimed": false, "fed": false, "won": false}, ["done", "claimed"]):
+		return false
+	if not Journal.valid_records(save.get("encounters", {})):
 		return false
 	for flag in save.get("dex", {}).values():
 		if typeof(flag) != TYPE_BOOL:
