@@ -585,14 +585,13 @@ window.ppBindCamera = function (useFrame) {
 		window.addEventListener('beforeunload', guard);
 		status.hidden = false;
 		status.dataset.state = 'pending';
-		status.textContent = '正在保存进度，请稍候…';
+		status.textContent = allowResume ? '正在保存进度，请稍候…' : '正在重新核对进度和照片…';
 		function unconfirmed(timedOut) {
 			if (current !== serial) return;
 			// A blocked IndexedDB read or digest may finish after this deadline.
 			++serial;
 			clearTimeout(timer);
 			clearTimeout(deadlineTimer);
-			status.dataset.state = 'unconfirmed';
 			if (timedOut && allowResume) {
 				// Android can finish the write after the first check times out,
 				// even without a visibility change. Re-read once, never rewrite.
@@ -601,9 +600,11 @@ window.ppBindCamera = function (useFrame) {
 				};
 				resumeCheck = retry;
 				timer = setTimeout(retry, 1500);
-				status.textContent = '保存较慢，正在重新核对进度和照片…';
+				status.dataset.state = 'recheck-queued';
+				status.textContent = '保存较慢，即将重新核对进度和照片…';
 				return;
 			}
+			status.dataset.state = 'unconfirmed';
 			status.textContent = '未确认存档。请到设置重试或导出备份。';
 		}
 		if (!photos || Object.values(photos).some(hash => !hash)) return unconfirmed();
@@ -779,8 +780,8 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		const save = document.getElementById('pp-save-status');
 		const update = () => {
 			const state = save.dataset.state;
-			retry.disabled = state === 'pending';
-			hint.textContent = retry.disabled ? '正在确认存档，请稍候…'
+			retry.disabled = state === 'pending' || state === 'recheck-queued';
+			hint.textContent = retry.disabled ? save.textContent
 				: state === 'unconfirmed' ? '最近进度未确认保存。重新打开可能丢失最近的操作。'
 				: '重新打开可读取本机已保存的进度。若仍无画面，请换用支持 WebGL 2 的环境。';
 		};
