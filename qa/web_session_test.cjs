@@ -253,7 +253,7 @@ test('early engine fetch is claimed once, verified and recovered even if the ear
   }
 });
 
-function bootHarness(environment = {}) {
+function bootHarness(environment = {}, prepare) {
   const start = html.indexOf("(function () {\n\tconst statusOverlay = ");
   assert.ok(start > 0 && start < importStart);
   const elements = new Map();
@@ -268,12 +268,14 @@ function bootHarness(environment = {}) {
     return elements.get(id);
   }
   let reloads = 0;
-  vm.runInNewContext(html.slice(start, importStart), {
+  const context = {
     document: { getElementById, createTextNode: text => text, createElement: () => ({}) },
     console: { error() {} }, window: { location: { reload() { reloads += 1; } }, __pp_upload_session: { cleanup: environment.uploadCleanup } },
     ...environment,
-  });
-  return { getElementById, retry: getElementById('pp-boot-retry'), reloads: () => reloads };
+  };
+  const fixture = prepare?.(context);
+  vm.runInNewContext(html.slice(start, importStart), context);
+  return { ...fixture, getElementById, retry: getElementById('pp-boot-retry'), reloads: () => reloads };
 }
 
 test('a missing engine script leaves a visible retry and one click reloads', () => {
@@ -921,17 +923,18 @@ test('shell and GDScript agree on the byte limit before parsing or mutating a sa
   assert.ok(fn.indexOf('JSON.parse_string') < fn.indexOf('State.import_bundle'));
 });
 
-function saveHarness() {
+function saveHarness(context = {}) {
   const code = html.match(/<script id="pp-durable-save">([\s\S]*?)<\/script>/)[1];
-  const status = { dataset: {} };
+  const status = context.document?.getElementById('pp-save-status') ?? { dataset: {} };
+  const document = context.document ?? { getElementById: () => status };
   const listeners = new Map();
   const reads = [];
   const timers = new Map();
   let nextTimer = 0;
-  const window = {
+  const window = Object.assign(context.window ?? {}, {
     addEventListener: (name, callback) => listeners.set(name, callback),
     removeEventListener: name => listeners.delete(name),
-  };
+  });
   const indexedDB = { open: (name) => {
     assert.equal(name, '/userfs');
     const open = {};
@@ -954,11 +957,12 @@ function saveHarness() {
     } });
     return open;
   } };
-  vm.runInNewContext(code, {
-    window, indexedDB, document: { getElementById: () => status }, crypto: webcrypto,
+  Object.assign(context, {
+    window, indexedDB, document, crypto: webcrypto,
     setTimeout(callback, delay) { timers.set(++nextTimer, { callback, delay }); return nextTimer; },
     clearTimeout: id => timers.delete(id),
   });
+  vm.runInNewContext(code, context);
   const tick = (delay = 100) => {
     const task = [...timers].find(([, value]) => value.delay === delay);
     assert.ok(task, 'missing timer for ' + delay + ' ms');
@@ -966,8 +970,95 @@ function saveHarness() {
     timers.delete(id);
     return callback();
   };
-  return { window, tick, reads, status, listeners, timers };
+  return { window, document, tick, reads, status, listeners, timers };
 }
+
+// Run both shipped scripts against the same document, event listeners and clock.
+function saveRecoveryHarness() {
+  class Engine {
+    static getMissingFeatures() { return []; }
+    startGame() { return new Promise(() => {}); }
+  }
+  class MutationObserver {
+    constructor(callback) { this.callback = callback; }
+    observe(element, { attributeFilter }) {
+      element.dataset = new Proxy(element.dataset, {
+        set: (data, key, value) => {
+          data[key] = value;
+          if (attributeFilter.includes('data-' + key)) queueMicrotask(this.callback);
+          return true;
+        },
+      });
+    }
+  }
+  const h = bootHarness({ Engine, GODOT_CONFIG: {}, GODOT_THREADS_ENABLED: false, MutationObserver }, saveHarness);
+  h.loseGraphics = () => h.getElementById('canvas').webglcontextlost({preventDefault() {}, stopImmediatePropagation() {}});
+  h.hint = h.getElementById('pp-boot-hint');
+  return h;
+}
+
+test('graphics recovery keeps reload disabled through a queued and stalled save recheck', async () => {
+  const { window, tick, loseGraphics, status, retry, hint, listeners, reloads, timers } = saveRecoveryHarness();
+  window.ppConfirmSave('/userfs/save.json', digest('ok'));
+  tick(); // Leave both IndexedDB requests unanswered.
+  loseGraphics();
+  assert.equal(retry.disabled, true);
+  tick(20000); await flush();
+  assert.equal(retry.disabled, true, 'reload must stay disabled during the 1500 ms recheck delay');
+  assert.equal(status.dataset.state, 'recheck-queued');
+  assert.match(hint.textContent, /即将重新核对/);
+  assert.ok(listeners.has('beforeunload'));
+  tick(1500); tick(); await flush();
+  assert.equal(retry.disabled, true);
+  assert.equal(status.dataset.state, 'pending');
+  assert.match(hint.textContent, /正在重新核对/);
+  tick(20000); await flush();
+  assert.equal(status.dataset.state, 'unconfirmed');
+  assert.ok(listeners.has('beforeunload'));
+  assert.equal(timers.size, 0);
+  assert.equal(retry.hidden, false);
+  assert.equal(retry.disabled, false);
+  assert.match(hint.textContent, /可能丢失/);
+  assert.equal(reloads(), 0);
+  retry.click();
+  assert.equal(reloads(), 1);
+});
+
+test('graphics loss while hidden waits for a fresh progress and photo snapshot on return', async () => {
+  const { window, document, tick, loseGraphics, retry, hint, reads, listeners, reloads } = saveRecoveryHarness();
+  window.ppConfirmSave('/userfs/save.json', digest('ok'), { photo: digest('cat') });
+  const old = tick();
+  document.hidden = true;
+  tick(20000); tick(1500);
+  loseGraphics();
+  assert.equal(retry.disabled, true);
+  document.hidden = false;
+  listeners.get('visibilitychange')();
+  const fresh = tick();
+  reads[0].finish('ok', { photo: 'cat' }); await old;
+  reads[1].finish('ok', { photo: 'other' }); await fresh;
+  assert.equal(retry.disabled, true);
+  assert.ok(listeners.has('beforeunload'));
+  const complete = tick(400); reads[2].finish('ok', { photo: 'cat' }); await complete;
+  assert.equal(listeners.has('beforeunload'), false);
+  assert.equal(retry.disabled, false);
+  assert.match(hint.textContent, /已保存/);
+  assert.equal(reloads(), 0);
+});
+
+test('an IndexedDB error during graphics recovery immediately allows a warned manual reload', async () => {
+  const { window, tick, loseGraphics, retry, hint, reads, listeners, timers, reloads } = saveRecoveryHarness();
+  window.ppConfirmSave('/userfs/save.json', digest('ok'));
+  loseGraphics();
+  const check = tick();
+  reads[0].open.error = new DOMException('quota', 'QuotaExceededError');
+  reads[0].open.onerror(); await check;
+  assert.equal(timers.size, 0);
+  assert.ok(listeners.has('beforeunload'));
+  assert.match(hint.textContent, /可能丢失/);
+  assert.equal(retry.disabled, false);
+  assert.equal(reloads(), 0);
+});
 
 test('save confirmation needs every referenced photo in the same committed snapshot', async () => {
   const { window, tick, reads, status, listeners } = saveHarness();
@@ -981,7 +1072,7 @@ test('save confirmation needs every referenced photo in the same committed snaps
   assert.equal(status.dataset.state, 'pending');
   assert.ok(listeners.has('beforeunload'));
   tick(20000);
-  assert.equal(status.dataset.state, 'unconfirmed');
+  assert.equal(status.dataset.state, 'recheck-queued');
   listeners.get('visibilitychange')();
   p = tick(); reads[2].finish('progress', { a: 'aaa' }); await p;
   assert.equal(status.dataset.state, 'pending');
@@ -1020,11 +1111,11 @@ test('a stalled save read times out, ignores late success and allows a fresh con
   window.ppConfirmSave('/userfs/save.json', digest('first'));
   const stalled = tick();
   tick(20000);
-  assert.equal(status.dataset.state, 'unconfirmed');
+  assert.equal(status.dataset.state, 'recheck-queued');
   assert.ok(listeners.has('beforeunload'));
   reads[0].finish('first');
   await stalled;
-  assert.equal(status.dataset.state, 'unconfirmed');
+  assert.equal(status.dataset.state, 'recheck-queued');
   assert.ok(listeners.has('beforeunload'));
   assert.equal(timers.size, 1);
   const staleRetry = [...timers.values()][0].callback;
@@ -1042,7 +1133,7 @@ test('foreground timeout rechecks a fresh snapshot, including the photo, once', 
   start();
   const old = tick();
   tick(20000);
-  assert.equal(status.dataset.state, 'unconfirmed');
+  assert.equal(status.dataset.state, 'recheck-queued');
   tick(1500);
   const fresh = tick();
   reads[0].finish('ok', { photo: 'cat' }); await old;
