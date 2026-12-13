@@ -45,9 +45,12 @@ static func requirements(p: Dictionary, step: int) -> String:
 		lines.append("探索胜利 %d/%d" % [p.wins, goal.wins])
 	if p.evolved < goal.evolved:
 		lines.append("进化 1 只伙伴")
+	var text := "  ·  ".join(lines)
 	if p.friends < goal.friends:
-		lines.append("亲密度达 %d 的伙伴 %d/%d" % [FRIEND_BOND, p.friends, goal.friends])
-	return "  ·  ".join(lines)
+		if not text.is_empty():
+			text += "\n"
+		text += "亲密度达 %d 的伙伴 %d/%d" % [FRIEND_BOND, p.friends, goal.friends]
+	return text
 
 static func next_goal(p: Dictionary) -> String:
 	if p.rank == STEPS.size() - 1:

@@ -1323,7 +1323,7 @@ func _cap_show_source_choice() -> void:
 	mine.add_child(pick)
 	var samples := _source_panel()
 	samples.add_child(reading_label("样本照片库", 20, SKY))
-	samples.add_child(reading_label("不占专属位，无需识别。样本伙伴也能解锁新生境。", 16))
+	samples.add_child(reading_label("无需识别，不占专属位，也能解锁生境。", 16))
 	var library := reading_button("打开样本库", 0)
 	PixelUI.icon(library, icon_tex("nav-04"))
 	library.pressed.connect(_cap_show_samples)
@@ -1378,7 +1378,7 @@ func _show_growth() -> void:
 			lines.add_child(reading_label(Growth.requirements(p, i), 16))
 	if p.legacy:
 		v.add_child(reading_label("原存档已保留全部生境。", 16, MINT))
-	v.add_child(reading_label("喂食、探索胜利可提升亲密度。专属伙伴达到「熟悉」后，可用新照片调整花纹。", 16, MUTED))
+	v.add_child(reading_label("喂食或获胜提升亲密度。达到 %d 后，专属伙伴可用新照片调整花纹。" % Growth.FRIEND_BOND, 16, MUTED))
 	var back := reading_button("返回收服", 0)
 	back.pressed.connect(_cap_show_source_choice)
 	cap_stage.add_child(back)
@@ -3167,7 +3167,7 @@ func _build_explore() -> void:
 	s.add_child(back)
 	var v := _reading_page(s)
 	v.add_child(reading_label("探索", 25, GOLD))
-	v.add_child(reading_label("选择生境，带伙伴迎战野生动物。胜利后对手会离开。", 16, MUTED))
+	v.add_child(reading_label("带伙伴迎战野生动物，胜利后对手会离开。", 16, MUTED))
 	for ch in GameData.CHAPTERS:
 		var p := panel_box(v, Vector2.ZERO, Vector2(900, 130))
 		var pv := VBoxContainer.new()
