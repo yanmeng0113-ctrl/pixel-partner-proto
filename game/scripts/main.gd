@@ -5198,7 +5198,7 @@ func _load_motion_preference() -> void:
 		reduced_motion = bool(config.get_value("screen", "reduced_motion", false))
 
 func _update_motion_label() -> void:
-	motion_button.text = "动态效果 · " + ("精简" if reduced_motion else "完整")
+	motion_button.text = "动态效果 · " + ("轻量" if reduced_motion else "完整")
 
 func _toggle_motion() -> void:
 	reduced_motion = not reduced_motion

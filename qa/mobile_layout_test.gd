@@ -814,6 +814,8 @@ func _run() -> void:
 		_check(supported.contains(character), "appearance has a glyph for " + character)
 	for character in "背景音乐音效环境声天气自动晴天落叶萤火虫小雨飘雪视听设置开关设置保存失败仅本次生效":
 		_check(supported.contains(character), "soundscape glyph " + character)
+	for character in "动态效果轻量完整正在核对存档前往郊野田野查看路遇图鉴":
+		_check(supported.contains(character), "motion and continue glyph " + character)
 	for character in main.UPLOAD_NOTICE:
 		if character.unicode_at(0) >= 0x3000:
 			_check(supported.contains(character), "upload notice has a glyph for " + character)
