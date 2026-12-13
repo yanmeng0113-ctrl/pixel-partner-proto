@@ -112,6 +112,23 @@ static func _note(found: Dictionary, key: String, value: String) -> void:
 	# A conflict remains unresolved even if the same colour appears a third time.
 	found[key] = value if found.get(key, value) == value else ""
 
+# "Tabby" describes a pattern. Only use the orange pack when the model
+# explicitly names orange fur or stripes, never for an eye, collar or background.
+static func match_coat(species: String, coat: String, features: Array) -> String:
+	if species != "cat" or coat != "tabby":
+		return coat
+	var orange := false
+	for raw in features:
+		if not raw is String:
+			continue
+		var phrase := String(raw).strip_edges().replace("色", "").replace("的", "")
+		for conflict in ["橘白", "橙白", "白底", "大面积白", "三花", "玳瑁", "银虎斑", "灰虎斑", "棕虎斑", "狸花", "可能", "疑似", "或", "不是橘", "非橘"]:
+			if phrase.contains(conflict):
+				return coat
+		if phrase in ["橘虎斑纹", "橘虎斑", "橘虎斑猫", "橘条纹", "橘毛发", "橘短毛", "橘猫", "橘黄虎斑纹", "橙虎斑纹", "橙虎斑", "橙条纹", "橙毛发"]:
+			orange = true
+	return "orange" if orange else coat
+
 static func infer(features: Array, species: String, coat: String, photo_tone: String) -> Dictionary:
 	var found := {}
 	for raw in features:
