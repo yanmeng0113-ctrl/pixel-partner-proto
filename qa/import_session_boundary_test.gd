@@ -51,9 +51,9 @@ func probe(screen_name: String = "capture") -> Node:
 	p.show_screen(screen_name)
 	return p
 
-func jpeg_bytes() -> PackedByteArray:
+func jpeg_bytes(red: float = 0.6) -> PackedByteArray:
 	var img := Image.create_empty(4, 3, false, Image.FORMAT_RGB8)
-	img.fill(Color(0.6, 0.3, 0.2))
+	img.fill(Color(red, 0.3, 0.2))
 	return img.save_jpg_to_buffer(0.85)
 
 func upload_fixture(p: Node) -> void:
@@ -352,6 +352,50 @@ func _test_import_retry_and_non_capture_cleanup() -> void:
 	p.free()
 	print("PASS import_retry_and_non_capture_cleanup")
 
+func _test_reset_prompt_boundary() -> void:
+	baseline()
+	var p := probe("home")
+	p._show_settings()
+	p._confirm_reset(true)
+	var escape := InputEventAction.new()
+	escape.action = "ui_cancel"
+	escape.pressed = true
+	p._unhandled_input(escape)
+	check(find_button(p, "确认重置") == null and p.settings_layer.visible, "Escape cancels the destructive prompt before closing settings")
+	p._confirm_reset(true)
+	var reset := find_button(p, "确认重置")
+	var old_confirm := signal_callback(reset)
+	check(reset.is_visible_in_tree() and not p.import_entry_suppressed, "web toolbar is available over reset confirmation")
+	# Import through the independent web toolbar while the Godot prompt is open.
+	var bundle: Dictionary = JSON.parse_string(incoming_text())
+	bundle.save.pets.clear()
+	for i in 4:
+		var pet: Dictionary = S()._default_pet_template("pet_%d" % (40 + i))
+		var filename: String = pet.id + ".jpg"
+		pet.photo_kind = "upload"
+		pet.photo = S().UPLOAD_DIR + "/" + filename
+		bundle.uploads[filename] = Marshalls.raw_to_base64(jpeg_bytes(0.2 * i))
+		bundle.save.pets.append(pet)
+	p._on_import_web_file_text(JSON.stringify(bundle))
+	check(S().pets().size() == 4 and S().list_upload_files().size() == 4, "fixture imported four partners and photos")
+	check(find_button(p, "确认重置") == null, "import dismisses the previous reset prompt")
+	var data: Dictionary = S().data.duplicate(true)
+	var disk := disk_bytes()
+	invoke(old_confirm)
+	assert_unchanged(data, disk, "old reset confirmation cannot delete imported progress")
+	for pet in data.pets:
+		var photo := Marshalls.base64_to_raw(bundle.uploads[pet.photo.get_file()])
+		check(FileAccess.file_exists(pet.photo) and FileAccess.get_file_as_bytes(pet.photo) == photo, "imported photo preserved " + pet.id)
+	p._show_settings()
+	p._confirm_reset(false)
+	var fresh := find_button(p, "确认重置")
+	invoke(old_confirm)
+	check(find_button(p, "确认重置") == fresh, "old callback cannot dismiss a fresh prompt")
+	fresh.pressed.emit()
+	check(S().pets().is_empty() and S().list_upload_files().size() == 4, "new reset keeps uploaded photos when requested")
+	p.free()
+	print("CHECKED reset prompt cannot target a different save")
+
 func _run() -> void:
 	print("IMPORT_SESSION_BOUNDARY_START engine=", Engine.get_version_info().string, " user=", OS.get_user_data_dir())
 	_test_pending_upload()
@@ -362,6 +406,7 @@ func _run() -> void:
 	_test_stale_result_and_finalize()
 	_test_failed_and_cancelled_imports()
 	_test_import_retry_and_non_capture_cleanup()
+	_test_reset_prompt_boundary()
 	S().reset_game(true)
 	if failed > 0:
 		print("IMPORT_SESSION_BOUNDARY_FAIL")

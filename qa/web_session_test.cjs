@@ -259,8 +259,9 @@ function bootHarness(environment = {}) {
   const elements = new Map();
   function getElementById(id) {
     if (!elements.has(id)) {
+      const tag = html.match(new RegExp('<[^>]+\\bid="' + id + '"[^>]*>'))?.[0] || '';
       elements.set(id, {
-        hidden: true, style: {}, dataset: {}, isConnected: true, focus() {}, classList: { add() {} }, appendChild() {}, remove() {}, removeAttribute() {},
+        hidden: /\shidden(?:[\s=>]|$)/.test(tag), style: {}, dataset: {}, isConnected: true, focus() {}, classList: { add() {} }, appendChild() {}, remove() {}, removeAttribute() {},
         addEventListener(event, cb) { this[event] = cb; },
       });
     }
@@ -282,6 +283,51 @@ test('a missing engine script leaves a visible retry and one click reloads', () 
   assert.equal(reloads(), 0);
   retry.click();
   assert.equal(reloads(), 1);
+});
+
+test('an unsupported browser shows a terminal explanation instead of a stalled download', () => {
+  for (const feature of ['WebGL2', 'WebAssembly']) {
+    class Engine {
+      static getMissingFeatures() { return [feature]; }
+      startGame() { assert.fail('unsupported environments must not start the engine'); }
+    }
+    const { getElementById: el, retry, reloads } = bootHarness({
+      Engine, GODOT_CONFIG: {}, GODOT_THREADS_ENABLED: false,
+      setTimeout() {}, clearTimeout() {}, navigator: {},
+    });
+    assert.equal(el('pp-bar').hidden, true, 'the download bar must disappear');
+    assert.equal(el('pp-boot-hint').hidden, true, 'the loading/retry promise must disappear');
+    assert.equal(el('pp-status').hidden, true);
+    assert.equal(el('pp-fail').hidden, false);
+    assert.doesNotMatch(el('pp-fail').textContent, /WebGL2|WebAssembly/, 'raw feature names belong in details');
+    assert.equal(el('pp-boot-details').hidden, false);
+    assert.match(el('pp-boot-error').textContent, new RegExp(feature));
+    assert.equal(el('pp-boot-mode').hidden, true, 'slow downloads cannot fix unsupported features');
+    assert.equal(retry.hidden, true);
+    assert.equal(reloads(), 0);
+  }
+});
+
+test('a failed resource download retains recovery controls but removes loading promises', async () => {
+  let rejectBoot;
+  class Engine {
+    static getMissingFeatures() { return []; }
+    startGame() { return new Promise((resolve, reject) => { rejectBoot = reject; }); }
+  }
+  const { getElementById: el, retry, reloads } = bootHarness({
+    Engine, GODOT_CONFIG: {}, GODOT_THREADS_ENABLED: false,
+    setTimeout() {}, clearTimeout() {},
+  });
+  rejectBoot('Failed to fetch');
+  await flush();
+  assert.equal(el('pp-bar').hidden, true);
+  assert.equal(el('pp-boot-hint').hidden, true);
+  assert.match(el('pp-fail').textContent, /网络|重试/);
+  assert.doesNotMatch(el('pp-fail').textContent, /Failed to fetch/);
+  assert.equal(el('pp-boot-error').textContent, 'Failed to fetch');
+  assert.equal(el('pp-boot-mode').hidden, false);
+  assert.equal(retry.hidden, false);
+  assert.equal(reloads(), 0);
 });
 
 test('graphics loss waits for save confirmation, ignores late boot success and never auto-reloads', async () => {

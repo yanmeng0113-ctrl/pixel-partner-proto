@@ -111,6 +111,9 @@ body {
 #pp-status { font-size: 15px; color: #94edc5; font-variant-numeric: tabular-nums; }
 #pp-boot-mode { padding: 12px 18px; font-size: 15px; color: #ffda87; text-underline-offset: 4px; }
 #pp-boot-retry { min-height: 44px; padding: 0 22px; border: 0; border-radius: 6px; background: #ffd27a; color: #171c28; font: inherit; cursor: pointer; }
+#pp-boot-details { max-width: 25em; width: 100%; color: #b9c8e1; font-size: 14px; }
+#pp-boot-details summary { padding: 12px; cursor: pointer; }
+#pp-boot-error { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.6; }
 /* portrait layout is implemented in-game; no input-blocking rotate overlay */
 .pp-warn { color: #ffb4a0; }
 .pp-err { color: #ff8a80; font-weight: 600; }
@@ -362,10 +365,11 @@ $GODOT_HEAD_INCLUDE
 	<p id="pp-boot-hint">正在准备小屋。首次加载需要联网，<br>下载中断时会自动重试。</p>
 	<div id="pp-bar"><i id="pp-bar-fill"></i></div>
 	<div id="pp-status">准备中…</div>
-	<p id="pp-gl" class="pp-warn" hidden>当前环境缺少 WebGL2，无法运行本游戏（这是浏览器/环境限制，不是资源下载失败）。请换用较新的 Chrome / Safari / Edge，或在支持 WebGL2 的设备上打开。</p>
 	<p id="pp-fail" class="pp-err" role="alert" hidden></p>
+	<p id="pp-gl" class="pp-warn" hidden>请在支持 WebGL 2 的浏览器中打开，例如较新的 Chrome、Safari 或 Edge。</p>
 	<a id="pp-boot-mode" href="?slow=1">网络慢？切换到小包加载</a>
 	<button type="button" id="pp-boot-retry" hidden>重新加载</button>
+	<details id="pp-boot-details" hidden><summary>查看错误详情</summary><pre id="pp-boot-error"></pre></details>
 </div>
 <script>
 // Keep the link usable even when the external engine script hasn't arrived.
@@ -723,38 +727,30 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		statusMode = mode;
 	}
 
-	function setStatusNotice(text) {
-		while (statusNotice.lastChild) {
-			statusNotice.removeChild(statusNotice.lastChild);
-		}
-		const lines = text.split('\n');
-		lines.forEach((line) => {
-			statusNotice.appendChild(document.createTextNode(line));
-			statusNotice.appendChild(document.createElement('br'));
-		});
-	}
-
-	function displayFailureNotice(err, allowRetry = true) {
+	function displayFailureNotice(err, allowRetry = true, message = '游戏暂时未能加载，请检查网络后重试。') {
 		if (graphicsLost) return;
 		if (retryTimer !== undefined) clearTimeout(retryTimer);
 		console.error(err);
 		let msg;
-		if (err instanceof Error) {
+		if (err && typeof err.message === 'string') {
 			msg = err.message;
 		} else if (typeof err === 'string') {
 			msg = err;
 		} else {
 			msg = '启动失败：未知错误。';
 		}
-		setStatusNotice(msg);
-		setStatusMode('notice');
-		initializing = false;
-		setBootStatus(msg, true);
+		// A terminal failure must not leave a progress bar or an automatic-retry promise.
+		setStatusMode('hidden');
+		document.getElementById('pp-bar').hidden = true;
+		document.getElementById('pp-boot-hint').hidden = true;
+		document.getElementById('pp-boot-error').textContent = msg;
+		document.getElementById('pp-boot-details').hidden = msg === message;
+		setBootStatus(message, true);
 		retry.hidden = !allowRetry;
 	}
 
 	if (typeof Engine === 'undefined') {
-		displayFailureNotice('游戏引擎未能加载，请检查网络后重试。');
+		displayFailureNotice('Engine is unavailable', true, '游戏引擎未能加载，请检查网络后重试。');
 		return;
 	}
 	// 图形中断时不要自动刷新。先等 IndexedDB 的独立确认计时器给出结果。
@@ -776,7 +772,10 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		document.getElementById('pp-bar').hidden = true;
 		statusEl.hidden = true;
 		failEl.hidden = true;
+		glEl.hidden = true;
+		document.getElementById('pp-boot-details').hidden = true;
 		const hint = document.getElementById('pp-boot-hint');
+		hint.hidden = false;
 		const save = document.getElementById('pp-save-status');
 		const update = () => {
 			const state = save.dataset.state;
@@ -838,7 +837,9 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 			const missingMsg = isWebGL
 				? '环境缺少 WebGL2，无法启动游戏。\n' + missing.join('\n')
 				: '启动所需能力缺失：\n' + missing.join('\n');
-			displayFailureNotice(missingMsg, false);
+			displayFailureNotice(missingMsg, false, isWebGL
+				? '当前环境无法显示游戏画面。'
+				: '当前浏览器缺少运行游戏所需的功能，请换用较新的浏览器。');
 		}
 	} else {
 		setStatusMode('progress');
