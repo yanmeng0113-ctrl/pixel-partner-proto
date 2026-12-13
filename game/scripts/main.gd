@@ -1146,15 +1146,18 @@ func _outing_now() -> int:
 	return int(Time.get_unix_time_from_system())
 
 func _outing_tick() -> void:
-	if current_screen != "home" or _import_ui_busy or (settings_layer and settings_layer.visible) or (credits_layer and credits_layer.visible):
+	# Resolve an existing trip while choosing a region, never during combat.
+	if current_screen not in ["home", "explore"] or _import_ui_busy or (settings_layer and settings_layer.visible) or (credits_layer and credits_layer.visible):
 		return
 	var now := _outing_now()
 	var trip: Dictionary = State.data.get("outing", {})
 	if trip.get("phase") in ["away", "rest"]:
 		if now >= Outing.due(trip) and State.save_error.is_empty():
 			_finish_outing(now, false)
-		else:
+		elif current_screen == "home":
 			_update_outing_view(now)
+		return
+	if current_screen != "home":
 		return
 	var pet := State.active_pet()
 	if not Outing.eligible(State.data, pet, now) or not State.save_error.is_empty():
@@ -1183,7 +1186,11 @@ func _finish_outing(now: int, intervene: bool) -> void:
 		return
 	var trip: Dictionary = State.data.outing
 	var pet := State.get_pet(trip.id)
-	_refresh_home()
+	if current_screen == "home":
+		_refresh_home()
+		if trip.phase == "rest" and outing_slot.visible:
+			home_scroll.scroll_vertical = 0
+	_publish_qa_hook()
 	toast("%s · %s" % [pet_display_name(pet, false), Outing.report(trip)], 5.0)
 	if trip.phase == "home":
 		sound.cue("hello")
@@ -1219,14 +1226,19 @@ func _update_outing_view(now: int) -> void:
 
 func _outing_guard() -> bool:
 	var id := String(State.active_pet().get("id", ""))
+	var trip: Dictionary = State.data.get("outing", {})
+	if trip.get("phase") not in ["away", "rest"]:
+		return false
+	# Check the traveler before building the party even if another pet leads.
+	# A tap can arrive after the deadline but before the next timer tick.
+	var now := _outing_now()
+	if now >= Outing.due(trip) and (State.save_error.is_empty() or id == trip.id):
+		_finish_outing(now, false)
 	if not Outing.busy(State.data, id):
 		return false
-	# At the exact deadline the scheduled result takes precedence over recall.
-	if _outing_now() >= Outing.due(State.data.outing):
-		_finish_outing(_outing_now(), false)
-		if not Outing.busy(State.data, id):
-			return false
 	show_screen("home")
+	# On a short phone, the roster can scroll the care button behind the toast.
+	home_scroll.scroll_vertical = 0
 	var away: bool = State.data.outing.phase == "away"
 	toast("伙伴外出中，可以提前回家。" if away else "伙伴在养伤，点立即照料就能恢复。", 3.0)
 	return true
@@ -1272,6 +1284,8 @@ func _refresh_home() -> void:
 				toast(State.save_error, 4.5)
 				return
 			_refresh_home()
+			if outing_slot.visible:
+				home_scroll.scroll_vertical = 0
 			_publish_qa_hook())
 		home_pet_row.add_child(b)
 	_stop_home_float()
