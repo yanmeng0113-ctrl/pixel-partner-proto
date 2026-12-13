@@ -1,6 +1,10 @@
 shader_type canvas_item;
 render_mode unshaded;
 
+// Only the cottage sets pose uniforms. All static portraits use zero defaults.
+uniform vec3 tail_joint = vec3(0.0);
+uniform vec2 tail_cut = vec2(0.0);
+uniform int lids = 0;
 uniform vec4 eyes;
 uniform float ground;
 uniform bool seated_cat;
@@ -22,6 +26,23 @@ vec3 paint(vec3 base, vec4 swatch, float luma, float amount) {
 void fragment() {
 	// Use texture coordinates so the same markings follow facing, bounce and scale.
 	vec2 pixel = floor(UV * 256.0) + 0.5;
+	// A rigid tail pivots at its root behind the stationary torso. The cut line
+	// follows the negative space between the body and the free tip of the tail.
+	if (tail_joint.z != 0.0) {
+		vec2 rel = pixel - tail_joint.xy;
+		float sn = sin(tail_joint.z);
+		float cs = cos(tail_joint.z);
+		vec2 src = mat2(vec2(cs, -sn), vec2(sn, cs)) * rel;
+		bool free_tip = src.x > tail_cut.x + src.y * tail_cut.y && src.y < 0.0;
+		bool cut = rel.x > tail_cut.x + rel.y * tail_cut.y && rel.y < 0.0;
+		if (free_tip || cut) {
+			vec2 sample_uv = (src + tail_joint.xy) / 256.0;
+			vec4 part = texture(TEXTURE, clamp(sample_uv, vec2(0.0), vec2(1.0)));
+			if (cut || (free_tip && COLOR.a < 0.05)) {
+				COLOR = free_tip ? part : vec4(0.0);
+			}
+		}
+	}
 	vec2 axis = eyes.zw - eyes.xy;
 	float span = max(length(axis), 1.0);
 	axis /= span;
@@ -82,6 +103,23 @@ void fragment() {
 	if (chest || stripe || paws) {
 		vec3 mark = stripe && blaze == 2 ? vec3(0.17, 0.115, 0.13) : vec3(1.0, 0.965, 0.915);
 		c = mix(c, mark, smoothstep(0.12, 0.22, light) * 0.82);
+	}
+	// Stepped eyelids: sample the fur above each eye, then ink a smile or sleep arc.
+	if (lids != 0) {
+		vec2 eye = p.x < 0.0 ? eyes.xy : eyes.zw;
+		vec2 extent = vec2(clamp(span * (p.x < 0.0 ? 0.28 : 0.34), 10.0, 18.0), clamp(span * 0.36, 13.0, 18.0));
+		vec2 d = (pixel - eye) / extent;
+		if (dot(d, d) < 1.08) {
+			vec4 fur = texture(TEXTURE, (eye + vec2(d.x * extent.x * 0.56, -extent.y - 3.0)) / 256.0);
+			if (fur.a < 0.6) {
+				fur = texture(TEXTURE, (eye + vec2(-sign(p.x) * extent.x, 0.0)) / 256.0);
+			}
+			float arc = (lids == 2 ? -1.0 : 1.0) * (0.25 - 0.43 * d.x * d.x);
+			c = mix(fur.rgb, vec3(0.98, 0.76, 0.63), 0.10);
+			if (abs(d.x) < 0.80 && abs(d.y - arc) < 0.15) {
+				c = vec3(0.14, 0.075, 0.095);
+			}
+		}
 	}
 	COLOR.rgb = clamp(c, 0.0, 1.0);
 }

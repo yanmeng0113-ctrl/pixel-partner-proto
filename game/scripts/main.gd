@@ -1,12 +1,19 @@
 extends Control
 
 ## 《像素拍档》主界面与全部流程（单场景，代码构建 UI）
-## deploy-stamp: 2026-12-12-moonlit-cottage
+## deploy-stamp: 2026-12-13-window-weather
 const Fx = preload("res://scripts/companion_fx.gd")
 const PixelUI = preload("res://scripts/pixel_theme.gd")
 const Appearance = preload("res://scripts/appearance.gd")
 const Pattern = preload("res://scripts/photo_pattern.gd")
 const PatternEditor = preload("res://scripts/pattern_editor.gd")
+const Soundscape = preload("res://scripts/soundscape.gd")
+const CompanionLife = preload("res://scripts/companion_life.gd")
+var sound := Soundscape.new()
+var life: CompanionLife
+var battle_sky: Control
+var sky_label: Label
+var sky_hint: Tween
 var pattern_editor: ColorRect
 ## 核心循环：遇见→拍照收服→匹配已有形象→喂养培养升级→学技能→打怪探索→二段进化＋生境委托
 
@@ -82,6 +89,10 @@ const MAX_IMPORT_BUNDLE_BYTES := 128 * 1024 * 1024
 
 # 战斗态（见 battle 段）
 var battle: Dictionary = {}
+
+func _init() -> void:
+	# Own audio nodes even when a preview constructs the screen off-tree.
+	add_child(sound)
 
 func _ready() -> void:
 	rng.randomize()
@@ -204,11 +215,11 @@ func _on_state_changed_save_check() -> void:
 
 # 图标复用喂养、技能、进化和伙伴入口的原画。仅去除透明外沿，让小图在顶栏等大。
 const RESOURCE_ICONS := [
-	["meat", "肉系食材", "ic-01", Rect2(20, 19, 92, 92)],
-	["grass", "草系食材", "ic-02", Rect2(7, 8, 112, 112)],
-	["mix", "杂系食材", "ic-03", Rect2(19, 19, 90, 90)],
-	["book", "技能书", "ic-04", Rect2(16, 16, 96, 96)],
-	["evo_mat", "进化材料", "ic-05", Rect2(15, 14, 100, 100)],
+	["meat", "肉系食材", "ic-01", Rect2(2, 2, 124, 124)],
+	["grass", "草系食材", "ic-02", Rect2(2, 2, 124, 124)],
+	["mix", "杂系食材", "ic-03", Rect2(2, 2, 124, 124)],
+	["book", "技能书", "ic-04", Rect2(2, 2, 124, 124)],
+	["evo_mat", "进化材料", "ic-05", Rect2(2, 2, 124, 124)],
 	["partners", "伙伴", "nav-03", Rect2(2, 2, 92, 92)],
 ]
 
@@ -318,6 +329,8 @@ func show_screen(name: String) -> void:
 	for k in screens.keys():
 		screens[k].visible = (k == name)
 	current_screen = name
+	sound.battle = name == "battle"
+	sound.sync()
 	if prev == "capture" and name != "capture":
 		# 离开收服屏：作废整次收服会话（选图/识别/匹配动画）
 		_cap_abort_session(false)
@@ -345,6 +358,7 @@ func make_screen() -> Control:
 func btn(text: String, min_w: int = 0) -> Button:
 	var b := Button.new()
 	b.text = text
+	b.button_down.connect(sound.cue.bind("tap"))
 	b.add_theme_font_size_override("font_size", 20)
 	b.custom_minimum_size.y = 48
 	if min_w > 0:
@@ -390,8 +404,8 @@ func _size_reading_label(label: Label) -> void:
 	label.add_theme_constant_override("line_spacing", ceili(4.0 / reading_scale))
 
 func _reading_paper(screen: Control) -> void:
-	var paper := ColorRect.new()
-	paper.color = PAPER
+	var paper := Panel.new()
+	paper.add_theme_stylebox_override("panel", PixelUI.frame(PAPER, Color("486581"), 4))
 	paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	paper.set_anchors_preset(Control.PRESET_FULL_RECT)
 	paper.offset_left = 16
@@ -632,6 +646,24 @@ func _build_home() -> void:
 	home_light.position = Vector2(12, 12)
 	home_light.pressed.connect(func() -> void: _set_home_light(not home_night))
 	home_scene.add_child(home_light)
+	life = CompanionLife.new()
+	home_pet_tex.add_child(life)
+	sound.home_weather = btn("")
+	var sky_button := sound.home_weather
+	home_scene.add_child(sky_button)
+	sky_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	sky_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	PixelUI.icon(sky_button, icon_tex("nav-08"), 40)
+	PixelUI.button(sky_button, Color("172946ed"), Color("8bc8ef"))
+	sky_button.pressed.connect(_change_soundscape.bind("weather"))
+	sky_label = reading_label("", 18, GOLD)
+	sky_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	sky_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sky_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	sky_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sky_label.add_theme_stylebox_override("normal", PixelUI.frame(Color("15263e"), Color("6394b5"), 2))
+	sky_button.add_child(sky_label)
+	sky_label.hide()
 	var hour := int(Time.get_time_dict_from_system().hour)
 	_set_home_light(hour < 6 or hour >= 18)
 	home_pet_info = reading_label("", 17, INK)
@@ -680,6 +712,9 @@ func _build_home() -> void:
 # 只在本次打开时切换光线，不改变委托日期、照片、随机数或存档。
 func _set_home_light(night: bool) -> void:
 	home_night = night
+	sound.night = night
+	sound.sync()
+	life.set_night(night)
 	home_scene.texture = load_tex(BG_DIR + ("BG-06.webp" if night else "BG-05.webp"))
 	home_light.text = "日光" if night else "月光"
 	home_light.tooltip_text = "切换小屋 · " + home_light.text
@@ -818,6 +853,15 @@ func _apply_responsive_layout(portrait: bool) -> void:
 		home_light.add_theme_font_size_override("font_size", maxi(20, ceili(16.0 / reading_scale)))
 		home_light.custom_minimum_size = Vector2(ceilf(52.0 / reading_scale), ceilf(44.0 / reading_scale))
 		home_light.reset_size()
+		var side := maxf(48.0, ceilf(44.0 / reading_scale))
+		sound.home_weather.custom_minimum_size = Vector2.ONE * side
+		sound.home_weather.offset_left = -12.0 - side
+		sound.home_weather.offset_right = -12.0
+		sound.home_weather.offset_top = 12.0
+		sound.home_weather.offset_bottom = 12.0 + side
+		sky_label.position = Vector2(-side * 1.6, side * 0.15)
+		sky_label.size = Vector2(side * 1.5, side * 0.70)
+		sound.home_weather.add_theme_constant_override("icon_max_width", roundi(side * 0.65))
 	if home_side:
 		home_side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		home_side.custom_minimum_size.x = 0 if portrait else 300
@@ -1064,9 +1108,13 @@ func _refresh_home() -> void:
 		home_pet_tex.material = null
 		home_pet_tex.texture = load_tex(PET_DIR + String(GameData.coat_info("cat", "orange")["pack"]) + ".png")
 		home_pet_info.text = "拍照或选样本，收服第一只伙伴"
+		life.bind_art()
+		home_pet_info.add_theme_color_override("font_color", INK)
 		return
 	home_pet_tex.texture = pet_texture(pet)
 	Appearance.apply(home_pet_tex, pet)
+	life.bind_art()
+	home_pet_info.add_theme_color_override("font_color", PixelUI.rank_color("S" if pet.get("variant") else GameData.SPECIES[pet["species"]]["tier"]))
 	var st := GameData.stats_of(pet)
 	var bs := GameData.bond_stage_of(int(pet["bond"]))
 	var display := pet_display_name(pet, false)
@@ -1078,9 +1126,7 @@ func _refresh_home() -> void:
 		"二段·成熟形" if int(pet["stage"]) >= 2 else "一段·本真形"]
 
 func _idle_pet() -> void:
-	home_float_tween = home_scene.create_tween().set_loops()
-	home_float_tween.tween_interval(2.9)
-	_hop(8.0)
+	life.resume()
 
 func _hop(height: float) -> void:
 	# 锚点随窗口变化，只移动上下边距，保持原画比例。
@@ -1094,6 +1140,8 @@ func _pet_greeting(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed):
 		return
 	_stop_home_float()
+	life.greet()
+	sound.cue("hello")
 	Fx.burst(home_pet_tex, icon_tex("ic-06"), CORAL, 6)
 	home_float_tween = home_scene.create_tween()
 	_hop(34.0)
@@ -1103,6 +1151,8 @@ func _stop_home_float() -> void:
 	if home_float_tween != null:
 		home_float_tween.kill()
 		home_float_tween = null
+	if life:
+		life.rest()
 	if home_pet_tex != null:
 		home_pet_tex.offset_top = 0
 		home_pet_tex.offset_bottom = 0
@@ -2303,7 +2353,7 @@ func _cap_show_result() -> void:
 	var result_copy := VBoxContainer.new()
 	result_copy.add_theme_constant_override("separation", 9)
 	result_card.add_child(result_copy)
-	result_copy.add_child(reading_label("%s · %s    %s" % [sp["name"], coat["name"], ("S 级邂逅" if variant else String(sp["tier"]) + " 级物种")], 23, GOLD))
+	result_copy.add_child(reading_label("%s · %s    %s" % [sp["name"], coat["name"], ("S 级邂逅" if variant else String(sp["tier"]) + " 级物种")], 23, PixelUI.rank_color("S" if variant else sp["tier"])))
 	result_copy.add_child(reading_label(stars_txt, 17, MINT))
 	result_copy.add_child(reading_label("战力 %.0f    HP %d\n力 %.0f    灵 %.0f    体 %.0f    精 %.0f" % [
 		st["power"], st["hp"], st["str"], st["agi"], st["con"], st["spr"]], 17, INK))
@@ -2522,6 +2572,7 @@ func _cap_finalize(pet: Dictionary, expected_session: int) -> void:
 	toast(" ".join(join_msgs), 5.5)
 	_refresh_top()
 	show_screen("home")
+	sound.cue("hello")
 	Fx.burst(home_pet_tex, icon_tex("ic-06"), CORAL, 8)
 
 # ================= 养成 =================
@@ -2623,6 +2674,7 @@ func _refresh_petcare() -> void:
 	care_xp.max_value = GameData.xp_need(int(pet["level"]))
 	care_xp.value = int(pet["xp"])
 	var kind := "%s · %s" % [sp["name"], coat["name"]]
+	care_hero_info.add_theme_color_override("font_color", PixelUI.rank_color("S" if pet.get("variant") else sp["tier"]))
 	care_hero_info.text = "%s    %s" % [tier_badge(pet), stage_line] if care_hero_name.text.replace(" ", "") == kind.replace(" ", "") else "%s · %s\n%s" % [kind, tier_badge(pet), stage_line]
 	# ---- 喂养 ----
 	care_body.add_child(reading_label("喂养  ·  %s系" % sp["diet"], 22, SKY))
@@ -2770,6 +2822,7 @@ func _feed(fkey: String) -> void:
 		return
 	_refresh_top()
 	_refresh_petcare()
+	sound.cue("feed")
 	Fx.snack(care_hero_tex, icon_tex(GameData.FOODS[fkey]["icon"]), icon_tex("ic-06"))
 	toast(("喂对了食性，它吃得很香！" if right else "它勉强吃了下去（食性不对）。") + " 亲密度+%d 经验+%d %s" % [bond_gain, xp_gain, " ".join(msgs)], 3.2)
 
@@ -2874,6 +2927,7 @@ func _evolve() -> void:
 	after.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(after)
 	_set_pet_contrast(after, pet)
+	sound.cue("win")
 	Fx.burst(after, icon_tex("ic-07"), GOLD, 14)
 	var st := GameData.stats_of(pet)
 	care_body.add_child(reading_label("%s 进化为二段·成熟形！" % String(pet["name"]), 22, MINT))
@@ -3042,6 +3096,7 @@ func _build_battle() -> void:
 	bt_bg.clip_contents = true
 	bt_bg.custom_minimum_size.y = 212
 	bt_content.add_child(bt_bg)
+	battle_sky = Fx.scenery(bt_bg, "BG-01")
 	var arena := HBoxContainer.new()
 	arena.add_theme_constant_override("separation", 12)
 	bt_bg.add_child(arena)
@@ -3167,6 +3222,7 @@ func _start_battle(chid: String) -> void:
 		battle["me"]["shield"] = int(round(float(battle["me"]["max_hp"]) * 0.2))
 	if String(GameData.SPECIES[esp]["talent"]) == "paodun":
 		battle["foe"]["shield"] = int(round(float(battle["foe"]["max_hp"]) * 0.2))
+	battle_sky.set("landscape", String(ch["bg"]))
 	bt_bg.texture = load_tex(BG_DIR + String(ch["bg"]) + ".webp")
 	bt_pet_tex.texture = pet_texture(pet)
 	_set_pet_contrast(bt_pet_tex, pet)
@@ -3186,6 +3242,10 @@ func _start_battle(chid: String) -> void:
 		toast_tween.kill()
 		toast_panel.modulate.a = 0.0
 	show_screen("battle")
+	if pet["skills"].has("guwu"):
+		_battle_fx(bt_pet_tex, "boost")
+	if pet["skills"].has("tiebi") or int(battle["me"].get("shield", 0)) > 0:
+		_battle_fx(bt_pet_tex, "guard")
 	bt_timer.start()
 
 func _partner_pets(exclude_id: String) -> Array:
@@ -3336,34 +3396,50 @@ func _stop_combat_motion() -> void:
 		sprite.self_modulate = Color.WHITE
 		sprite.get_parent().queue_sort()
 
-func _queue_strike(target: TextureRect, caption: String, critical := false) -> void:
+func _battle_fx(target: TextureRect, kind: String) -> void:
+	Fx.action(target, kind)
+	match kind:
+		"guard": sound.cue("shield")
+		"crit", "boost": sound.cue("hit")
+		_: sound.cue(kind)
+
+func _queue_strike(target: TextureRect, caption: String, critical := false, kind := "hit") -> void:
 	# 同一轮的双方依次播放动作，数值与回合计时仍由战斗逻辑决定。
 	if combat_motion == null or not combat_motion.is_valid():
 		combat_motion = bt_content.create_tween()
 	var attacker := bt_pet_tex if target == bt_enemy_tex else bt_enemy_tex
 	var direction := Vector2.RIGHT if target == bt_enemy_tex else Vector2.LEFT
-	var lunge := direction * Vector2(24, 16)
-	var recoil := direction * Vector2(10, 6)
+	var lunge := direction * (36 if kind == "bite" else 24)
+	var recoil := direction * (15 if critical else 10)
+	if kind == "guard":
+		recoil *= 0.35
+	elif kind == "dodge":
+		recoil = direction * 19 + Vector2.UP * 16
+	var tint := Color("aff9ff") if kind in ["guard", "dodge"] else Color("ffb69f")
 	var color := GOLD if critical else (CORAL if target == bt_pet_tex else INK)
 	combat_motion.tween_property(attacker, "position", lunge, 0.12).as_relative().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	combat_motion.tween_callback(_battle_fx.bind(target, "crit" if critical and kind == "hit" else kind))
 	combat_motion.tween_callback(Fx.burst.bind(target, null, color, 9 if critical else 5, caption))
 	combat_motion.tween_property(target, "position", recoil, 0.07).as_relative()
-	combat_motion.parallel().tween_property(target, "self_modulate", Color("ffb69f"), 0.06)
+	combat_motion.parallel().tween_property(target, "self_modulate", tint, 0.06)
 	combat_motion.tween_property(target, "position", -recoil, 0.14).as_relative()
 	combat_motion.parallel().tween_property(target, "self_modulate", Color.WHITE, 0.12)
 	combat_motion.parallel().tween_property(attacker, "position", -lunge, 0.14).as_relative()
 	combat_motion.tween_callback(target.get_parent().queue_sort)
 	combat_motion.tween_callback(attacker.get_parent().queue_sort)
 
-func _apply_hit(att: Dictionary, def: Dictionary, tex: TextureRect) -> void:
+func _apply_hit(att: Dictionary, def: Dictionary, tex: TextureRect, bite := false) -> void:
 	var r := _dmg_calc(att, def)
 	if bool(r["miss"]):
 		_blog("%s 的攻击被 %s 闪开了！" % [String(att["name"]), String(def["name"])])
-		Fx.burst(tex, null, SKY, 4, "闪开")
+		_queue_strike(tex, "闪开", false, "dodge")
 		return
 	var dmg := _deal_damage(def, int(r["dmg"]))
 	_blog("%s 命中 %s，造成 %d 点伤害%s。" % [String(att["name"]), String(def["name"]), dmg, "（暴击！）" if bool(r["crit"]) else ""])
-	_queue_strike(tex, ("-%d" % dmg) if dmg > 0 else "护盾", bool(r["crit"]))
+	var effect := "bite" if bite else "hit"
+	if dmg == 0 or (not bite and def["pet"]["skills"].has("tiebi")):
+		effect = "guard"
+	_queue_strike(tex, ("-%d" % dmg) if dmg > 0 else "护盾", bool(r["crit"]), effect)
 	# 天赋连击
 	var ap: Dictionary = att["pet"]
 	if String(GameData.SPECIES[ap["species"]]["talent"]) == "lianji" and int(def["hp"]) > 0:
@@ -3393,6 +3469,7 @@ func _battle_round() -> void:
 			var heal: int = int(round(float(c["max_hp"]) * 0.25))
 			c["hp"] = mini(int(c["max_hp"]), int(c["hp"]) + heal)
 			c["heal_cd"] = 4
+			_battle_fx(bt_enemy_tex if c["is_enemy"] else bt_pet_tex, "heal")
 			_blog("%s 的治愈术发动，回复 %d 点生命。" % [String(c["name"]), heal])
 		if int(c["heal_cd"]) > 0:
 			c["heal_cd"] = int(c["heal_cd"]) - 1
@@ -3410,7 +3487,7 @@ func _battle_round() -> void:
 			var boosted: Dictionary = save_st.duplicate()
 			boosted["str"] = float(boosted["str"]) * 1.4
 			att["st"] = boosted
-			_apply_hit(att, def, bt_enemy_tex if bool(def["is_enemy"]) else bt_pet_tex)
+			_apply_hit(att, def, bt_enemy_tex if bool(def["is_enemy"]) else bt_pet_tex, true)
 			att["st"] = save_st
 			_blog("（猛咬重击！）")
 		else:
@@ -3456,6 +3533,7 @@ func _battle_aid() -> void:
 		var heal: int = int(round(float(me["max_hp"]) * 0.15))
 		heal = mini(heal, int(me["max_hp"]) - int(me["hp"]))
 		me["hp"] = int(me["hp"]) + heal
+		_battle_fx(bt_pet_tex, "heal")
 		_blog("你为 %s 鼓劲，回复 %d 点生命。" % [String(me["name"]), heal])
 	else:
 		var pp: Dictionary = battle["partners"][0]
@@ -3651,7 +3729,14 @@ func _commit_battle_result() -> void:
 		battle.erase("settlement")
 		_blog(battle["result_text"])
 		if battle.get("victory", false):
-			Fx.burst(bt_pet_tex, icon_tex("ic-07"), GOLD, 15)
+			if combat_motion == null or not combat_motion.is_valid():
+				combat_motion = bt_content.create_tween()
+			combat_motion.tween_callback(_battle_fx.bind(bt_pet_tex, "win"))
+			combat_motion.tween_callback(Fx.burst.bind(bt_pet_tex, icon_tex("ic-07"), GOLD, 15))
+			for lift in [18, 10]:
+				combat_motion.tween_property(bt_pet_tex, "position:y", -float(lift), 0.16).as_relative().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+				combat_motion.tween_property(bt_pet_tex, "position:y", float(lift), 0.15).as_relative().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			combat_motion.tween_callback(bt_pet_tex.get_parent().queue_sort)
 		bt_end_btn.text = "返回探索"
 	else:
 		_notify_save_result(false)
@@ -3791,7 +3876,7 @@ func _refresh_dex() -> void:
 	dex_body.add_child(legend)
 	for sid in GameData.SPECIES.keys():
 		var sp: Dictionary = GameData.SPECIES[sid]
-		dex_body.add_child(_dex_label("%s   /   %s 级" % [String(sp["name"]), String(sp["tier"])], 21, SKY))
+		dex_body.add_child(_dex_label("%s   /   %s 级" % [String(sp["name"]), String(sp["tier"])], 21, PixelUI.rank_color(sp["tier"])))
 		var grid := GridContainer.new()
 		grid.columns = 4
 		grid.add_theme_constant_override("h_separation", 12)
@@ -4157,6 +4242,18 @@ func _publish_qa_hook() -> void:
 	var js := "window.__PP_QA = %s;" % JSON.stringify(payload)
 	JavaScriptBridge.eval(js)
 
+func _change_soundscape(key: String) -> void:
+	if not sound.change(key):
+		toast("设置保存失败，仅本次生效")
+	elif key == "weather" and not (settings_layer and settings_layer.visible):
+		if sky_hint:
+			sky_hint.kill()
+		sky_label.text = Soundscape.SKIES[sound.weather]
+		sky_label.show()
+		sky_hint = sky_label.create_tween()
+		sky_hint.tween_interval(1.3)
+		sky_hint.tween_callback(sky_label.hide)
+
 func _build_settings() -> void:
 	settings_layer = Control.new()
 	settings_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -4175,6 +4272,19 @@ func _build_settings() -> void:
 		if settings_layer.visible:
 			scroll.scroll_vertical = 0)
 	v.add_theme_constant_override("separation", 12)
+	v.add_child(reading_label("视听设置", 24, GOLD))
+	var switches := GridContainer.new()
+	switches.columns = 2
+	switches.add_theme_constant_override("h_separation", 10)
+	switches.add_theme_constant_override("v_separation", 10)
+	v.add_child(switches)
+	for key in ["music", "nature", "effects", "weather"]:
+		var toggle := reading_button("", 0)
+		toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		toggle.pressed.connect(_change_soundscape.bind(key))
+		sound.controls[key] = toggle
+		switches.add_child(toggle)
+	sound.sync()
 	v.add_child(reading_label("设置 / 存档", 24, GOLD))
 	v.add_child(reading_label("进度保存在当前浏览器。换设备或浏览器前，请先导出备份。", 17, INK))
 	v.add_child(reading_label("存档包包含伙伴照片，请放在安全的地方。", 16, SKY))
