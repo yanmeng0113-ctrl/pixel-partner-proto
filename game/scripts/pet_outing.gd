@@ -2,6 +2,10 @@ extends RefCounted
 ## One short trip per household. Only a committed "away" record may pay out.
 ## No separate inventory ledger, no photo data and no combat RNG.
 
+const BOND_MIN := 5
+const FOOD_PERCENT := 50
+const MATERIAL_PERCENT := 5
+const SCRATCH_PERCENT := 8
 const WAIT_MIN := 75
 const WAIT_MAX := 150
 const TRIP_MIN := 90
@@ -35,8 +39,11 @@ static func busy(save: Dictionary, pid: String) -> bool:
 	var trip: Dictionary = save.get("outing", {})
 	return trip.get("id", "") == pid and trip.get("phase", "") in ["away", "rest"]
 
+static func unlocked(pet: Dictionary) -> bool:
+	return int(pet.get("battles", 0)) >= 1 or int(pet.get("bond", 0)) >= BOND_MIN
+
 static func eligible(save: Dictionary, pet: Dictionary, now: int) -> bool:
-	if pet.is_empty() or (int(pet.get("battles", 0)) < 1 and int(pet.get("bond", 0)) < 5):
+	if not unlocked(pet):
 		return false
 	var trip: Dictionary = save.get("outing", {})
 	if trip.is_empty():
@@ -44,15 +51,15 @@ static func eligible(save: Dictionary, pet: Dictionary, now: int) -> bool:
 	return trip.phase in ["home", "recalled"] and now >= int(trip.start) + COOLDOWN
 
 static func result_for(pet: Dictionary, roll: int) -> String:
-	if roll < 50:
+	if roll < FOOD_PERCENT:
 		var diet: String = GameData.SPECIES[pet.species].diet
 		for key in GameData.FOODS:
 			if GameData.FOODS[key].diet == diet:
 				return key
 		return "mix"
-	if roll < 55:
+	if roll < FOOD_PERCENT + MATERIAL_PERCENT:
 		return "evo_mat"
-	if roll < 63:
+	if roll < FOOD_PERCENT + MATERIAL_PERCENT + SCRATCH_PERCENT:
 		return "scratch"
 	return "walk"
 
@@ -108,3 +115,23 @@ static func report(trip: Dictionary) -> String:
 		"walk": return "玩得很开心，平安回家了。"
 		"evo_mat": return "带回进化材料 ×1"
 	return "带回%s ×1" % GameData.FOODS[trip.result].name
+
+# Only describe public progress. Never expose an unfinished trip's stored roll.
+static func summary(save: Dictionary, pet: Dictionary, now: int) -> String:
+	var trip: Dictionary = save.get("outing", {})
+	if trip.get("phase") in ["away", "rest"]:
+		if now >= due(trip):
+			return "回小屋查看"
+		return "已有伙伴外出" if trip.phase == "away" else "伙伴在养伤"
+	var left := int(trip.get("start", 0)) + COOLDOWN - now
+	if not trip.is_empty() and left > 0:
+		var minutes := ceili(left / 60.0)
+		return "间隔还剩 %d时%02d分" % [floori(minutes / 60.0), minutes % 60] if minutes >= 60 else "间隔还剩 %d分" % minutes
+	if not unlocked(pet):
+		return "亲密度 %d/%d" % [int(pet.get("bond", 0)), BOND_MIN]
+	return "已解锁，回小屋等一等"
+
+static func rules() -> String:
+	return "亲密度达到 %d 或完成 1 场探索战斗，回小屋后就有机会外出。\n从出门起，全家要等 %d 小时才能再次外出。提前回家没有道具。\n食材 %d%%  ·  进化材料 %d%%\n空手回家 %d%%  ·  轻伤 %d%%\n轻伤可免费照料，或等 %d 分恢复。" % [
+		BOND_MIN, int(COOLDOWN / 3600.0), FOOD_PERCENT, MATERIAL_PERCENT,
+		100 - FOOD_PERCENT - MATERIAL_PERCENT - SCRATCH_PERCENT, SCRATCH_PERCENT, int(REST_SECONDS / 60.0)]

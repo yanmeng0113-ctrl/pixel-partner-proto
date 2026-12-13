@@ -52,8 +52,10 @@ func _rules() -> void:
 	check(not Outing.eligible(save, p, now), "first-time player protected")
 	p.bond = 4
 	check(not Outing.eligible(save, p, now), "before friendship threshold")
+	check("4/5" in Outing.summary(save, p, now), "care shows bond progress")
 	p.bond = 5
 	check(Outing.eligible(save, p, now), "bond five unlock")
+	check("已解锁" in Outing.summary(save, p, now), "bond unlock shown immediately")
 	p.bond = 0
 	p.battles = 1
 	var tally := {}
@@ -66,8 +68,16 @@ func _rules() -> void:
 		check(GameData.FOODS[item].diet == GameData.SPECIES[sid].diet, "species-specific food " + sid)
 	var t := Outing.begin(save, p, now, 90, 53)
 	check(not save.has("outing") and Outing.valid(t), "independent candidate")
+	check(Outing.summary(t, p, now) == Outing.summary(Outing.begin(save, p, now, 90, 57), p, now), "no preview of pending results")
+	check("回小屋" in Outing.summary(t, p, now + 90), "due outing does not promise a new departure")
+	var guide := Outing.rules()
+	for percent in tally.values():
+		check(("%d%%" % percent) in guide, "displayed odds follow actual rolls")
 	check(Outing.advance(t, now + 89).is_empty() and Outing.remaining(t.outing, now - 4000) == 90, "time boundaries")
 	var recalled := Outing.advance(t, now + 89, true)
+	check("3时59分" in Outing.summary(recalled, p, now + 89), "recall keeps cooldown from departure")
+	check("1分" in Outing.summary(recalled, p, now + Outing.COOLDOWN - 1), "no early unlock")
+	check("已解锁" in Outing.summary(recalled, p, now + Outing.COOLDOWN), "battle unlock at cooldown end")
 	check(recalled.inventory == save.inventory and recalled.outing.phase == "recalled" and Outing.advance(recalled, now + 999).is_empty(), "recall pays nothing")
 	var home := Outing.advance(t, now + 90, true)
 	check(home.outing.phase == "home" and home.inventory.evo_mat == 1 and Outing.advance(home, now + 91).is_empty(), "exact deadline pays only once")
@@ -112,6 +122,14 @@ func _flow() -> void:
 	check(main.current_screen == "home" and main.battle.is_empty(), "away pet unavailable")
 	main.outing_button.pressed.emit()
 	check(st.data.outing.phase == "recalled" and main.home_pet_tex.visible, "instant return")
+	main.show_screen("petcare")
+	var prior: Dictionary = st.data.duplicate(true)
+	check(not main.outing_help.visible and "间隔" in main.outing_info.text, "care starts collapsed")
+	main.outing_info.pressed.emit()
+	check(main.outing_help.visible and main.outing_help.text == Outing.rules(), "care shows rules on request")
+	main.outing_info.pressed.emit()
+	check(not main.outing_help.visible and st.data == prior, "help does not change the save")
+	main.show_screen("home")
 	var now := int(Time.get_unix_time_from_system())
 	st.data.erase("outing")
 	st.data.pets.append(_pet(2))

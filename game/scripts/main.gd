@@ -1150,6 +1150,8 @@ var outing_alarm := 0
 var outing_button: Button
 var outing_slot: CenterContainer
 var outing_timer: Timer
+var outing_info: Button
+var outing_help: Label
 
 func _build_outing() -> void:
 	outing_rng.randomize()
@@ -1173,6 +1175,9 @@ func _outing_now() -> int:
 	return int(Time.get_unix_time_from_system())
 
 func _outing_tick() -> void:
+	if current_screen == "petcare":
+		_update_outing_info()
+		return
 	# Resolve an existing trip while choosing a region, never during combat.
 	if current_screen not in ["home", "explore"] or _import_ui_busy or (settings_layer and settings_layer.visible) or (credits_layer and credits_layer.visible):
 		return
@@ -2975,6 +2980,32 @@ func _care_section(title: String, icon: String) -> void:
 	strip.add_child(rule)
 	Detail.add_to(rule, Detail.Kind.RULE, Color("547d9e"))
 
+func _update_outing_info() -> void:
+	if not is_instance_valid(outing_info) or outing_info.is_queued_for_deletion():
+		return
+	var status := Outing.summary(State.data, State.active_pet(), _outing_now())
+	var caption := "外出  ·  %s   %s" % [status, "▲" if outing_help.visible else "▼"]
+	if outing_info.text != caption:
+		outing_info.text = caption
+
+func _add_outing_info(pet: Dictionary) -> void:
+	outing_info = reading_button("", 0)
+	outing_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	outing_info.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	PixelUI.icon(outing_info, icon_tex("nav-02"), 38)
+	PixelUI.button(outing_info, Color("19384a"), Color("5286a0"))
+	care_body.add_child(outing_info)
+	var trip: Dictionary = State.data.get("outing", {})
+	if trip.get("id") == pet.id and trip.phase in ["home", "recalled"]:
+		care_body.add_child(reading_label("上次外出 · " + Outing.report(trip), 16, MINT))
+	outing_help = reading_label(Outing.rules(), 16, SKY)
+	outing_help.hide()
+	care_body.add_child(outing_help)
+	outing_info.pressed.connect(func() -> void:
+		outing_help.visible = not outing_help.visible
+		_update_outing_info())
+	_update_outing_info()
+
 func _refresh_petcare() -> void:
 	_close_pattern_editor()
 	if care_body == null:
@@ -3016,9 +3047,6 @@ func _refresh_petcare() -> void:
 	var kind := "%s · %s" % [sp["name"], coat["name"]]
 	care_hero_info.add_theme_color_override("font_color", PixelUI.rank_color("S" if pet.get("variant") else sp["tier"]))
 	care_hero_info.text = "%s    %s" % [tier_badge(pet), stage_line] if care_hero_name.text.replace(" ", "") == kind.replace(" ", "") else "%s · %s\n%s" % [kind, tier_badge(pet), stage_line]
-	var trip: Dictionary = State.data.get("outing", {})
-	if trip.get("id") == pet.id and trip.phase in ["home", "recalled"]:
-		care_body.add_child(reading_label("上次外出 · " + Outing.report(trip), 16, MINT))
 	# ---- 喂养 ----
 	_care_section("喂养  ·  %s系" % sp["diet"], "ic-03")
 	care_body.add_child(reading_label("喂%s系食材，获得更多经验与亲密度。" % sp["diet"], 16, MUTED))
@@ -3039,6 +3067,8 @@ func _refresh_petcare() -> void:
 		b.pressed.connect(func() -> void: _feed(key))
 		frow.add_child(b)
 
+	# Keep the feeding controls in place after the first outing.
+	_add_outing_info(pet)
 	# ---- 技能 ----
 	_care_section("技能", "ic-04")
 	var skill_lines: Array = ["天赋 · %s    %s" % [GameData.TALENTS[sp["talent"]]["name"], GameData.talent_desc(String(sp["talent"]), int(pet["stage"]))]]
@@ -3221,6 +3251,7 @@ func _feed(fkey: String) -> void:
 	var sp: Dictionary = GameData.SPECIES[pet["species"]]
 	var right: bool = String(GameData.FOODS[fkey]["diet"]) == String(sp["diet"])
 	var xp_gain := 6 if right else 3
+	var previously_unlocked := Outing.unlocked(pet)
 	var bond_gain := 4 if right else 2
 	pet["bond"] = int(pet["bond"]) + bond_gain
 	pet["tendency"]["bond"] = int(pet["tendency"]["bond"]) + 1
@@ -3234,6 +3265,8 @@ func _feed(fkey: String) -> void:
 	var unlocked := _growth_reward(before_growth)
 	if not unlocked.is_empty():
 		msgs.append(unlocked)
+	if not previously_unlocked and Outing.unlocked(pet):
+		msgs.append("已解锁外出！")
 	sound.cue("feed")
 	Fx.snack(care_hero_tex, icon_tex(GameData.FOODS[fkey]["icon"]), icon_tex("ic-06"))
 	toast(("喂对了食性，它吃得很香！" if right else "它勉强吃了下去（食性不对）。") + " 亲密度+%d 经验+%d %s" % [bond_gain, xp_gain, " ".join(msgs)], 3.2)
