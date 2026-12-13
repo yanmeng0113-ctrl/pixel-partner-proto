@@ -182,6 +182,17 @@ func _strikes() -> void:
 	hit = _effect("bite")
 	check(hit != null and hit.reduced and hit.caption == "-3" and sprite.position == zero and main.bt_enemy_tex.position == zero, "reduced mode keeps captions without lunge or recoil")
 	_drain()
+	_stage()
+	var opposing_pose: Node = main.bt_enemy_tex.get_node("Pose")
+	main.battle.foe.hp = 0
+	main._queue_strike(main.bt_enemy_tex, "-96", true)
+	_advance(0.11)
+	check(not opposing_pose.exhausted, "defeat pose waits for the final hit")
+	_advance(0.16)
+	check(opposing_pose.exhausted and not opposing_pose.is_processing(), "defeated fighter rests immediately at impact")
+	_drain()
+	_stage()
+	check(not opposing_pose.exhausted and opposing_pose.is_processing(), "the next encounter resets the defeated expression")
 	print("CHECKED normal and strong impacts, aid damage and healing, swap cleanup and reduced mode")
 
 func _continue() -> void:

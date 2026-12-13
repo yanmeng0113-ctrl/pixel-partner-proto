@@ -7,6 +7,7 @@ var elapsed := 0.0
 var next_frame := 0.0
 var greeting := 0.0
 var arena := false
+var exhausted := false
 var reduced := false
 var phase := 0.0
 var gesture := Vector4.ZERO
@@ -24,9 +25,10 @@ func _ready() -> void:
 	_visibility()
 
 func _visibility() -> void:
-	set_process(is_visible_in_tree() and not reduced)
+	set_process(is_visible_in_tree() and not reduced and not exhausted)
 
 func bind_art() -> void:
+	set_exhausted(false)
 	pose = null
 	gesture = Vector4.ZERO
 	tail_zone = Vector3.ZERO
@@ -120,6 +122,16 @@ func greet() -> void:
 	elapsed = 0.0
 	_update_pose()
 
+func set_exhausted(value: bool) -> void:
+	if exhausted == value:
+		return
+	exhausted = value
+	# Use a still, tired expression for a defeated companion. Recovery is
+	# tied to the next combatant's health, not a delayed animation callback.
+	sprite.modulate = Color("d2d8e6cc") if value else Color.WHITE
+	_visibility()
+	_update_pose()
+
 func set_action(value: float) -> void:
 	action = value
 	_update_pose()
@@ -139,16 +151,16 @@ func _update_pose() -> void:
 	var clock := elapsed + phase
 	asleep = not reduced and night and elapsed > 8.0
 	var blinking := fmod(clock + 1.22, 4.73) < 0.18 or fmod(clock, 11.6) > 11.45
-	var lids := 0 if reduced else (2 if greeting > 0.42 else (1 if asleep or blinking else 0))
+	var lids := 1 if exhausted else (0 if reduced else (2 if greeting > 0.42 else (1 if asleep or blinking else 0)))
 	pose.set_shader_parameter("lids", lids)
 	if tail_zone != Vector3.ZERO:
 		var swing := 0.0
-		if not reduced and greeting > 0:
+		if not reduced and not exhausted and greeting > 0:
 			swing = sin(elapsed * 14.0) * 4.0
-		elif not asleep and not reduced:
+		elif not asleep and not reduced and not exhausted:
 			swing = sin(clock * 5.0) * (1.8 + 0.9 * sin(clock * 2.0))
 		pose.set_shader_parameter("tail_tip", Vector4(tail_zone.x, tail_zone.y, tail_zone.z, swing))
-	var shift := Vector2.ZERO if reduced else _gesture_shift(clock)
+	var shift := Vector2.ZERO if reduced else (Vector2(1.2, 2.5) if exhausted else _gesture_shift(clock))
 	pose.set_shader_parameter("gesture_shift", shift)
 	if not arena:
 		queue_redraw()

@@ -3821,6 +3821,7 @@ func _show_battle_hp(target: TextureRect, hp: Vector3i) -> void:
 	var label := bt_pet_hp_lbl if friendly else bt_enemy_hp_lbl
 	track.max_value = hp.y
 	track.value = hp.x
+	target.get_node("Pose").set_exhausted(hp.x <= 0)
 	label.text = "HP %d / %d" % [hp.x, hp.y]
 	if hp.z > 0:
 		label.text += "   护盾 %d" % hp.z
