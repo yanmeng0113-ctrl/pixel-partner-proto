@@ -2,8 +2,7 @@ shader_type canvas_item;
 render_mode unshaded;
 
 // Only the cottage sets pose uniforms. All static portraits use zero defaults.
-uniform vec3 tail_joint = vec3(0.0);
-uniform vec2 tail_cut = vec2(0.0);
+uniform vec4 tail_tip = vec4(0.0);
 uniform int lids = 0;
 uniform vec4 eyes;
 uniform float ground;
@@ -25,24 +24,17 @@ vec3 paint(vec3 base, vec4 swatch, float luma, float amount) {
 
 void fragment() {
 	// Use texture coordinates so the same markings follow facing, bounce and scale.
-	vec2 pixel = floor(UV * 256.0) + 0.5;
-	// A rigid tail pivots at its root behind the stationary torso. The cut line
-	// follows the negative space between the body and the free tip of the tail.
-	if (tail_joint.z != 0.0) {
-		vec2 rel = pixel - tail_joint.xy;
-		float sn = sin(tail_joint.z);
-		float cs = cos(tail_joint.z);
-		vec2 src = mat2(vec2(cs, -sn), vec2(sn, cs)) * rel;
-		bool free_tip = src.x > tail_cut.x + src.y * tail_cut.y && src.y < 0.0;
-		bool cut = rel.x > tail_cut.x + rel.y * tail_cut.y && rel.y < 0.0;
-		if (free_tip || cut) {
-			vec2 sample_uv = (src + tail_joint.xy) / 256.0;
-			vec4 part = texture(TEXTURE, clamp(sample_uv, vec2(0.0), vec2(1.0)));
-			if (cut || (free_tip && COLOR.a < 0.05)) {
-				COLOR = free_tip ? part : vec4(0.0);
-			}
-		}
+	vec2 pos = UV * 256.0;
+	// A single continuous displacement, never a detached or erased layer.
+	// The 20 px falloffs are wider than the maximum 4 px tip travel.
+	if (tail_tip.w != 0.0 && pos.x > tail_tip.x && pos.y > tail_tip.y && pos.y < tail_tip.z) {
+		float tip = smoothstep(tail_tip.x, tail_tip.x + 20.0, pos.x)
+			* smoothstep(tail_tip.y, tail_tip.y + 20.0, pos.y)
+			* (1.0 - smoothstep(tail_tip.z - 30.0, tail_tip.z, pos.y));
+		pos -= vec2(0.8, -0.6) * (tip * tail_tip.w);
+		COLOR = texture(TEXTURE, pos / 256.0);
 	}
+	vec2 pixel = floor(pos) + 0.5;
 	vec2 axis = eyes.zw - eyes.xy;
 	float span = max(length(axis), 1.0);
 	axis /= span;

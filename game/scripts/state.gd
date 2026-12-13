@@ -1,5 +1,6 @@
 extends Node
 
+const Outing = preload("res://scripts/pet_outing.gd")
 const Journal = preload("res://scripts/field_journal.gd")
 const Growth = preload("res://scripts/partner_growth.gd")
 const Appearance = preload("res://scripts/appearance.gd")
@@ -439,6 +440,8 @@ func _sanitize_pets() -> String:
 				fixed += 1
 		cleaned.append(pet)
 	data["pets"] = cleaned
+	if not Outing.valid(data):
+		data.erase("outing")
 	_rebuild_next_pet_seq()
 	if dropped > 0 or fixed > 0:
 		var parts: Array = []
@@ -843,7 +846,7 @@ func _save_schema_valid(save: Dictionary) -> bool:
 		return false
 	if not _fields_match_schema(save.get("commission", {}), {"date": "", "idx": 0, "next_idx": 0, "done": false, "claimed": false, "fed": false, "won": false}, ["done", "claimed"]):
 		return false
-	if not Journal.valid_records(save.get("encounters", {})):
+	if not Journal.valid_records(save.get("encounters", {})) or not Outing.valid(save):
 		return false
 	for flag in save.get("dex", {}).values():
 		if typeof(flag) != TYPE_BOOL:

@@ -7,7 +7,7 @@ var elapsed := 0.0
 var next_frame := 0.0
 var greeting := 0.0
 var hopping := false
-var joint := Vector2.ZERO
+var tail_zone := Vector3.ZERO
 var pose: ShaderMaterial
 var sprite: TextureRect
 
@@ -36,22 +36,17 @@ func bind_art() -> void:
 		pose.set_shader_parameter("eyes", Appearance.ANCHORS[pack][0])
 		pose.set_shader_parameter("ground", float(Appearance.ANCHORS[pack][1]))
 		sprite.material = pose
-	# Tail roots in native sprite coordinates. Never swing shell, fins or ears.
-	joint = Vector2.ZERO
-	var cut := Vector2.ZERO
+	# Safe tip bounds in 256 px art coordinates (left, top, bottom).
+	# Stay below seated ears and above the hip of standing silhouettes.
+	tail_zone = Vector3.ZERO
 	if pack.begins_with("BC-"):
-		joint = Vector2(194, 206)
-		cut = Vector2(-11, 0.08)
+		tail_zone = Vector3(175, 137, 210)
 	elif pack == "PE-01" or (pack.begins_with("PE-") and int(pack.right(2)) in range(10, 22)):
-		joint = Vector2(209, 137)
-		cut = Vector2(-22, 0.35)
+		tail_zone = Vector3(162, 24, 139)
 	elif pack in ["BD-01", "BD-02", "BD-03", "BD-09"]:
-		joint = Vector2(204, 193)
-		cut = Vector2(-14, 0.22)
+		tail_zone = Vector3(182, 122, 203)
 	elif pack in ["PE-02", "PE-22", "PE-23"]:
-		joint = Vector2(203, 134)
-		cut = Vector2(-21, 0.31)
-	pose.set_shader_parameter("tail_cut", cut)
+		tail_zone = Vector3(177, 72, 159)
 	_update_pose()
 
 func set_night(value: bool) -> void:
@@ -92,13 +87,13 @@ func _update_pose() -> void:
 	var blinking := fmod(elapsed + 1.22, 4.73) < 0.18 or fmod(elapsed, 11.6) > 11.45
 	var lids := 2 if greeting > 0.42 else (1 if asleep or blinking else 0)
 	pose.set_shader_parameter("lids", lids)
-	if joint != Vector2.ZERO:
-		var angle := 0.0
+	if tail_zone != Vector3.ZERO:
+		var swing := 0.0
 		if greeting > 0:
-			angle = sin(elapsed * 14.0) * 0.113
+			swing = sin(elapsed * 14.0) * 4.0
 		elif not asleep:
-			angle = sin(elapsed * 5.0) * (0.045 + 0.034 * sin(elapsed * 2.0))
-		pose.set_shader_parameter("tail_joint", Vector3(joint.x, joint.y, angle))
+			swing = sin(elapsed * 5.0) * (1.8 + 0.9 * sin(elapsed * 2.0))
+		pose.set_shader_parameter("tail_tip", Vector4(tail_zone.x, tail_zone.y, tail_zone.z, swing))
 	if not hopping:
 		var y := roundf(3.0 + 1.8 * sin(elapsed * 2.8)) if asleep else roundf(-2.0 + 2.0 * cos(elapsed * 2.5))
 		sprite.offset_top = y
