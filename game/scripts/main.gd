@@ -3625,10 +3625,17 @@ func _battle_fx(target: TextureRect, kind: String) -> void:
 		"crit", "boost": sound.cue("hit")
 		_: sound.cue(kind)
 
-func _queue_strike(target: TextureRect, caption: String, critical := false, kind := "hit") -> void:
-	# 同一轮的双方依次播放动作，数值与回合计时仍由战斗逻辑决定。
+func _prepare_combat_motion() -> void:
+	# Build a sequence within one tick. Aid and save retries can resolve a
+	# victory during an earlier strike, when the Tween no longer accepts steps.
+	if combat_motion != null and combat_motion.is_valid() and combat_motion.get_total_elapsed_time() > 0.0:
+		_stop_combat_motion()
 	if combat_motion == null or not combat_motion.is_valid():
 		combat_motion = bt_content.create_tween()
+
+func _queue_strike(target: TextureRect, caption: String, critical := false, kind := "hit") -> void:
+	# 同一轮的双方依次播放动作，数值与回合计时仍由战斗逻辑决定。
+	_prepare_combat_motion()
 	var attacker := bt_pet_tex if target == bt_enemy_tex else bt_enemy_tex
 	var direction := Vector2.RIGHT if target == bt_enemy_tex else Vector2.LEFT
 	var lunge := direction * (36 if kind == "bite" else 24)
@@ -3975,8 +3982,7 @@ func _commit_battle_result() -> void:
 		battle.erase("settlement")
 		_blog(battle["result_text"])
 		if battle.get("victory", false):
-			if combat_motion == null or not combat_motion.is_valid():
-				combat_motion = bt_content.create_tween()
+			_prepare_combat_motion()
 			combat_motion.tween_callback(_battle_fx.bind(bt_pet_tex, "win"))
 			combat_motion.tween_callback(Fx.burst.bind(bt_pet_tex, icon_tex("ic-07"), GOLD, 15))
 			for lift in [18, 10]:

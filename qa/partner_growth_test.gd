@@ -113,5 +113,21 @@ func _run() -> void:
 		updated.erase("appearance")
 		old.erase("appearance")
 		check(old == updated and st.pets().size() == 2 and FileAccess.get_file_as_bytes(own.photo) == bytes, "original photo, skills, stats, count unchanged")
+	# A player can finish an enemy with aid while a normal attack is animating.
+	st.data.battles_won = 0
+	main.show_screen("explore")
+	main._start_battle("park")
+	main.bt_timer.stop()
+	main.battle.foe.hp = 1
+	main.battle.foe.shield = 0
+	main._queue_strike(main.bt_enemy_tex, "1")
+	await process_frame
+	await process_frame
+	check(main.combat_motion.is_valid() and main.combat_motion.get_total_elapsed_time() > 0, "strike in progress")
+	main._battle_aid()
+	check(main.bt_end_btn.visible and main.battle.over and st.data.battles_won == 1, "aid win exposes exit")
+	check(main.battle.result_text.contains("5 个专属位"), "first win reward shown")
+	main.bt_end_btn.pressed.emit()
+	check(main.current_screen == "explore" and not main.area_buttons.field.disabled, "first win opens field")
 	print("PARTNER_GROWTH_FAIL" if failed else "PARTNER_GROWTH_PASS")
 	quit(1 if failed else 0)
