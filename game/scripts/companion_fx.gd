@@ -3,6 +3,7 @@ extends Control
 ## 所有坐标相对宿主控件，在滚动和横竖屏切换时一起移动。
 
 var landscape := ""
+var shadow_subject: Control
 var weather := 1
 var skill := ""
 var elapsed := 0.0
@@ -96,7 +97,7 @@ func _draw() -> void:
 
 func _draw_ambient() -> void:
 	var warm := landscape == "room"
-	if warm:
+	if warm and is_instance_valid(shadow_subject) and shadow_subject.visible:
 		# 地毯上的像素投影，不随伙伴的跳跃上下漂移。
 		for line in range(-3, 4):
 			var width := size.y * (0.49 - 0.028 * line * line)
