@@ -223,6 +223,60 @@ func _phone_care() -> void:
 	check(st.data.outing.phase == "home" and st.data.inventory == inventory, "free care after switching back")
 	print("CHECKED care and guard feedback at 384x687 and 320x568")
 
+func _import_boundary() -> void:
+	var now := int(Time.get_unix_time_from_system())
+	var source := _pet(1)
+	source.battles = 1
+	st.data = st.default_data()
+	check(st.commit_capture(source), "previous save has an eligible pet")
+	main.show_screen("home")
+	main._outing_tick()
+	main.outing_alarm = 0 # Elapsed while the player chose another save file.
+	var bundle: Dictionary = st.export_bundle()
+	bundle.save.pets[0].photo_hash = "different-photo"
+	bundle.save.pets.append(_pet(2))
+	main._on_import_web_file_text(JSON.stringify(bundle))
+	main._outing_tick()
+	check(st.active_pet().photo_hash == "different-photo" and not st.data.has("outing") and main.outing_alarm > Time.get_ticks_msec(), "same ID in a new save gets its own departure delay")
+
+	st.data.erase("outing")
+	var trip: Dictionary = Outing.begin(st.data, st.active_pet(), now, 120, 53)
+	var before: int = st.inv("evo_mat")
+	check(st.commit_transaction(trip) and st.set_active("pet_2"), "switched away before import")
+	main.show_screen("explore")
+	st.data.outing.start = now - 121
+	main._on_import_web_file_text(JSON.stringify({"format": "wrong", "save": {}}))
+	main._outing_tick()
+	check(st.data.outing.phase == "home" and st.inv("evo_mat") == before + 1, "rejected import does not stall an unrelated return")
+	main._start_battle("park")
+	main.bt_timer.stop()
+	check(main.battle.partners.size() == 1 and main.battle.partners[0].id == "pet_1", "traveler rejoins after a rejected import")
+	main._battle_flee()
+	st.load_game()
+	check(st.data.outing.phase == "home" and st.inv("evo_mat") == before + 1, "return survives reopen with one payout")
+
+	# A real write failure, unlike a bad file, must still block auto-settlement.
+	st.data.erase("outing")
+	trip = Outing.begin(st.data, st.get_pet("pet_1"), now - 121, 120, 53)
+	check(st.commit_transaction(trip), "overdue trip before failed write")
+	var saved: Dictionary = st.data.duplicate(true)
+	var disk := FileAccess.get_file_as_bytes(st.SAVE_PATH)
+	check(DirAccess.make_dir_absolute(st.SAVE_TMP_PATH) == OK, "block import commit")
+	main._on_import_web_file_text(JSON.stringify(st.export_bundle()))
+	var reason: String = st.save_error
+	check(DirAccess.remove_absolute(st.SAVE_TMP_PATH) == OK, "remove write block")
+	main._outing_tick()
+	check(not reason.is_empty() and st.data == saved, "failed import commit keeps the trip pending")
+	main._on_import_web_file_text(JSON.stringify({"format": "wrong", "save": {}}))
+	main._outing_tick()
+	check(st.save_error == reason and st.data == saved and FileAccess.get_file_as_bytes(st.SAVE_PATH) == disk, "bad file cannot clear a real save failure")
+	check(st.save_game(), "manual retry clears original error")
+	main._outing_tick()
+	main._outing_tick()
+	st.load_game()
+	check(st.data.outing.phase == "home" and st.inv("evo_mat") == before + 2, "retry pays the second trip exactly once")
+	print("CHECKED pending departure and ongoing trip across import")
+
 func _run() -> void:
 	st = root.get_node("State")
 	main = load("res://main.tscn").instantiate()
@@ -234,6 +288,7 @@ func _run() -> void:
 	_flow()
 	_handoff()
 	await _phone_care()
+	_import_boundary()
 	await process_frame
 	print("PET_OUTING_PASS" if failed == 0 else "PET_OUTING_FAIL %d" % failed)
 	quit(1 if failed else 0)

@@ -537,6 +537,67 @@ func _check_resource_bar() -> void:
 	_check(main.resource_buttons[4].tooltip_text.ends_with(str(S().inv("evo_mat"))), "inventory restores on state change")
 	print("PASS resource_icons_and_exact_amounts")
 
+func _check_feedback(label: String, action: Control) -> void:
+	var notice: Label = main.toast_label
+	_on_screen(main.toast_panel, label + " feedback")
+	_check(main.toast_panel.modulate.a > 0.0 and notice.get_theme_font_size("font_size") * _css_scale() >= 13.9, label + " readable feedback")
+	_check(notice.get_line_count() == notice.get_visible_line_count(), label + " full message")
+	_check(not main.toast_panel.get_global_rect().intersects(main.chrome_top.get_global_rect()), label + " leaves inventory clear")
+	_check(not main.toast_panel.get_global_rect().intersects(action.get_global_rect()), label + " leaves action clear")
+
+func _check_phone_feedback() -> void:
+	for viewport in [Vector2i(320, 568), Vector2i(384, 687), Vector2i(568, 320)]:
+		await _resize_css(viewport)
+		S().data = S().default_data()
+		main.show_screen("home")
+		main.show_screen("explore")
+		main._start_battle("park")
+		await _settle()
+		_check_feedback("first encounter " + str(viewport), main.cap_home_back)
+		# A first capture can also complete today's commission. Keep the reward,
+		# evolution cost and claim hint visible even with a 16-character name.
+		main._cap_pick_sample(main._commission_sample(S().ensure_commission()))
+		main._cap_show_result()
+		main.cap_result_name_edit.text = "小白".repeat(8)
+		main.cap_keep_btn.pressed.emit()
+		await _settle()
+		_check(main.current_screen == "home" and main.toast_label.text.contains("×20") and main.toast_label.text.contains("领奖"), "first capture and commission")
+		_check_feedback("join " + str(viewport), main.home_light)
+		for page in ["explore", "commission", "dex", "petcare"]:
+			main.show_screen(page)
+			main.toast("伙伴回来时受了轻伤，照料后立即恢复。")
+			await _settle()
+			var back := _button(main.screens[page], "← 返回小屋")
+			_check_feedback(page + str(viewport), back)
+			back.pressed.emit()
+			_check(main.current_screen == "home", page + " back remains connected")
+	print("CHECKED phone feedback and navigation")
+
+func _check_first_win_summary() -> void:
+	main._start_battle("park")
+	main.bt_timer.stop()
+	main._battle_win()
+	# Use the observed first-win text independent of the random roll and level.
+	main.battle.result_text = "路遇 · 金鱼 · 红白花  ✓ 图鉴\n猫·橘色  ·  经验 +20  ·  亲密度 +3\n升到 Lv2！\n掉落  ·  杂系食材×1\n解锁 5 个专属位  ·  郊野田野开放"
+	main._battle_sync_ui()
+	var saved: Dictionary = S().data.duplicate(true)
+	for viewport in [Vector2i(320, 568), Vector2i(568, 320), Vector2i(844, 390), Vector2i(384, 687)]:
+		await _resize_css(viewport)
+		var visible: Rect2 = main.bt_content_scroll.get_global_rect().intersection(main.bt_log_scroll.get_global_rect())
+		_inside(main.bt_log, visible, "all five first-win lines " + str(viewport))
+		_inside(main.bt_medal, visible, "visitor remains visible " + str(viewport))
+		_on_screen(main.bt_review, "review " + str(viewport))
+		_on_screen(main.bt_end_btn, "return " + str(viewport))
+		main.bt_review.pressed.emit()
+		await _settle()
+		_check(main.bt_history.visible and main.bt_history.get_global_rect().end.y <= main.bt_log.get_global_rect().position.y, "review still stacks battle history")
+		main.bt_review.pressed.emit()
+		await _settle()
+		_inside(main.bt_log, visible, "return to full result " + str(viewport))
+	_check(S().data == saved, "reading the result never changes rewards")
+	main.bt_end_btn.pressed.emit()
+	print("CHECKED first win, visitor, review and rotation")
+
 func _check_gallery_and_home() -> void:
 	for viewport in [Vector2i(320, 568), Vector2i(390, 780), Vector2i(430, 932)]:
 		await _resize_css(viewport)
@@ -775,6 +836,8 @@ func _run() -> void:
 	await _check_gallery_and_home()
 	await _check_soundscape()
 	await _check_evolution_art()
+	await _check_phone_feedback()
+	await _check_first_win_summary()
 	finished = true
 	main.queue_free()
 	await _settle()

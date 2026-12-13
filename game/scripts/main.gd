@@ -37,6 +37,7 @@ const PAPER := Color("101e32f7")
 var reading_scale := 1.0
 
 var screens: Dictionary = {}
+var screen_back: Dictionary = {}
 var current_screen: String = ""
 var resource_bar: HBoxContainer
 var resource_buttons: Array[Button] = []
@@ -79,6 +80,7 @@ var cap_finalize_busy: bool = false
 var cap_keep_btn: Button = null
 var credits_layer: Control = null
 var settings_layer: Control = null
+var reset_layer: Control = null
 var bt_swap_layer: Control = null
 var _export_cb: JavaScriptObject = null
 var _import_ui_busy: bool = false
@@ -172,8 +174,6 @@ func _build_chrome() -> void:
 	toast_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	toast_panel.offset_left = 16
 	toast_panel.offset_right = -16
-	# 顶栏约到 y=50，各屏返回钮在全局约 y=64～104；下移到顶栏与返回钮之下，避免挡住
-	toast_panel.offset_top = 112
 	toast_panel.grow_vertical = Control.GROW_DIRECTION_END
 	toast_panel.custom_minimum_size = Vector2(0, 44)
 	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -188,10 +188,9 @@ func _build_chrome() -> void:
 	toast_label = Label.new()
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	toast_label.add_theme_font_size_override("font_size", 19)
 	toast_label.add_theme_color_override("font_color", Color(1, 0.95, 0.6))
 	toast_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	toast_label.max_lines_visible = 3
+	toast_label.max_lines_visible = 4
 	toast_panel.add_child(toast_label)
 	toast_panel.modulate.a = 0.0
 	add_child(toast_panel)
@@ -199,16 +198,23 @@ func _build_chrome() -> void:
 func _layout_toast() -> void:
 	if not toast_panel or not toast_label:
 		return
+	toast_label.add_theme_font_size_override("font_size", maxi(19, ceili(14.0 / reading_scale)))
+	# Noto 中文行框自带上下留白。小屏收紧行距，为小屋场景里的照料和天气按钮留空。
+	toast_label.add_theme_constant_override("line_spacing", -ceili(2.0 / reading_scale) if reading_scale < 0.8 else 3)
 	var left := 16.0
 	var top := 96.0 if _portrait_mode else 112.0
-	# Keep the care screen's return action readable while feedback is showing.
-	if current_screen == "petcare" and is_instance_valid(care_back):
-		var edge := care_back.position.x + maxf(care_back.size.x, care_back.get_combined_minimum_size().x)
+	var page: Control = screens.get(current_screen)
+	var back: Button = screen_back.get(current_screen)
+	if page:
+		top = maxf(top, page.offset_top)
+	# 竖屏提示与返回键共用一行。页面切换和旋转时都要重算，不能让反馈遮住返回键。
+	if page and back:
+		var edge := back.position.x + maxf(back.size.x, back.get_combined_minimum_size().x)
 		if size.x - edge >= 240.0:
 			left = edge + 12.0
-			top = screens["petcare"].offset_top + care_back.position.y + 4.0
+			top = page.offset_top + (0.0 if reading_scale < 0.8 else back.position.y + 4.0)
 		else:
-			top = screens["petcare"].offset_top + care_back.get_rect().end.y + 6.0
+			top = page.offset_top + back.get_rect().end.y + 6.0
 	var width := maxf(size.x - left - 16.0, 0.0)
 	toast_label.custom_minimum_size.x = maxf(width - 40.0, 0.0)
 	toast_panel.custom_minimum_size.x = width
@@ -382,6 +388,15 @@ func make_screen() -> Control:
 	c.visible = false
 	add_child(c)
 	return c
+
+func _add_screen_back(page: String, action: Callable = Callable()) -> Button:
+	var back := reading_button("← 返回小屋", 150)
+	back.position = Vector2(20, 8)
+	back.z_index = 1
+	back.pressed.connect(action if action.is_valid() else show_screen.bind("home"))
+	screens[page].add_child(back)
+	screen_back[page] = back
+	return back
 
 func btn(text: String, min_w: int = 0) -> Button:
 	var b := Button.new()
@@ -836,6 +851,7 @@ func _layout_header() -> void:
 	var content_top := maxf(56.0, ceilf(chrome_top.position.y + chrome_top.size.y + 5.0))
 	for screen in screens.values():
 		screen.offset_top = content_top
+	_layout_toast()
 
 
 func _apply_responsive_layout(portrait: bool) -> void:
@@ -1067,7 +1083,15 @@ func _layout_battle() -> void:
 	_fit_scroll_body(bt_content_scroll, bt_content, size.x - 80.0)
 	var compact := _portrait_mode or size.x - 80.0 < 800.0
 	# 两只伙伴等比例缩小到原高度的约 75%，左右共用同一条基线。
-	var split := not compact and size.y * reading_scale < 560.0 and size.x * reading_scale >= 640.0
+	var height := size.y * reading_scale
+	var summary: bool = battle.get("over", false) and not battle.has("settlement")
+	var split := not compact and (height < 760.0 if summary else height < 560.0 and size.x * reading_scale >= 640.0)
+	# 短屏结算给战果留出空间，横屏让路遇伙伴和奖励并排。
+	bt_hud.visible = not (summary and height < 360.0)
+	bt_board.size_flags_stretch_ratio = 0.75 if split and summary and height < 560.0 else 1.5
+	bt_feed.vertical = not (split and summary and not battle.get("review", false))
+	bt_log.size_flags_vertical = Control.SIZE_FILL if bt_feed.vertical else Control.SIZE_SHRINK_CENTER
+	bt_log.add_theme_constant_override("line_spacing", -ceili(2.0 / reading_scale) if summary and height < 360.0 else ceili((2.0 if summary else 4.0) / reading_scale))
 	bt_content.vertical = not split
 	bt_board.size_flags_vertical = Control.SIZE_EXPAND_FILL if split else Control.SIZE_FILL
 	bt_bg.size_flags_vertical = Control.SIZE_EXPAND_FILL if split else Control.SIZE_FILL
@@ -1076,6 +1100,9 @@ func _layout_battle() -> void:
 	if bt_medal:
 		bt_medal.visible = bt_medal.texture != null and (size.y * reading_scale >= 620.0 or battle.has("visitor"))
 	bt_bg.custom_minimum_size.y = clampf(size.y * 0.30, 264.0, 465.0) if compact else (180.0 if split else 212.0)
+	if summary and compact:
+		# 为顶栏、血条、路遇图、五行奖励、按钮和网页底栏留出空间。
+		bt_bg.custom_minimum_size.y = clampf((height - 520.0) / reading_scale, 180.0, bt_bg.custom_minimum_size.y)
 	for picture in [bt_enemy_tex, bt_pet_tex]:
 		picture.custom_minimum_size = Vector2(side, side)
 	_battle_fit_log()
@@ -1357,12 +1384,7 @@ func _build_capture() -> void:
 	screens["capture"] = s
 	bg_image(s, "BG-01")
 	_reading_paper(s)
-	var back := reading_button("← 返回小屋", 150)
-	cap_home_back = back
-	back.position = Vector2(20, 8)
-	back.z_index = 1
-	back.pressed.connect(func() -> void: show_screen("home"))
-	s.add_child(back)
+	cap_home_back = _add_screen_back("capture")
 	cap_stage = VBoxContainer.new()
 	cap_stage.set_anchors_preset(Control.PRESET_FULL_RECT)
 	cap_stage.offset_left = 60
@@ -2866,10 +2888,10 @@ func _cap_finalize(pet: Dictionary, expected_session: int) -> void:
 	var join_msgs: PackedStringArray = []
 	join_msgs.append("新伙伴加入：%s" % String(pet["name"]))
 	if guide_granted:
-		join_msgs.append("新手引导：进化材料 ×20 已发放，去养成完成引导进化（将扣 20）。")
+		join_msgs.append("获得进化材料 ×20。去伙伴养成，首次进化需 20 份。")
 	var commission_after: Dictionary = State.data.get("commission", {})
 	if bool(commission_after.get("done", false)) and (commission_before.get("date", "") != commission_after.get("date", "") or not bool(commission_before.get("done", false))):
-		join_msgs.append("生境委托达成！可去委托页领奖。")
+		join_msgs.append("生境委托已完成，可领奖。")
 	toast(" ".join(join_msgs), 5.5)
 	_refresh_top()
 	show_screen("home")
@@ -2892,12 +2914,7 @@ func _build_petcare() -> void:
 	screens["petcare"] = s
 	bg_image(s, "BG-04")
 	_reading_paper(s)
-	var back := reading_button("← 返回小屋", 150)
-	back.position = Vector2(20, 8)
-	back.z_index = 1
-	back.pressed.connect(func() -> void: show_screen("home"))
-	s.add_child(back)
-	care_back = back
+	care_back = _add_screen_back("petcare")
 	care_hero = HBoxContainer.new()
 	care_hero.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	care_hero.offset_left = 40
@@ -3371,11 +3388,7 @@ func _build_explore() -> void:
 	var s := make_screen()
 	screens["explore"] = s
 	bg_image(s, "BG-01")
-	var back := reading_button("← 返回小屋", 150)
-	back.position = Vector2(20, 8)
-	back.z_index = 1
-	back.pressed.connect(func() -> void: show_screen("home"))
-	s.add_child(back)
+	_add_screen_back("explore")
 	var v := _reading_page(s)
 	v.add_child(reading_label("野外探索", 25, GOLD))
 	v.add_child(reading_label("对手随伙伴实力与战果变化。战败也有经验。", 16, MUTED))
@@ -3424,7 +3437,8 @@ var bt_pet_hp: ProgressBar
 var bt_enemy_name: Label
 var bt_pet_name: Label
 var bt_log: Label
-var bt_feed: VBoxContainer
+var bt_feed: BoxContainer
+var bt_hud: HBoxContainer
 var bt_medal: TextureRect
 var bt_history: Label
 var bt_last_color := INK
@@ -3493,14 +3507,13 @@ func _build_battle() -> void:
 		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		column.add_theme_constant_override("separation", 8)
 		bt_content.add_child(column)
-	bt_board.size_flags_stretch_ratio = 1.5
 	bt_journal.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	# 两列血条与下方站位一一对应，长名字不挤走另一侧。
-	var hud := HBoxContainer.new()
-	hud.add_theme_constant_override("separation", 12)
-	bt_board.add_child(hud)
-	var pet_panel := panel_box(hud, Vector2.ZERO, Vector2.ZERO)
-	var enemy_panel := panel_box(hud, Vector2.ZERO, Vector2.ZERO)
+	bt_hud = HBoxContainer.new()
+	bt_hud.add_theme_constant_override("separation", 12)
+	bt_board.add_child(bt_hud)
+	var pet_panel := panel_box(bt_hud, Vector2.ZERO, Vector2.ZERO)
+	var enemy_panel := panel_box(bt_hud, Vector2.ZERO, Vector2.ZERO)
 	PixelUI.trim(pet_panel, Color("10353f"), Color("4e9c94"), 14, 11)
 	PixelUI.trim(enemy_panel, Color("3e263b"), Color("b97470"), 14, 11)
 	enemy_panel.size_flags_vertical = Control.SIZE_FILL
@@ -3587,7 +3600,8 @@ func _build_battle() -> void:
 	bt_log = reading_label("", 16, INK)
 	bt_log.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bt_log.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	bt_feed = VBoxContainer.new()
+	bt_feed = BoxContainer.new()
+	bt_feed.vertical = true
 	bt_feed.alignment = BoxContainer.ALIGNMENT_CENTER
 	bt_feed.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bt_feed.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -3782,7 +3796,6 @@ func _battle_sync_ui() -> void:
 	var review: bool = summary and battle.get("review", false)
 	bt_review.visible = summary
 	bt_review.text = "返回战果" if review else "查看战报"
-	bt_actions.columns = 2 if _portrait_mode or size.x - 80.0 < 800.0 or battle.get("over", false) else 4
 	var result := summary and not review
 	var opening := not summary and bt_log_lines.size() == 1
 	bt_medal.texture = null
@@ -3796,13 +3809,12 @@ func _battle_sync_ui() -> void:
 		_set_pet_contrast(bt_medal, {"coat": coat.slug})
 	elif result or opening:
 		bt_medal.texture = icon_tex("nav-02" if opening else ("nav-07" if battle.get("victory", false) else "ic-06"))
-	bt_medal.visible = bt_medal.texture != null and (size.y * reading_scale >= 620.0 or battle.has("visitor"))
 	bt_history.visible = not result and bt_log_lines.size() > 1
 	bt_history.text = "\n".join(bt_log_lines.slice(0, -1)) if bt_history.visible else ""
 	bt_log.text = String(battle.result_text) if result else String(bt_log_lines.back()) if not bt_log_lines.is_empty() else ""
 	bt_log.add_theme_color_override("font_color", INK if result else bt_last_color)
 	bt_log.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if result or opening else HORIZONTAL_ALIGNMENT_LEFT
-	_battle_fit_log()
+	_layout_battle()
 	call_deferred("_battle_scroll_log")
 	var over: bool = bool(battle.get("over", false))
 	for button in [bt_pause_btn, bt_flee_btn, bt_swap_btn, bt_aid_btn]:
@@ -4346,12 +4358,7 @@ func _build_dex() -> void:
 	var s := make_screen()
 	screens["dex"] = s
 	bg_image(s, "BG-02")
-	var back := reading_button("← 返回小屋", 150)
-	back.position = Vector2(20, 8)
-	back.z_index = 1
-	dex_back = back
-	back.pressed.connect(_dex_back)
-	s.add_child(back)
+	dex_back = _add_screen_back("dex", _dex_back)
 	_reading_paper(s)
 	var scroll := ScrollContainer.new()
 	dex_scroll = scroll
@@ -4749,11 +4756,7 @@ func _build_commission() -> void:
 	var s := make_screen()
 	screens["commission"] = s
 	bg_image(s, "BG-03")
-	var back := reading_button("← 返回小屋", 150)
-	back.position = Vector2(20, 8)
-	back.z_index = 1
-	back.pressed.connect(func() -> void: show_screen("home"))
-	s.add_child(back)
+	_add_screen_back("commission")
 	com_body = _reading_page(s)
 
 func _commission_sample(c: Dictionary) -> Dictionary:
@@ -5135,16 +5138,29 @@ func _show_settings() -> void:
 	if toast_panel:
 		move_child(toast_panel, get_child_count() - 1)
 
+func _dismiss_reset(prompt_id: int = 0) -> bool:
+	if not reset_layer or (prompt_id != 0 and reset_layer.get_instance_id() != prompt_id):
+		return false
+	reset_layer.hide()
+	reset_layer.queue_free()
+	reset_layer = null
+	return true
+
 func _hide_settings() -> void:
 	# 必须先清 busy 并关设置窗；再用 eval 关导入层。eval 失败也不能挡住关闭
 	_import_ui_busy = false
 	if settings_layer:
 		settings_layer.visible = false
+	_dismiss_reset()
 	_force_close_import_ui()
 
 func _confirm_reset(clear_uploads: bool) -> void:
-	# 二次确认层
+	# The web import button can replace the save while this prompt is open.
+	# Bind both actions to this prompt, even before queue_free runs.
+	_dismiss_reset()
 	var layer := Control.new()
+	reset_layer = layer
+	var prompt_id := layer.get_instance_id()
 	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.z_index = 50
 	add_child(layer)
@@ -5171,16 +5187,19 @@ func _confirm_reset(clear_uploads: bool) -> void:
 	row.add_theme_constant_override("separation", 12)
 	box.add_child(row)
 	var no := reading_button("取消", 200)
-	no.pressed.connect(func() -> void: layer.queue_free())
+	no.pressed.connect(_dismiss_reset.bind(prompt_id))
 	row.add_child(no)
 	var yes := reading_button("确认重置", 200)
 	PixelUI.button(yes, Color("773847"), CORAL)
 	yes.pressed.connect(func() -> void:
-		layer.queue_free()
+		if not _dismiss_reset(prompt_id):
+			return
 		if not State.reset_game(clear_uploads):
 			_notify_save_result(false)
 			return
 		var cleanup_error := State.save_error
+		outing_pet = ""
+		outing_alarm = 0
 		_hide_settings()
 		_refresh_top()
 		_refresh_home()
@@ -5400,13 +5419,22 @@ func _on_import_web_file_text(text: String) -> void:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		toast("存档包无法解析。", 3.5)
 		return
+	var previous_error := State.save_error
 	if not State.import_bundle(parsed):
 		toast(State.save_error if State.save_error != "" else "导入失败。", 4.0)
+		# Validation rejects only this file. Keep real write failures blocking trips.
+		if not State.import_write_attempted:
+			State.save_error = previous_error
 		if settings_layer and settings_layer.visible:
 			move_child(settings_layer, get_child_count() - 1)
 		return
 	if settings_layer:
 		settings_layer.visible = false
+	_dismiss_reset()
+	# A different save can reuse the same pet IDs. Keep its persisted trip,
+	# but never inherit the old save's pending departure.
+	outing_pet = ""
+	outing_alarm = 0
 	# Replace the save only after import commits. Normal screen teardown invalidates
 	# an active capture; also clear any inactive leftovers before showing the new save.
 	if current_screen != "capture":
@@ -5446,8 +5474,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			toast("已取消导入。", 2.0)
 		else:
 			# 弹出层根本没打开却占着 busy：立刻清锁并关设置
+			_dismiss_reset()
 			if settings_layer:
 				settings_layer.visible = false
+		get_viewport().set_input_as_handled()
+		return
+	if _dismiss_reset():
 		get_viewport().set_input_as_handled()
 		return
 	if settings_layer and settings_layer.visible:

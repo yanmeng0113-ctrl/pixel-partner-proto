@@ -21,6 +21,7 @@ var data: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 var load_warning: String = ""
 var save_error: String = ""
+var import_write_attempted := false
 var _recovery_backup_pending: bool = false
 var _corrupt_save_pending: bool = false
 var _rescue_pending := false
@@ -897,6 +898,7 @@ func _import_photo_reference_valid(pet: Dictionary, uploads: Dictionary) -> bool
 	return path.is_empty() or (path == "res://samples/" + name and ResourceLoader.exists(path, "Texture2D"))
 
 func import_bundle(bundle: Dictionary, restoring: bool = false) -> bool:
+	import_write_attempted = false
 	# Validate every known field and the complete JSON tree before touching data or photos.
 	# Unknown JSON-compatible fields remain allowed for forward-compatible metadata.
 	if not _import_schema_valid(bundle):
@@ -951,6 +953,7 @@ func import_bundle(bundle: Dictionary, restoring: bool = false) -> bool:
 			discard_uncommitted_photos(created_photos)
 			save_error = "存档包中的照片「%s」不是有效图片，已取消导入，原进度与照片未改动。" % safe
 			return false
+		import_write_attempted = true
 		var path := store_photo_without_overwrite(safe, raw, created_photos)
 		if path == "":
 			discard_uncommitted_photos(created_photos)
@@ -962,6 +965,7 @@ func import_bundle(bundle: Dictionary, restoring: bool = false) -> bool:
 			pet["photo"] = photo_paths[old_path]
 	var pending := _rescue_pending
 	_rescue_pending = false
+	import_write_attempted = true
 	if not commit_transaction(staged):
 		_rescue_pending = pending
 		discard_uncommitted_photos(created_photos)
