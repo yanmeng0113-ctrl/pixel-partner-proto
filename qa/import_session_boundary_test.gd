@@ -149,7 +149,7 @@ func _test_orange_tabby() -> void:
 	var p := probe()
 	upload_fixture(p)
 	pending_request(p, "orange-tabby")
-	var raw := {"ok":true, "species":"cat", "coat":"tabby", "confidence":0.95, "features":["橘色虎斑纹","竖立尖耳","条纹长尾","圆睁双眼"]}
+	var raw := {"ok":true, "species":"cat", "coat":"tabby", "confidence":0.95, "features":["橘色虎斑条纹","粉色耳朵内侧","绿色眼睛","条纹尾巴"]}
 	p._on_recog_done(p.cap_recog_active_seq, "orange-tabby", HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), JSON.stringify(raw).to_utf8_buffer())
 	check(p.cap_coat == "orange" and p.cap_ai_coat == "tabby" and not p.cap_manual_corrected, "orange tabby suggests orange while preserving the raw AI coat")
 	check(p.cap_summary_label.text == "猫 · 橘色" and p.cap_confidence_label.text.contains("按橘色特征"), "explain the coat match without claiming 95 percent certainty")
@@ -161,7 +161,9 @@ func _test_orange_tabby() -> void:
 	check(p.cap_confidence_label.text.contains("手动") and not p.cap_confidence_label.text.contains("%"), "a manual change never keeps AI confidence")
 	p.free()
 	var appearance = load("res://scripts/appearance.gd")
-	for phrases in [[], ["额头斑纹"], ["橘色眼睛"], ["橘色项圈"], ["不是橘色虎斑纹"], ["可能是橘色虎斑纹"], ["橘色虎斑纹", "白底橘斑"], ["橘色虎斑纹", "灰色虎斑"]]:
+	for detail in ["橘色虎斑纹", "橙色虎斑条纹", "橘色的虎斑花纹", "橘黄色虎斑条纹"]:
+		check(appearance.match_coat("cat", "tabby", [detail]) == "orange", "explicit orange tabby fur and stripe variants")
+	for phrases in [[], ["橘色虎斑条纹项圈"], ["背景有橘色虎斑条纹"], ["不是橘色虎斑条纹"], ["橘色虎斑条纹", "橘白双色"], ["额头斑纹"], ["橘色眼睛"], ["橘色项圈"], ["不是橘色虎斑纹"], ["可能是橘色虎斑纹"], ["橘色虎斑纹", "白底橘斑"], ["橘色虎斑纹", "灰色虎斑"]]:
 		check(appearance.match_coat("cat", "tabby", phrases) == "tabby", "ambiguous colour does not replace the original coat")
 	check(appearance.match_coat("cat", "orangewhite", raw.features) == "orangewhite", "preserve explicit bicolour")
 	check(appearance.match_coat("dog", "tabby", raw.features) == "tabby", "only apply this match to cats")

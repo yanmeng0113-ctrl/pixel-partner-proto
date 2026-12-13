@@ -122,6 +122,9 @@ static func match_coat(species: String, coat: String, features: Array) -> String
 		if not raw is String:
 			continue
 		var phrase := String(raw).strip_edges().replace("色", "").replace("的", "")
+		# The model uses 虎斑纹, 虎斑条纹 and 虎斑花纹 for the same marking.
+		# Normalize only that noun and still require a whole feature match.
+		phrase = phrase.replace("虎斑条纹", "虎斑纹").replace("虎斑花纹", "虎斑纹")
 		for conflict in ["橘白", "橙白", "白底", "大面积白", "三花", "玳瑁", "银虎斑", "灰虎斑", "棕虎斑", "狸花", "可能", "疑似", "或", "不是橘", "非橘"]:
 			if phrase.contains(conflict):
 				return coat

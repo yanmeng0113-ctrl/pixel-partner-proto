@@ -588,8 +588,18 @@ window.ppBindCamera = function (useFrame) {
 			++serial;
 			clearTimeout(timer);
 			clearTimeout(deadlineTimer);
-			if (timedOut && allowResume) resumeCheck = () => confirmSave(path, expected, photos, false);
 			status.dataset.state = 'unconfirmed';
+			if (timedOut && allowResume) {
+				// Android can finish the write after the first check times out,
+				// even without a visibility change. Re-read once, never rewrite.
+				const retry = () => {
+					if (resumeCheck === retry && !document.hidden) confirmSave(path, expected, photos, false);
+				};
+				resumeCheck = retry;
+				timer = setTimeout(retry, 1500);
+				status.textContent = '保存较慢，正在重新核对进度和照片…';
+				return;
+			}
 			status.textContent = '未确认存档。请到设置重试或导出备份。';
 		}
 		if (!photos || Object.values(photos).some(hash => !hash)) return unconfirmed();

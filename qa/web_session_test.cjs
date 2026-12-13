@@ -980,11 +980,37 @@ test('a stalled save read times out, ignores late success and allows a fresh con
   await stalled;
   assert.equal(status.dataset.state, 'unconfirmed');
   assert.ok(listeners.has('beforeunload'));
-  assert.equal(timers.size, 0);
+  assert.equal(timers.size, 1);
+  const staleRetry = [...timers.values()][0].callback;
   window.ppConfirmSave('/userfs/save.json', digest('second'));
+  staleRetry(); // Even a queued callback must not replace the new guard.
+  assert.equal(timers.size, 2);
   const retry = tick(); reads[1].finish('second'); await retry;
   assert.equal(status.dataset.state, 'saved');
   assert.equal(listeners.has('beforeunload'), false);
+});
+
+test('foreground timeout rechecks a fresh snapshot, including the photo, once', async () => {
+  const { window, tick, reads, status, listeners, timers } = saveHarness();
+  const start = () => window.ppConfirmSave('/userfs/save.json', digest('ok'), { photo: digest('cat') });
+  start();
+  const old = tick();
+  tick(20000);
+  assert.equal(status.dataset.state, 'unconfirmed');
+  tick(1500);
+  const fresh = tick();
+  reads[0].finish('ok', { photo: 'cat' }); await old;
+  reads[1].finish('ok', { photo: 'other' }); await fresh;
+  assert.ok(listeners.has('beforeunload'));
+  assert.notEqual(status.dataset.state, 'saved');
+  const final = tick(400); reads[2].finish('ok', { photo: 'cat' }); await final;
+  assert.equal(status.dataset.state, 'saved');
+  assert.equal(listeners.has('beforeunload'), false);
+  start();
+  tick(20000); tick(1500); tick(20000);
+  assert.equal(timers.size, 0);
+  assert.equal(status.dataset.state, 'unconfirmed');
+  assert.ok(listeners.has('beforeunload'));
 });
 
 test('returning after a save timeout rechecks durable bytes only once and never supersedes a newer save', async () => {
