@@ -1213,6 +1213,7 @@ func _cap_clear() -> void:
 	cap_confirm_actions = null
 	cap_confirm_text = null
 	cap_summary_label = null
+	cap_confidence_label = null
 	cap_coat_toggle = null
 	cap_confirm_labels.clear()
 	cap_confirm_touch_buttons.clear()
@@ -1831,6 +1832,7 @@ func _on_recog_done(seq: int, digest: String, result: int, code: int, _headers: 
 		cap_unverified = false
 		cap_ai_species = cap_species
 		cap_ai_coat = cap_coat
+		cap_coat = Appearance.match_coat(cap_species, cap_ai_coat, cap_recog_features)
 		cap_manual_corrected = false
 		cap_recog_label = "识别结果（物种已锁定，可修正花色）："
 		_cap_show_confirm()
@@ -1924,6 +1926,7 @@ func _feature_for_display(text: String, supported: String) -> String:
 var cap_sp_opt: ItemList
 var cap_coat_opt: ItemList
 var cap_photo_rect: TextureRect
+var cap_confidence_label: Label
 var cap_feat_label: Label
 var cap_confirm_row: BoxContainer
 var cap_confirm_scroll: ScrollContainer
@@ -2050,9 +2053,10 @@ func _cap_show_confirm() -> void:
 	cap_feat_label = _cap_confirm_label("", 18, 16)
 	v.add_child(cap_feat_label)
 	_cap_rebuild_coats()
-	_cap_update_features()
 	if cap_from_upload and not cap_unverified and cap_recog_confidence >= 0.0:
-		v.add_child(_cap_confirm_label("识别把握：%d%%" % int(round(cap_recog_confidence * 100.0)), 15, 14, Color(0.75, 0.8, 0.9)))
+		cap_confidence_label = _cap_confirm_label("", 15, 14, Color(0.75, 0.8, 0.9))
+		v.add_child(cap_confidence_label)
+	_cap_update_features()
 
 	var brow := BoxContainer.new()
 	cap_confirm_actions = brow
@@ -2131,8 +2135,9 @@ func _on_coat_selected(i: int, expected_session: int) -> void:
 		return
 	if i < 0 or i >= cap_coat_opt.item_count:
 		return
+	var previous := cap_coat
 	cap_coat = String(cap_coat_opt.get_item_metadata(i))
-	if cap_ai_coat != "" and cap_coat != cap_ai_coat:
+	if cap_coat != previous:
 		cap_manual_corrected = true
 		# 手改花色后不再展示旧识别特征，避免与玩家修正打架
 		cap_recog_features = []
@@ -2158,7 +2163,15 @@ func _cap_update_features() -> void:
 	if feats.is_empty():
 		for f in coat.get("features", []):
 			feats.append("· " + String(f))
-	cap_feat_label.text = "关键特征\n%s" % "\n".join(feats)
+	var heading := "花色示例" if cap_manual_corrected else "关键特征"
+	cap_feat_label.text = "%s\n%s" % [heading, "\n".join(feats)]
+	if is_instance_valid(cap_confidence_label):
+		if cap_manual_corrected:
+			cap_confidence_label.text = "已手动修正花色"
+		elif cap_ai_coat != cap_coat:
+			cap_confidence_label.text = "已按橘色特征匹配花色"
+		else:
+			cap_confidence_label.text = "识别把握：%d%%" % int(round(cap_recog_confidence * 100.0))
 
 func _cap_start_ritual() -> void:
 	_cap_clear()
@@ -2302,7 +2315,7 @@ func _cap_show_result() -> void:
 		"photo_hash": cap_photo_hash,
 		"ai_species": cap_ai_species,
 		"ai_coat": cap_ai_coat,
-		"manual_corrected": cap_manual_corrected or (cap_ai_species != "" and (cap_species != cap_ai_species or cap_coat != cap_ai_coat)),
+		"manual_corrected": cap_manual_corrected or (cap_ai_species != "" and (cap_species != cap_ai_species or cap_coat != Appearance.match_coat(cap_ai_species, cap_ai_coat, cap_recog_features))),
 		"voucher": false, "guide_evo": false, "battles": 0,
 		"tendency": {"wild": 0, "spirit": 0, "bond": 0},
 		"met_date": State.today_str(),
@@ -2719,8 +2732,13 @@ func _refresh_petcare() -> void:
 	PixelUI.icon(learn, icon_tex("ic-04"))
 	learn.hide()
 	learn.pressed.connect(func() -> void:
+		if learn.disabled or learn.is_queued_for_deletion():
+			return
 		if learn.has_meta("skill") and State.active_pet().get("id") == pet["id"]:
-			_learn(String(learn.get_meta("skill"))))
+			learn.disabled = true
+			_learn(String(learn.get_meta("skill")))
+			if not learn.is_queued_for_deletion():
+				learn.disabled = false)
 	for sid in GameData.LEARNABLE.keys():
 		if pet["skills"].has(sid):
 			continue

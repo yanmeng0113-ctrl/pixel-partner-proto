@@ -269,7 +269,7 @@ function bootHarness(environment = {}) {
   let reloads = 0;
   vm.runInNewContext(html.slice(start, importStart), {
     document: { getElementById, createTextNode: text => text, createElement: () => ({}) },
-    console: { error() {} }, window: { location: { reload() { reloads += 1; } } },
+    console: { error() {} }, window: { location: { reload() { reloads += 1; } }, __pp_upload_session: { cleanup: environment.uploadCleanup } },
     ...environment,
   });
   return { getElementById, retry: getElementById('pp-boot-retry'), reloads: () => reloads };
@@ -296,7 +296,9 @@ test('graphics loss waits for save confirmation, ignores late boot success and n
   }
   for (const code of ['context', 'shader']) {
     const config = {};
+    let cleanups = 0;
     const { retry, getElementById, reloads } = bootHarness({
+      uploadCleanup: () => { cleanups++; },
       Engine, GODOT_CONFIG: config, GODOT_THREADS_ENABLED: false, MutationObserver,
       setTimeout() {}, clearTimeout() {},
     });
@@ -309,6 +311,7 @@ test('graphics loss waits for save confirmation, ignores late boot success and n
     } else {
       config.onPrintError('Fragment shader active uniforms exceed GL_MAX_FRAGMENT_UNIFORM_VECTORS (261)');
     }
+    assert.equal(cleanups, 1, 'the recovery overlay releases the camera and the picker');
     finish();
     await Promise.resolve();
     assert.equal(retry.hidden, false);
@@ -931,6 +934,31 @@ test('a stalled save read times out, ignores late success and allows a fresh con
   const retry = tick(); reads[1].finish('second'); await retry;
   assert.equal(status.dataset.state, 'saved');
   assert.equal(listeners.has('beforeunload'), false);
+});
+
+test('returning after a save timeout rechecks durable bytes only once and never supersedes a newer save', async () => {
+  const { window, tick, reads, status, listeners, timers } = saveHarness();
+  const resume = listeners.get('visibilitychange');
+  window.ppConfirmSave('/userfs/save.json', digest('late'));
+  const stalled = tick(); tick(20000);
+  resume();
+  assert.equal(status.dataset.state, 'pending');
+  const retry = tick();
+  reads[0].finish('late'); await stalled;
+  assert.equal(status.dataset.state, 'pending');
+  reads[1].finish('late'); await retry;
+  assert.equal(status.dataset.state, 'saved');
+  window.ppConfirmSave('/userfs/save.json', digest('older'));
+  tick(20000); resume(); tick(20000); resume();
+  assert.equal(status.dataset.state, 'unconfirmed');
+  assert.ok(listeners.has('beforeunload'));
+  assert.equal(timers.size, 0);
+  window.ppConfirmSave('/userfs/save.json', digest('discard'));
+  tick(20000);
+  window.ppConfirmSave('/userfs/save.json', digest('newest'));
+  resume();
+  const last = tick(); reads[2].finish('newest'); await last;
+  assert.equal(status.dataset.state, 'saved');
 });
 
 function cameraHarness(getCamera, ua = 'Android') {

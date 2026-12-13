@@ -144,6 +144,29 @@ func pending_request(p: Node, digest: String) -> HTTPRequest:
 func recognition_response() -> PackedByteArray:
 	return JSON.stringify({"ok": true, "species": "cat", "coat": "black", "features": [], "confidence": 0.99}).to_utf8_buffer()
 
+func _test_orange_tabby() -> void:
+	baseline()
+	var p := probe()
+	upload_fixture(p)
+	pending_request(p, "orange-tabby")
+	var raw := {"ok":true, "species":"cat", "coat":"tabby", "confidence":0.95, "features":["橘色虎斑纹","竖立尖耳","条纹长尾","圆睁双眼"]}
+	p._on_recog_done(p.cap_recog_active_seq, "orange-tabby", HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), JSON.stringify(raw).to_utf8_buffer())
+	check(p.cap_coat == "orange" and p.cap_ai_coat == "tabby" and not p.cap_manual_corrected, "orange tabby suggests orange while preserving the raw AI coat")
+	check(p.cap_summary_label.text == "猫 · 橘色" and p.cap_confidence_label.text.contains("按橘色特征"), "explain the coat match without claiming 95 percent certainty")
+	check(p.cap_recog_features == raw.features, "keep photo details for the appearance engine")
+	p._on_coat_selected(3, p.cap_session)
+	check(not p.cap_manual_corrected and p.cap_recog_features.size() == 4, "reselecting the suggestion keeps the real features")
+	p._on_coat_selected(0, p.cap_session)
+	check(p.cap_coat == "tabby" and p.cap_manual_corrected and p.cap_recog_features.is_empty(), "original tabby remains selectable")
+	check(p.cap_confidence_label.text.contains("手动") and not p.cap_confidence_label.text.contains("%"), "a manual change never keeps AI confidence")
+	p.free()
+	var appearance = load("res://scripts/appearance.gd")
+	for phrases in [[], ["额头斑纹"], ["橘色眼睛"], ["橘色项圈"], ["不是橘色虎斑纹"], ["可能是橘色虎斑纹"], ["橘色虎斑纹", "白底橘斑"], ["橘色虎斑纹", "灰色虎斑"]]:
+		check(appearance.match_coat("cat", "tabby", phrases) == "tabby", "ambiguous colour does not replace the original coat")
+	check(appearance.match_coat("cat", "orangewhite", raw.features) == "orangewhite", "preserve explicit bicolour")
+	check(appearance.match_coat("dog", "tabby", raw.features) == "tabby", "only apply this match to cats")
+	print("PASS orange_tabby_and_manual_override")
+
 func _test_pending_recognition() -> void:
 	baseline()
 	var p := probe()
@@ -331,6 +354,7 @@ func _run() -> void:
 	print("IMPORT_SESSION_BOUNDARY_START engine=", Engine.get_version_info().string, " user=", OS.get_user_data_dir())
 	_test_pending_upload()
 	_test_pending_recognition()
+	_test_orange_tabby()
 	await _test_pending_match()
 	_test_stale_confirm_buttons()
 	_test_stale_result_and_finalize()
