@@ -516,6 +516,25 @@ window.ppBindCamera = function (useFrame) {
 };
 </script>
 
+<script id="pp-local-recovery">
+(function () {
+	const key = 'pixel-partner.recovery.v1:' + location.pathname.replace(/index\.html$/, '');
+	window.ppLocalRecovery = {
+		read() {
+			try { return localStorage.getItem(key) || ''; }
+			catch (_) { return ''; }
+		},
+		write(value) {
+			try {
+				if (value === '') localStorage.removeItem(key);
+				else localStorage.setItem(key, value);
+				return (localStorage.getItem(key) || '') === value;
+			} catch (_) { return false; }
+		}
+	};
+})();
+</script>
+
 <script id="pp-durable-save">
 (function () {
 	const status = document.getElementById('pp-save-status');

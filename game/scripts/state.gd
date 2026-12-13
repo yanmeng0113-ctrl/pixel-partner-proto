@@ -20,6 +20,10 @@ var load_warning: String = ""
 var save_error: String = ""
 var _recovery_backup_pending: bool = false
 var _corrupt_save_pending: bool = false
+var _rescue_pending := false
+var web_backup_limited := false
+const MAX_RESCUE_CHARS := 3500000
+const MAX_RESCUE_PHOTOS := 2400000
 
 signal state_changed
 
@@ -43,7 +47,58 @@ func default_data() -> Dictionary:
 		"next_pet_seq": 1,
 	}
 
+# IndexedDB can be discarded in its entirety, including the ordinary .bak.
+# Keep only the currently referenced photos in an independent, local-only slot.
+func _read_rescue() -> String:
+	if not OS.has_feature("web"):
+		return ""
+	var text = JavaScriptBridge.eval("window.ppLocalRecovery?.read() || ''", true)
+	return text if typeof(text) == TYPE_STRING else ""
+
+func _write_rescue(text: String) -> bool:
+	return JavaScriptBridge.eval("window.ppLocalRecovery?.write(%s) === true" % JSON.stringify(text), true) == true
+
+func _mirror_save() -> void:
+	if not OS.has_feature("web") or pets().is_empty():
+		return
+	var previous := save_error
+	var packet := _rescue_packet()
+	save_error = previous
+	web_backup_limited = packet.is_empty() or not _write_rescue(packet)
+
+func _rescue_packet() -> String:
+	var bundle := export_bundle(MAX_RESCUE_PHOTOS)
+	if bundle.is_empty() or bundle.save.pets.is_empty():
+		return ""
+	var raw := JSON.stringify(bundle)
+	if raw.length() > MAX_RESCUE_CHARS:
+		return ""
+	return raw.sha256_text() + "\n" + raw
+
+func _restore_rescue(text: String) -> void:
+	if text.is_empty():
+		return
+	load_warning = "本机备份无法读取，请导入已导出的存档。"
+	if text.length() < 66 or text.length() > MAX_RESCUE_CHARS + 65 or text[64] != "\n":
+		return
+	var raw := text.substr(65)
+	if raw.sha256_text() != text.left(64):
+		return
+	var bundle = JSON.parse_string(raw)
+	if typeof(bundle) != TYPE_DICTIONARY or not _import_schema_valid(bundle) or bundle.save.get("pets", []).is_empty():
+		return
+	if import_bundle(bundle, true):
+		load_warning = "已从本机备份恢复伙伴与进度。" + load_warning
+	else:
+		_rescue_pending = true
+		load_warning = "本机备份仍保留。请重新打开游戏重试，或导入存档。"
+
+func _clear_rescue() -> void:
+	if OS.has_feature("web"):
+		web_backup_limited = not _write_rescue("")
+
 func load_game() -> void:
+	_rescue_pending = false
 	load_warning = ""
 	save_error = ""
 	_recovery_backup_pending = false
@@ -58,6 +113,7 @@ func load_game() -> void:
 		_recovery_backup_pending = true
 	if not FileAccess.file_exists(source_path):
 		data = default_data()
+		_restore_rescue(_read_rescue())
 		return
 	var read := _read_save_file(source_path)
 	if read.has("error"):
@@ -67,6 +123,8 @@ func load_game() -> void:
 			_fail_load_with_backup("存档" + read["error"])
 		return
 	_load_parsed_save(read["data"], recovering_backup)
+	if not recovering_backup and load_warning.is_empty():
+		_mirror_save()
 
 func _read_save_file(path: String) -> Dictionary:
 	var file := FileAccess.open(path, FileAccess.READ)
@@ -413,6 +471,9 @@ func _sanitize_commission() -> void:
 func save_game() -> bool:
 	# 先写临时文件；覆盖前先备份旧档，确认新档就位后再清理备份。
 	save_error = ""
+	if _rescue_pending:
+		save_error = "本机备份尚未恢复，请重新打开游戏重试。"
+		return false
 	var had_pending_archive := _corrupt_save_pending or _recovery_backup_pending
 	# Keep this gate in every save path, not just load_game: home/commission
 	# refreshes can autosave immediately after a failed recovery attempt.
@@ -479,6 +540,7 @@ func save_game() -> bool:
 	if FileAccess.file_exists(SAVE_BAK_PATH):
 		da.remove("save.json.bak")
 	if OS.has_feature("web"):
+		_mirror_save()
 		var path := ProjectSettings.globalize_path(SAVE_PATH)
 		JavaScriptBridge.eval("window.ppConfirmSave(%s, %s)" % [JSON.stringify(path), JSON.stringify(save_text.sha256_text())], true)
 	emit_signal("state_changed")
@@ -622,8 +684,12 @@ func reset_game(clear_uploads: bool = false) -> bool:
 			DirAccess.remove_absolute(temp)
 			save_error = "无法备份原存档，已取消重置。"
 			return false
+	var pending := _rescue_pending
+	_rescue_pending = false
 	if not commit_transaction(default_data()):
+		_rescue_pending = pending
 		return false
+	_clear_rescue()
 	if clear_uploads and DirAccess.dir_exists_absolute(UPLOAD_DIR):
 		var dir := DirAccess.open(UPLOAD_DIR)
 		if dir == null:
@@ -649,7 +715,7 @@ func list_upload_files() -> Array:
 	da.list_dir_end()
 	return out
 
-func export_bundle() -> Dictionary:
+func export_bundle(photo_budget: int = -1) -> Dictionary:
 	# JSON 进度 + 已上传照片（base64），供换设备/换域名前备份
 	var uploads: Dictionary = {}
 	# 旧存档、失败的导入和未清图的重置都可能留下照片。只备份当前伙伴。
@@ -663,6 +729,12 @@ func export_bundle() -> Dictionary:
 			return {}
 		if uploads.has(name):
 			continue
+		if photo_budget >= 0:
+			var photo := FileAccess.open(path, FileAccess.READ)
+			if photo == null or photo.get_length() > photo_budget:
+				return {}
+			photo_budget -= photo.get_length()
+			photo.close()
 		var raw := FileAccess.get_file_as_bytes(path)
 		if not _valid_import_photo(raw):
 			save_error = "伙伴照片无法读取，已取消导出。"
@@ -780,7 +852,7 @@ func _import_photo_reference_valid(pet: Dictionary, uploads: Dictionary) -> bool
 		return path == UPLOAD_DIR + "/" + name and uploads.has(name)
 	return path.is_empty() or (path == "res://samples/" + name and ResourceLoader.exists(path, "Texture2D"))
 
-func import_bundle(bundle: Dictionary) -> bool:
+func import_bundle(bundle: Dictionary, restoring: bool = false) -> bool:
 	# Validate every known field and the complete JSON tree before touching data or photos.
 	# Unknown JSON-compatible fields remain allowed for forward-compatible metadata.
 	if not _import_schema_valid(bundle):
@@ -844,9 +916,17 @@ func import_bundle(bundle: Dictionary) -> bool:
 		var old_path := String(pet.get("photo", ""))
 		if photo_paths.has(old_path):
 			pet["photo"] = photo_paths[old_path]
+	var pending := _rescue_pending
+	_rescue_pending = false
 	if not commit_transaction(staged):
+		_rescue_pending = pending
 		discard_uncommitted_photos(created_photos)
 		return false
+	# Explicitly replacing progress must not leave an unrelated recovery candidate.
+	if pets().is_empty():
+		_clear_rescue()
+	elif web_backup_limited and not restoring and OS.has_feature("web"):
+		_write_rescue("")
 	load_warning = warn
 	return true
 

@@ -5,6 +5,14 @@ extends SceneTree
 class FaultState:
 	extends "res://scripts/state.gd"
 	var fail_save := false
+	var rescue := ""
+
+	func _read_rescue() -> String:
+		return rescue
+
+	func _clear_rescue() -> void:
+		rescue = ""
+
 	var photo_calls := 0
 	var fail_photo_call := -1
 	var rename_calls := 0
@@ -553,8 +561,53 @@ func _test_reset_and_daily_rewards() -> void:
 	check(not day.get("fed", false) and not day.get("won", false), "new local date clears daily goals")
 	print("PASS reset_rollback_daily_rewards")
 
+func _test_independent_recovery() -> void:
+	var st := FaultState.new()
+	baseline(st)
+	var photo := synthetic_jpeg(Color.ORANGE)
+	DirAccess.make_dir_recursive_absolute(st.UPLOAD_DIR)
+	check(st._write_photo_file("user://uploads/pet_1.jpg", photo), "write the test photo")
+	st.data.pets[0].stage = 2
+	st.data.pets[0].skills = ["mengyao"]
+	st.data.pets[0].guide_evo = false
+	st.data.inventory.evo_mat = 0
+	check(st.save_game(), "commit an evolved partner")
+	var expected: Dictionary = st.data.duplicate(true)
+	var packet := st._rescue_packet()
+	check(not packet.is_empty() and st.export_bundle(1).is_empty(), "limit automatic copies without limiting normal export")
+	st.rescue = packet
+	st.data.inventory.meat = 7
+	check(st.save_game(), "newer primary")
+	st.load_game()
+	check(st.inv("meat") == 7, "a readable primary beats independent recovery")
+	DirAccess.remove_absolute(st.SAVE_PATH)
+	DirAccess.remove_absolute("user://uploads/pet_1.jpg")
+	st.rescue = packet + "x"
+	st.load_game()
+	check(st.pets().is_empty() and not FileAccess.file_exists(st.SAVE_PATH), "bad digest never writes a save")
+	st.rescue = packet
+	st.fail_save = true
+	st.load_game()
+	st.fail_save = false
+	check(st.rescue == packet and st.pets().is_empty() and not st.save_game(), "a failed recovery cannot be replaced by an empty home autosave")
+	check(not FileAccess.file_exists("user://uploads/pet_1.jpg"), "failed rescue removes staged photos")
+	st.load_game()
+	check(same_data(st.data, expected) and FileAccess.get_file_as_bytes("user://uploads/pet_1.jpg") == photo, "recover exact partner, skills, inventory and photo")
+	check(st.load_warning.contains("恢复"), "report recovery")
+	st.rescue = ""
+	st.load_game()
+	check(same_data(st.data, expected), "the repaired main file survives a second start")
+	st.rescue = packet
+	st.fail_save = true
+	check(not st.reset_game(true) and st.rescue == packet, "failed reset keeps recovery")
+	st.fail_save = false
+	check(st.reset_game(true) and st.rescue.is_empty(), "intentional reset clears recovery")
+	st.free()
+	print("PASS independent_local_recovery")
+
 func _run() -> void:
 	print("SAVE_TRANSACTION_START engine=", Engine.get_version_info().string, " user=", OS.get_user_data_dir())
+	_test_independent_recovery()
 	_test_care_transactions()
 	_test_appearance_round_trip()
 	_test_reset_and_daily_rewards()
