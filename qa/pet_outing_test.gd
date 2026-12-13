@@ -114,6 +114,8 @@ func _flow() -> void:
 	var rng_state = main.rng.state
 	main._outing_tick()
 	check(main.rng.state == rng_state and st.data.outing.phase == "away" and not main.home_pet_tex.visible, "independent clock and RNG, empty cottage")
+	var room := get_nodes_in_group("outdoor_layers").filter(func(n): return n.landscape == "room")
+	check(room.size() == 1 and room[0].shadow_subject == main.home_pet_tex and main.home_pet_tex.visibility_changed.is_connected(room[0].queue_redraw), "floor shadow follows pet visibility even when weather is still")
 	var trip: Dictionary = st.data.outing.duplicate(true)
 	st.load_game()
 	check(st.data.outing == JSON.parse_string(JSON.stringify(trip)), "same departure and roll across reload")

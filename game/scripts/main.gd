@@ -673,7 +673,7 @@ func _build_home() -> void:
 	home_scene.clip_contents = true
 	home_scene.mouse_filter = Control.MOUSE_FILTER_PASS
 	stage_v.add_child(home_scene)
-	Fx.scenery(home_scene, "room")
+	var room_fx = Fx.scenery(home_scene, "room")
 	home_pet_tex = TextureRect.new()
 	home_pet_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	home_pet_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -688,6 +688,8 @@ func _build_home() -> void:
 	home_pet_tex.mouse_filter = Control.MOUSE_FILTER_PASS
 	home_pet_tex.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	home_pet_tex.gui_input.connect(_pet_greeting)
+	room_fx.shadow_subject = home_pet_tex
+	home_pet_tex.visibility_changed.connect(room_fx.queue_redraw)
 	home_light = reading_button("", 0)
 	home_light.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	home_light.position = Vector2(12, 12)
