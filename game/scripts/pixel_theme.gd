@@ -70,3 +70,11 @@ static func gauge(bar: ProgressBar) -> void:
 	track.shadow_size = 0
 	track.set_corner_radius_all(3)
 	bar.add_theme_stylebox_override("background", track)
+
+static func trim(panel: PanelContainer, fill: Color, edge: Color, x: float, y: float) -> void:
+	var box := frame(fill, edge, 3)
+	box.content_margin_left = x
+	box.content_margin_right = x
+	box.content_margin_top = y
+	box.content_margin_bottom = y
+	panel.add_theme_stylebox_override("panel", box)

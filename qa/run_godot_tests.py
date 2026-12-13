@@ -33,6 +33,7 @@ GODOT_SHA512 = (
     "3920a0f3012882dd4bbde83028a67549825794e2d2c3cf76eba7918b71370e"
 )
 TESTS = {
+    "wild_match_test": "WILD_MATCH_PASS",
     "image_create_empty_smoke": "IMAGE_CREATE_EMPTY_OK",
     "load_main_script_smoke": "MAIN_SCRIPT_LOAD_OK class=GDScript",
     "save_hardening_test": "SAVE_HARDENING_PASS",
@@ -48,6 +49,7 @@ TESTS = {
     "partner_growth_test": "PARTNER_GROWTH_PASS",
 }
 TEST_SUPPORT = {
+    "wild_match_test": ["wild_match_main.gd"],
     "save_transaction_test": ["save_transaction_main.gd"],
     "import_session_boundary_test": ["import_session_boundary_main.gd"],
     "upload_mailbox_test": ["upload_mailbox_main.gd"],

@@ -268,6 +268,9 @@ func _check_care(label: String) -> void:
 	_check(not main.toast_panel.get_global_rect().intersects(main.care_back.get_global_rect()), label + " care toast leaves back visible")
 	_fits_width(main.toast_panel, root.get_visible_rect(), label + " care toast")
 	var scroll: ScrollContainer = main.care_scroll
+	for care_label in _nodes(main.care_body, "Label"):
+		if care_label.text.begins_with("喂养  ·") and care_label.is_visible_in_tree():
+			_check(care_label.get_line_count() == 1, label + " feeding heading stays horizontal")
 	_check(scroll.get_global_rect().position.y >= main.care_hero.get_global_rect().end.y, label + " care content must not overlap the fixed header")
 	var found := 0
 	for button in _nodes(main.care_body, "Button"):
@@ -321,6 +324,7 @@ func _check_battle(label: String) -> void:
 	main._start_battle("park")
 	main.bt_timer.stop()
 	await _settle()
+	_fits_width(main.bt_journal, root.get_visible_rect(), label + " battle report fits")
 	_check(main.bt_pet_tex.flip_h and not main.bt_enemy_tex.flip_h, label + " both combatants face inward")
 	main._battle_toggle_pause()
 	_check(main.bt_status.text.contains("已暂停"), label + " pause visible in header")
@@ -342,8 +346,10 @@ func _check_battle(label: String) -> void:
 		_on_screen(button, label + " active battle " + button.text)
 	_fits_width(main.bt_pet_tex.get_parent(), root.get_visible_rect(), label + " player row")
 	_fits_width(main.bt_enemy_tex.get_parent(), root.get_visible_rect(), label + " enemy row")
+	var prior_rating := int(S().data.get("wild_rating", 0))
 	main._battle_lose()
 	await _settle()
+	_check(S().data.wild_rating == maxi(-42, prior_rating - 3), label + " defeat updates matchmaking once")
 	_on_screen(main.bt_end_btn, label + " battle ended return")
 	_check(String(main.battle["result_text"]).contains("\n安慰经验 +4"), label + " loss reward on its own line")
 	_check(main.bt_status.text.contains("战败") and not main.bt_aid_btn.visible, label + " result replaces combat controls")
@@ -364,10 +370,15 @@ func _check_battle_save_boundary() -> void:
 	_check(result.contains("经验 +") and result.contains("亲密度 +3") and not result.contains("掉落：无"), "compact, explicit battle rewards")
 	_check(not result.contains("掉落") or result.contains("\n掉落"), "drops occupy their own line")
 	var rolled: Dictionary = main.battle["settlement"].duplicate(true)
+	_check(rolled.wild_rating == int(before.get("wild_rating", 0)) + 2, "match rating is staged with the reward")
 	DirAccess.remove_absolute(S().SAVE_TMP_PATH)
 	main.bt_end_btn.pressed.emit()
 	_check(S().data == rolled and S().data["commission"].get("won", false), "retry commits same reward and daily victory")
 	_check(main.bt_status.text.contains("胜利") and main.bt_log.get_theme_color("font_color") == main.INK, "reward heading leaves log readable")
+	main.bt_review.pressed.emit()
+	_check(main.bt_review.text == "返回战果" and main.bt_history.visible, "open battle report after a victory")
+	main.bt_review.pressed.emit()
+	_check(main.bt_log.text == main.battle.result_text and not main.bt_history.visible, "return to compact rewards")
 	main._battle_win()
 	_check(S().data == rolled and main.bt_end_btn.text == "返回探索", "completed battle cannot reward twice")
 	main.bt_end_btn.pressed.emit()
