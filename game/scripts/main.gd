@@ -1527,6 +1527,7 @@ func _web_pick_file() -> void:
 			session.cancelled = true;
 			if (warm) warm.remove();
 			if (session.cancelImage) session.cancelImage();
+			if (session.disposeCamera) session.disposeCamera();
 			i.onchange = null; i.oncancel = null; i.remove();
 			if (cancelBtn) cancelBtn.removeEventListener('click', cancel);
 			if (overlay) overlay.removeEventListener('click', onBackdrop);
@@ -1553,18 +1554,18 @@ func _web_pick_file() -> void:
 		}
 		session.cleanup = cleanup;
 		i.oncancel = cancel;
-		i.onchange = async function(){
+		i.onchange = function(){ return readPhoto(i.files && i.files[0]); };
+		async function readPhoto(f, frame) {
 			if (!isCurrent() || session.decoding) return;
-			var f = i.files && i.files[0];
-			if(!f){
+			if (!f && !frame) {
 				cancel();
 				return;
 			}
 			session.decoding = true;
 			i.disabled = true;
 			if (status) status.textContent = '正在读取照片…可以取消并返回游戏。';
-			var name = (f.name||'').toLowerCase();
-			var type = (f.type||'').toLowerCase();
+			var name = (f && f.name || '').toLowerCase();
+			var type = (f && f.type || '').toLowerCase();
 			var isHeic = type.indexOf('heic') >= 0 || type.indexOf('heif') >= 0 || name.endsWith('.heic') || name.endsWith('.heif');
 			function ppDecodeImage(file) {
 				return new Promise(function(resolve, reject) {
@@ -1598,8 +1599,8 @@ func _web_pick_file() -> void:
 			}
 			async function ppEncodeOriented(file) {
 				var maxSide = 1280;
-				var bmp = null;
-				if (typeof createImageBitmap === 'function') {
+				var bmp = frame || null;
+				if (!bmp && typeof createImageBitmap === 'function') {
 					try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
 					catch (e1) {
 						if (!isCurrent()) return '';
@@ -1633,12 +1634,15 @@ func _web_pick_file() -> void:
 			} catch (err) {
 				deliver(isHeic ? '__ERR_HEIC__' : '__ERR_DECODE__');
 			}
-		};
+		}
 		if (!overlay || !slot || !cancelBtn) { cleanup(); return 'missing'; }
 		cancelBtn.addEventListener('click', cancel);
 		overlay.addEventListener('click', onBackdrop);
 		document.addEventListener('keydown', onKey);
 		slot.appendChild(i);
+		if (window.ppBindCamera) {
+			session.disposeCamera = window.ppBindCamera(function(frame){ return readPhoto(null, frame); });
+		}
 		if (status) status.textContent = '';
 		setCanvasBlocked(true);
 		overlay.classList.add('open');

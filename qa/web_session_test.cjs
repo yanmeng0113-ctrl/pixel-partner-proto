@@ -932,3 +932,112 @@ test('a stalled save read times out, ignores late success and allows a fresh con
   assert.equal(status.dataset.state, 'saved');
   assert.equal(listeners.has('beforeunload'), false);
 });
+
+function cameraHarness(getCamera, ua = 'Android') {
+  const h = uploadHarness();
+  const { window, document, nodes } = h;
+  const events = new Map();
+  window.addEventListener = (k, f) => events.set(k, f);
+  window.removeEventListener = (k, f) => { if (events.get(k) === f) events.delete(k); };
+  window.isSecureContext = true;
+  const node = id => nodes.get('pp-cam-' + id);
+  nodes.set('pp-photo-card', document.createElement('input'));
+  for (const id of ['open', 'view', 'controls', 'snap', 'retry', 'use', 'back', 'frame']) {
+    assert.ok(html.includes('id="pp-cam-' + id + '"'));
+    nodes.set('pp-cam-' + id, { hidden: true });
+  }
+  Object.assign(node('view'), { videoWidth: 1500, videoHeight: 2000, play: async () => {} });
+  Object.assign(node('frame'), { label: 'camera', getContext: () => ({ drawImage(v) { assert.equal(v, node('view')); } }) });
+  const code = html.match(/<script id="pp-android-camera">([\s\S]*?)<\/script>/)[1];
+  vm.runInNewContext(code, { document, window, setTimeout, clearTimeout,
+    navigator: { userAgent: ua, mediaDevices: { getUserMedia: getCamera } } });
+  return { ...h, node, events };
+}
+
+function cameraStream() {
+  const track = { stops: 0, stop() { this.stops++; } };
+  return { track, getVideoTracks: () => [track], getTracks: () => [track] };
+}
+
+test('Android preview stops on shutter and only a confirmed frame enters the JPEG pipeline once', async () => {
+  const streams = [];
+  const h = cameraHarness(async config => {
+    assert.equal(config.audio, false);
+    assert.equal(config.video.facingMode.ideal, 'environment');
+    const s = cameraStream(); streams.push(s); return s;
+  });
+  const { node } = h;
+  h.begin('snap');
+  assert.equal(streams.length, 0);
+  await node('open').onclick();
+  node('snap').onclick();
+  assert.equal(streams[0].track.stops, 1);
+  assert.equal(node('view').srcObject, null);
+  assert.equal(node('frame').width, 960);
+  assert.equal(node('frame').height, 1280);
+  await node('retry').onclick();
+  node('snap').onclick();
+  h.poll();
+  assert.equal(streams[1].track.stops, 1);
+  assert.deepEqual(h.received, []);
+  assert.equal(h.canvases.length, 0);
+  const confirm = node('use').onclick;
+  confirm(); confirm();
+  await flush(); h.poll();
+  assert.deepEqual(h.received, [{ label: 'snap', value: 'camera' }]);
+  assert.equal(h.canvases.length, 1);
+  assert.equal(h.canvases[0].encoding.type, 'image/jpeg');
+  assert.equal(node('frame').width, 0);
+  assert.equal(h.events.size, 0);
+});
+
+test('cancelled camera permission cannot replace the next picker or leave a stream running', async () => {
+  let resolve;
+  const h = cameraHarness(() => new Promise(r => { resolve = r; }));
+  const stream = cameraStream();
+  const first = h.begin('old');
+  const late = h.node('open').onclick();
+  first.cancel();
+  h.begin('new');
+  resolve(stream); await late;
+  assert.equal(stream.track.stops, 1);
+  assert.equal(h.node('view').srcObject, null);
+  assert.equal(h.node('open').hidden, false);
+  assert.equal(h.events.size, 1);
+  h.clear();
+  assert.equal(h.events.size, 0);
+});
+
+test('background, pagehide and denied camera stop preview and leave the original picker usable', async () => {
+  let stream;
+  const h = cameraHarness(async () => { if (!stream) throw Error('denied'); return stream; });
+  const picker = h.begin('fallback');
+  await h.node('open').onclick();
+  assert.match(h.nodes.get('pp-photo-status').textContent, /权限/);
+  for (const reason of ['visibility', 'pagehide', 'back']) {
+    stream = cameraStream();
+    await h.node('open').onclick();
+    if (reason === 'visibility') {
+      h.document.hidden = true;
+      h.document.dispatch('visibilitychange');
+      h.document.hidden = false;
+    } else if (reason === 'back') h.node('back').onclick();
+    else h.events.get('pagehide')();
+    assert.equal(stream.track.stops, 1);
+    assert.equal(h.node('controls').hidden, true);
+    assert.equal(h.node('view').srcObject, null);
+  }
+  const chosen = picker.select('original.jpg');
+  h.resolve(h.requests[0], 'file');
+  await chosen;
+  assert.deepEqual(h.received, [{ label: 'fallback', value: 'file' }]);
+});
+
+test('iPhone keeps the native photo picker without asking for a web camera', () => {
+  const h = cameraHarness(() => assert.fail('unexpected camera request'), 'iPhone Safari');
+  const picker = h.begin('ios');
+  assert.equal(h.node('open').hidden, true);
+  assert.equal(h.node('open').onclick, undefined);
+  assert.equal(picker.input.getAttribute('capture'), null);
+  h.clear();
+});

@@ -178,6 +178,39 @@ body {
 	cursor: pointer;
 }
 #pp_file_input:focus-visible { outline: 2px solid #ffd27a; outline-offset: 3px; }
+#pp-photo-card.using-camera #pp-photo-picker { display: none; }
+#pp-cam-open, #pp-cam-controls button {
+	min-height: 46px;
+	padding: 8px;
+	border: 2px solid #70b6d7;
+	border-radius: 7px;
+	background: #224368;
+	color: #f5faff;
+	font: inherit;
+	font-weight: 700;
+	cursor: pointer;
+}
+#pp-cam-open { width: 100%; }
+#pp-cam-controls:not([hidden]) {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 10px;
+}
+#pp-cam-view, #pp-cam-frame {
+	grid-column: 1 / -1;
+	width: 100%;
+	height: min(43vh, 380px);
+	object-fit: contain;
+	background: #0c1725;
+	border-radius: 6px;
+}
+#pp-cam-controls #pp-cam-snap, #pp-cam-controls #pp-cam-use {
+	border-color: #62cfac;
+	background: #15554e;
+}
+#pp-cam-snap:disabled { opacity: .55; }
+#pp-cam-controls #pp-cam-back { grid-column: 1 / -1; min-height: 44px; }
+#pp-cam-snap { grid-column: 1 / -1; }
 #pp-photo-status { color: #b9c8e1; }
 #pp-photo-cancel {
 	width: 100%;
@@ -347,10 +380,21 @@ if (new URLSearchParams(location.search).get('slow') === '1') {
 <div id="pp-photo-overlay" aria-hidden="true">
 	<div id="pp-photo-card" role="dialog" aria-modal="true" aria-labelledby="pp-photo-title">
 		<h2 id="pp-photo-title">上传我的照片</h2>
-		<p id="pp-photo-help">选好后，压缩照片将经 Cloudflare Workers 发给 Kimi（月之暗面）识别。也可以返回游戏，使用内置样本。请使用不含人物面孔、你有权上传的宠物照片，支持 JPEG、PNG、WebP；HEIC 会先尝试由浏览器读取。</p>
-		<label id="pp-photo-label" for="pp_file_input">选择照片或拍照</label>
-		<div id="pp-photo-input-slot"></div>
-		<p id="pp-photo-hint" style="margin:8px 0 0;font-size:13px;color:#9eb0cc;">也可点击上方系统文件框，选好照片后会自动识别。</p>
+		<div id="pp-photo-picker">
+			<p id="pp-photo-help">请使用有权上传且不含人脸的宠物照。选图或确认拍照后，照片会压缩并经 Cloudflare Workers 发给 Kimi（月之暗面）识别。</p>
+			<label id="pp-photo-label" for="pp_file_input">选择照片或拍照</label>
+			<div id="pp-photo-input-slot"></div>
+			<p id="pp-photo-hint" style="margin:8px 0 0;font-size:13px;color:#9eb0cc;">支持 JPEG、PNG、WebP，部分浏览器可读取 HEIC。也可返回游戏使用样本。</p>
+			<button type="button" id="pp-cam-open" hidden>直接拍照</button>
+		</div>
+		<div id="pp-cam-controls" hidden>
+			<video id="pp-cam-view" muted playsinline aria-label="相机取景"></video>
+			<canvas id="pp-cam-frame" hidden role="img" aria-label="照片预览"></canvas>
+			<button type="button" id="pp-cam-snap" disabled>拍照</button>
+			<button type="button" id="pp-cam-retry" hidden>重拍</button>
+			<button type="button" id="pp-cam-use" hidden>确认识别</button>
+			<button type="button" id="pp-cam-back">返回选图</button>
+		</div>
 		<p id="pp-photo-status" role="status" aria-live="polite"></p>
 		<button type="button" id="pp-photo-cancel">取消 · 返回游戏</button>
 	</div>
@@ -373,6 +417,105 @@ if (new URLSearchParams(location.search).get('slow') === '1') {
 <button type="button" id="pp-import-entry" title="游戏启动完成后可用" disabled hidden aria-disabled="true">导入存档</button>
 
 <div id="pp-save-status" role="status" aria-live="polite" hidden></div>
+<script id="pp-android-camera">
+/* Some Android WebViews cancel the native file input without opening any picker. */
+window.ppBindCamera = function (useFrame) {
+	if (!/Android/i.test(navigator.userAgent) || !window.isSecureContext ||
+		!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+	const el = id => document.getElementById('pp-' + id);
+	const card = el('photo-card'), open = el('cam-open'), controls = el('cam-controls');
+	const video = el('cam-view'), frame = el('cam-frame'), snap = el('cam-snap');
+	const use = el('cam-use'), retry = el('cam-retry'), back = el('cam-back');
+	const status = el('photo-status');
+	let stream, timer, generation = 0;
+	function stop() {
+		++generation;
+		clearTimeout(timer);
+		if (stream) stream.getTracks().forEach(track => track.stop());
+		stream = null;
+		video.srcObject = null;
+	}
+	function reset(message) {
+		stop();
+		frame.width = frame.height = 0;
+		controls.hidden = true;
+		card.classList.remove('using-camera');
+		status.textContent = message || '';
+	}
+	function background() {
+		if (document.hidden && !controls.hidden) reset('相机已关闭，可以重新拍照。');
+	}
+	async function start() {
+		reset();
+		const id = generation;
+		card.classList.add('using-camera');
+		controls.hidden = false;
+		video.hidden = snap.hidden = false;
+		frame.hidden = use.hidden = retry.hidden = snap.disabled = true;
+		status.textContent = '正在打开相机…';
+		const fail = () => {
+			if (id === generation) reset('相机未能打开，请检查相机权限，或从相册选图。');
+		};
+		timer = setTimeout(fail, 20000);
+		try {
+			const next = await navigator.mediaDevices.getUserMedia({
+				audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }
+			});
+			if (generation !== id || document.hidden) {
+				next.getTracks().forEach(track => track.stop());
+				if (generation === id) reset();
+				return;
+			}
+			stream = next;
+			stream.getVideoTracks()[0].onended = fail;
+			video.srcObject = stream;
+			await video.play();
+			if (generation !== id) return;
+			if (!video.videoWidth || !video.videoHeight) return fail();
+			clearTimeout(timer);
+			status.textContent = '让宠物完整入镜，避开人脸。拍照后可重拍。';
+			snap.disabled = false;
+		} catch (_) { fail(); }
+	}
+	function capture() {
+		if (!stream || snap.disabled) return;
+		try {
+			const w = video.videoWidth, h = video.videoHeight;
+			if (!w || !h) throw new Error('No camera frame');
+			const k = Math.min(1, 1280 / Math.max(w, h));
+			frame.width = Math.round(w * k);
+			frame.height = Math.round(h * k);
+			frame.getContext('2d').drawImage(video, 0, 0, frame.width, frame.height);
+			stop();
+			video.hidden = snap.hidden = true;
+			frame.hidden = use.hidden = retry.hidden = false;
+			status.textContent = '确认后，压缩照片将发给 Kimi 识别。';
+		} catch (_) { reset('拍照失败，请重试或从相册选图。'); }
+	}
+	function confirm() {
+		if (controls.hidden || use.hidden || !frame.width) return;
+		use.hidden = retry.hidden = true;
+		useFrame(frame);
+	}
+	function leave() { reset(); }
+	function hide() { if (!controls.hidden) reset(); }
+	open.hidden = false;
+	open.onclick = retry.onclick = start;
+	snap.onclick = capture;
+	use.onclick = confirm;
+	back.onclick = leave;
+	document.addEventListener('visibilitychange', background);
+	window.addEventListener('pagehide', hide);
+	return function () {
+		document.removeEventListener('visibilitychange', background);
+		window.removeEventListener('pagehide', hide);
+		open.onclick = retry.onclick = snap.onclick = use.onclick = back.onclick = null;
+		open.hidden = true;
+		reset();
+	};
+};
+</script>
+
 <script id="pp-durable-save">
 (function () {
 	const status = document.getElementById('pp-save-status');
