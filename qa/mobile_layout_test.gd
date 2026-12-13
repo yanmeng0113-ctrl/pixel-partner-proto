@@ -263,6 +263,10 @@ func _check_result(label: String) -> void:
 func _check_care(label: String) -> void:
 	main.show_screen("petcare")
 	await _settle()
+	main.toast("学会了「猛咬」！")
+	await _settle()
+	_check(not main.toast_panel.get_global_rect().intersects(main.care_back.get_global_rect()), label + " care toast leaves back visible")
+	_fits_width(main.toast_panel, root.get_visible_rect(), label + " care toast")
 	var scroll: ScrollContainer = main.care_scroll
 	_check(scroll.get_global_rect().position.y >= main.care_hero.get_global_rect().end.y, label + " care content must not overlap the fixed header")
 	var found := 0
@@ -341,6 +345,7 @@ func _check_battle(label: String) -> void:
 	main._battle_lose()
 	await _settle()
 	_on_screen(main.bt_end_btn, label + " battle ended return")
+	_check(String(main.battle["result_text"]).contains("\n安慰经验 +4"), label + " loss reward on its own line")
 	_check(main.bt_status.text.contains("战败") and not main.bt_aid_btn.visible, label + " result replaces combat controls")
 	for button in [main.bt_aid_btn, main.bt_swap_btn, main.bt_flee_btn, main.bt_pause_btn]:
 		_check(not button.is_visible_in_tree() and button.disabled, label + " ended battle cannot trigger " + button.text)
@@ -355,6 +360,9 @@ func _check_battle_save_boundary() -> void:
 	main._battle_win()
 	_check(main.bt_end_btn.text == "重试保存" and S().data == before, "all battle rewards roll back on failed save")
 	_check(main.bt_status.text.contains("保存失败") and not main.bt_status.text.contains("胜利"), "failed save cannot claim victory")
+	var result := String(main.battle["result_text"])
+	_check(result.contains("经验 +") and result.contains("亲密度 +3") and not result.contains("掉落：无"), "compact, explicit battle rewards")
+	_check(not result.contains("掉落") or result.contains("\n掉落"), "drops occupy their own line")
 	var rolled: Dictionary = main.battle["settlement"].duplicate(true)
 	DirAccess.remove_absolute(S().SAVE_TMP_PATH)
 	main.bt_end_btn.pressed.emit()

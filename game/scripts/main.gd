@@ -191,13 +191,32 @@ func _build_chrome() -> void:
 	toast_panel.modulate.a = 0.0
 	add_child(toast_panel)
 
+func _layout_toast() -> void:
+	if not toast_panel or not toast_label:
+		return
+	var left := 16.0
+	var top := 96.0 if _portrait_mode else 112.0
+	# Keep the care screen's return action readable while feedback is showing.
+	if current_screen == "petcare" and is_instance_valid(care_back):
+		var edge := care_back.position.x + maxf(care_back.size.x, care_back.get_combined_minimum_size().x)
+		if size.x - edge >= 240.0:
+			left = edge + 12.0
+			top = screens["petcare"].offset_top + care_back.position.y + 4.0
+		else:
+			top = screens["petcare"].offset_top + care_back.get_rect().end.y + 6.0
+	var width := maxf(size.x - left - 16.0, 0.0)
+	toast_label.custom_minimum_size.x = maxf(width - 40.0, 0.0)
+	toast_panel.custom_minimum_size.x = width
+	toast_panel.offset_left = left
+	toast_panel.offset_right = -16.0
+	toast_panel.offset_top = top
+	toast_panel.offset_bottom = top + 44.0
+
 func toast(msg: String, dur: float = 3.2) -> void:
 	if resource_tip:
 		resource_tip.hide()
 	toast_label.text = msg
-	var w := maxf(size.x - 32.0, 200.0)
-	toast_panel.custom_minimum_size = Vector2(w, 44)
-	toast_label.custom_minimum_size = Vector2(maxf(w - 40.0, 160.0), 0)
+	_layout_toast()
 	if toast_tween and is_instance_valid(toast_tween):
 		toast_tween.kill()
 	toast_tween = create_tween()
@@ -329,6 +348,7 @@ func show_screen(name: String) -> void:
 	for k in screens.keys():
 		screens[k].visible = (k == name)
 	current_screen = name
+	_layout_toast()
 	sound.battle = name == "battle"
 	sound.sync()
 	if prev == "capture" and name != "capture":
@@ -887,8 +907,6 @@ func _apply_responsive_layout(portrait: bool) -> void:
 	if cap_choice_row and is_instance_valid(cap_choice_row):
 		cap_choice_row.vertical = portrait
 		cap_choice_row.add_theme_constant_override("separation", 12 if portrait else 16)
-	if toast_panel:
-		toast_panel.offset_top = 96 if portrait else 112
 	if cap_stage and is_instance_valid(cap_stage):
 		# 竖屏给底部操作钮留空，避免被系统栏 / HTML 导入钮视觉挤兑
 		cap_stage.offset_left = 28 if portrait else 60
@@ -900,10 +918,7 @@ func _apply_responsive_layout(portrait: bool) -> void:
 	_layout_battle()
 	_layout_dex()
 	# 已经显示的提示也需要缩到新画布宽度，不能保留横屏时的最小宽度。
-	if toast_panel and toast_label:
-		var toast_width := maxf(size.x - 32.0, 0.0)
-		toast_panel.custom_minimum_size.x = toast_width
-		toast_label.custom_minimum_size.x = maxf(toast_width - 40.0, 0.0)
+	_layout_toast()
 
 
 func _fit_scroll_body(scroll: ScrollContainer, body: Control, available_width: float) -> void:
@@ -2596,6 +2611,7 @@ func _cap_finalize(pet: Dictionary, expected_session: int) -> void:
 var care_body: VBoxContainer
 var care_scroll: ScrollContainer
 var care_hero: HBoxContainer
+var care_back: Button
 var care_hero_tex: TextureRect
 var care_hero_info: Label
 var care_hero_name: Label
@@ -2612,6 +2628,7 @@ func _build_petcare() -> void:
 	back.z_index = 1
 	back.pressed.connect(func() -> void: show_screen("home"))
 	s.add_child(back)
+	care_back = back
 	care_hero = HBoxContainer.new()
 	care_hero.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	care_hero.offset_left = 40
@@ -3723,7 +3740,12 @@ func _battle_win() -> void:
 	else:
 		pity["book_miss"] = int(pity["book_miss"]) + 1
 	candidate["pity"] = pity
-	var message := "胜利！%s 获得经验 %d。掉落：%s %s" % [String(pet["name"]), xp_gain, "、".join(drops) if drops.size() > 0 else "无", " ".join(msgs)]
+	var rewards := PackedStringArray(["%s  ·  经验 +%d  ·  亲密度 +3" % [String(pet["name"]), xp_gain]])
+	for msg in msgs:
+		rewards.append(msg)
+	if not drops.is_empty():
+		rewards.append("掉落  ·  " + "、".join(drops))
+	var message := "\n".join(rewards)
 	battle["victory"] = true
 	_settle_battle(candidate, message)
 
@@ -3735,9 +3757,12 @@ func _battle_lose() -> void:
 	var candidate := State.data.duplicate(true)
 	var pet := State.get_pet(String(battle["me"]["pet"]["id"]), candidate)
 	candidate["battles"] += 1
-	State.gain_xp(pet, 4)
+	var msgs := State.gain_xp(pet, 4)
 	pet["battles"] += 1
-	_settle_battle(candidate, "败下阵来……但伙伴不会消失，喂点东西再来就好。安慰经验 +4。")
+	var summary := "伙伴还在，喂点东西再来吧。\n安慰经验 +4"
+	for msg in msgs:
+		summary += "\n" + String(msg)
+	_settle_battle(candidate, summary)
 
 func _settle_battle(candidate: Dictionary, message: String) -> void:
 	battle["settlement"] = candidate
