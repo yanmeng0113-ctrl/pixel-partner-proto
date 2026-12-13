@@ -393,7 +393,7 @@ function uploadHarness(options = {}) {
       canvases.push(canvas); return canvas;
     },
   };
-  for (const id of ['pp-photo-overlay', 'pp-photo-input-slot', 'pp-photo-cancel', 'pp-photo-status', 'canvas']) {
+  for (const id of ['pp-photo-overlay', 'pp-photo-input-slot', 'pp-photo-cancel', 'pp-photo-status', 'pp-photo-help', 'pp-photo-title', 'pp-cam-use', 'canvas']) {
     if (id === 'canvas' || html.includes(`id="${id}"`)) nodes.set(id, element(id === 'canvas' ? 'canvas' : 'div', id));
   }
   if (nodes.has('pp-photo-overlay')) {
@@ -662,6 +662,27 @@ test('photo entry opens a visible native input without synthesizing a click or f
   assert.match(picker.input.accept, /image\/\*/); assert.match(picker.input.accept, /\.heic/);
   assert.match(html, /<label[^>]*id="pp-photo-label"[^>]*for="pp_file_input"/);
   assert.match(html, /#pp_file_input\s*\{[^}]*display:\s*block/);
+});
+
+test('local pattern photo reuses the picker without recognition or stale instructions', () => {
+  const h = uploadHarness();
+  const help = h.nodes.get('pp-photo-help'), use = h.nodes.get('pp-cam-use');
+  help.textContent = 'Kimi'; use.textContent = '确认识别';
+  const picker = h.begin('pattern');
+  const previous = h.window.__pp_upload_session;
+  previous.useLocally();
+  assert.equal(previous.localOnly, true);
+  assert.match(help.textContent, /不上传/);
+  assert.equal(use.textContent, '使用照片');
+  picker.input.dispatch('click');
+  assert.equal(h.nodes.has(''), false, 'no recognition preconnect for a local photo');
+  picker.cancel();
+  assert.equal(help.textContent, 'Kimi');
+  assert.equal(use.textContent, '确认识别');
+  h.begin('ordinary');
+  previous.useLocally();
+  assert.equal(help.textContent, 'Kimi');
+  assert.equal(h.window.__pp_upload_session.localOnly, undefined);
 });
 
 test('explicit cancel closes the photo layer, consumes its token and permits a fresh picker', () => {

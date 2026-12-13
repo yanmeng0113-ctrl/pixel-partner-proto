@@ -4,6 +4,7 @@ extends Control
 ## deploy-stamp: 2026-12-13-window-weather
 const Fx = preload("res://scripts/companion_fx.gd")
 const PixelUI = preload("res://scripts/pixel_theme.gd")
+const Growth = preload("res://scripts/partner_growth.gd")
 const Appearance = preload("res://scripts/appearance.gd")
 const Pattern = preload("res://scripts/photo_pattern.gd")
 const PatternEditor = preload("res://scripts/pattern_editor.gd")
@@ -365,6 +366,7 @@ func show_screen(name: String) -> void:
 		"dex": _refresh_dex()
 		"commission": _refresh_commission()
 		"capture": _refresh_capture()
+		"explore": _refresh_areas()
 	_publish_qa_hook()
 
 func make_screen() -> Control:
@@ -1295,38 +1297,40 @@ func _cap_show_source_choice() -> void:
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 16)
 	scroll.add_child(body)
-	body.add_child(reading_label("遇见 · 拍照收服", 26, GOLD))
-	body.add_child(reading_label("同一张照片只能收服一次。确认后，相遇照片会保存在本机档案。", 16))
+	body.add_child(reading_label("遇见新伙伴", 26, GOLD))
+	var p := Growth.progress(State.data)
+	var usage := "专属伙伴 %d / %d" % [p.used, maxi(p.used, p.earned)]
+	if p.used > p.earned:
+		usage = "已保留 %d 只  ·  已解锁 %d 位" % [p.used, p.earned]
+	body.add_child(reading_label(usage, 20, MINT))
+	body.add_child(reading_label(Growth.next_goal(p), 16, SKY))
 	cap_choice_row = BoxContainer.new()
 	cap_choice_row.vertical = _portrait_mode
 	cap_choice_row.add_theme_constant_override("separation", 12 if _portrait_mode else 16)
 	cap_choice_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(cap_choice_row)
-	var p1 := panel_box(cap_choice_row, Vector2.ZERO, Vector2(380, 220))
-	p1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var v1 := VBoxContainer.new()
-	p1.add_child(v1)
-	v1.add_theme_constant_override("separation", 10)
-	v1.add_child(reading_label("样本照片库", 22, SKY))
-	v1.add_child(reading_label("用内置照片体验收服。", 16))
-	var bb1 := reading_button("打开样本库", 200)
-	PixelUI.icon(bb1, icon_tex("nav-04"))
-	bb1.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _portrait_mode else Control.SIZE_FILL
-	bb1.pressed.connect(_cap_show_samples)
-	v1.add_child(bb1)
-	var p2 := panel_box(cap_choice_row, Vector2.ZERO, Vector2(380, 220))
-	p2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var v2 := VBoxContainer.new()
-	p2.add_child(v2)
-	v2.add_theme_constant_override("separation", 10)
-	v2.add_child(reading_label("上传我的照片", 22, MINT))
-	v2.add_child(reading_label("从相册选动物照片，识别后由你确认。", 16))
-	var bb2 := reading_button("选择照片上传", 200)
-	PixelUI.icon(bb2, icon_tex("nav-01"))
-	_style_capture_action(bb2)
-	bb2.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _portrait_mode else Control.SIZE_FILL
-	bb2.pressed.connect(_cap_upload)
-	v2.add_child(bb2)
+	var mine := _source_panel()
+	mine.add_child(reading_label("我的宠物", 20, GOLD))
+	var status := "拍照或从相册选择，同一张照片只能收服一次。"
+	if p.full:
+		status = "专属位已满，已有伙伴都已保留。可去养成、探索或体验样本。"
+	mine.add_child(reading_label(status, 16, GOLD if p.full else INK))
+	var pick := reading_button("选择照片上传", 0)
+	PixelUI.icon(pick, icon_tex("nav-01"))
+	_style_capture_action(pick)
+	pick.disabled = p.full
+	pick.pressed.connect(_cap_upload)
+	mine.add_child(pick)
+	var samples := _source_panel()
+	samples.add_child(reading_label("样本照片库", 20, SKY))
+	samples.add_child(reading_label("无需识别，不占专属位，也能解锁生境。", 16))
+	var library := reading_button("打开样本库", 0)
+	PixelUI.icon(library, icon_tex("nav-04"))
+	library.pressed.connect(_cap_show_samples)
+	samples.add_child(library)
+	var goals := reading_button("查看成长目标", 0)
+	goals.pressed.connect(_show_growth)
+	body.add_child(goals)
 	body.add_child(reading_label("照片如何使用", 20, GOLD))
 	body.add_child(reading_label(UPLOAD_NOTICE, 16))
 	body.add_child(reading_label("样本照片来自 Wikimedia Commons（CC BY / BY-SA / 公有领域）。", 15, MUTED))
@@ -1335,6 +1339,56 @@ func _cap_show_source_choice() -> void:
 	cred_b.pressed.connect(_show_credits)
 	body.add_child(cred_b)
 	_layout_capture()
+
+func _source_panel() -> VBoxContainer:
+	var panel := panel_box(cap_choice_row, Vector2.ZERO, Vector2.ZERO)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	panel.add_child(v)
+	return v
+
+func _show_growth() -> void:
+	_cap_clear()
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cap_stage.add_child(scroll)
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 16)
+	scroll.add_child(v)
+	var p := Growth.progress(State.data)
+	v.add_child(reading_label("伙伴成长", 26, GOLD))
+	v.add_child(reading_label("探索胜利 %d 场  ·  已进化 %d 只" % [p.wins, p.evolved], 17, SKY))
+	for i in Growth.STEPS.size():
+		var done: bool = i <= p.rank
+		var row := panel_box(v, Vector2.ZERO, Vector2.ZERO)
+		var lines := VBoxContainer.new()
+		row.add_child(lines)
+		var reward := "%d 个专属位" % int(Growth.STEPS[i].slots)
+		if i == 1:
+			reward += "  ·  郊野田野"
+		elif i == 2:
+			reward += "  ·  山林"
+		elif i == 0:
+			reward += "  ·  城市公园"
+		lines.add_child(reading_label(("✓ " if done else "") + reward, 19, MINT if done else GOLD))
+		if not done:
+			lines.add_child(reading_label(Growth.requirements(p, i), 16))
+	if p.legacy:
+		v.add_child(reading_label("原存档已保留全部生境。", 16, MINT))
+	v.add_child(reading_label("喂食或获胜提升亲密度。达到 %d 后，专属伙伴可用新照片调整花纹。" % Growth.FRIEND_BOND, 16, MUTED))
+	var back := reading_button("返回收服", 0)
+	back.pressed.connect(_cap_show_source_choice)
+	cap_stage.add_child(back)
+
+func _admit_photo() -> bool:
+	var p := Growth.progress(State.data)
+	if p.full:
+		toast("专属位已满。" + Growth.next_goal(p), 4.0)
+		return false
+	return true
 
 func _cap_show_samples() -> void:
 	_cap_clear()
@@ -1424,11 +1478,16 @@ func _cap_pick_sample(entry: Dictionary) -> void:
 	_cap_show_confirm()
 
 func _cap_upload() -> void:
+	if not _admit_photo():
+		_cap_show_source_choice()
+		return
 	if OS.has_feature("web"):
 		_web_pick_file()
 	else:
 		toast("当前环境不支持网页上传，请用样本照片库。", 3.5)
 
+# Bound to a single picker token. A supplementary photo never enters recognition.
+var supplement_id := ""
 var _upload_poll_timer: Timer = null
 
 func _eval_upload_js(code: String) -> Variant:
@@ -1471,6 +1530,7 @@ func _html_bottom_reserve_css() -> float:
 	return 96.0
 
 func _web_clear_upload_session() -> void:
+	supplement_id = ""
 	cap_upload_token += 1
 	if _upload_poll_timer != null:
 		_upload_poll_timer.stop()
@@ -1519,7 +1579,7 @@ func _web_pick_file() -> void:
 		// No image, API call or automatic POST retry is involved.
 		var warm = null;
 		i.addEventListener('click', function () {
-			if (warm || !isCurrent()) return;
+			if (warm || session.localOnly || !isCurrent()) return;
 			try {
 				var service = new URL(%s);
 				if (service.protocol !== 'https:') return;
@@ -1539,6 +1599,17 @@ func _web_pick_file() -> void:
 			if (on) canvas.classList.add('pp-overlay-block');
 			else canvas.classList.remove('pp-overlay-block');
 		}
+		var help = document.getElementById('pp-photo-help');
+		var title = document.getElementById('pp-photo-title');
+		var use = document.getElementById('pp-cam-use');
+		var labels = [help, title, use].filter(Boolean).map(el => [el, el.textContent]);
+		session.useLocally = function () {
+			if (!isCurrent()) return;
+			session.localOnly = true;
+			if (title) title.textContent = '用新照片调整花纹';
+			if (use) use.textContent = '使用照片';
+			if (help) help.textContent = '仅在本机提取花纹，不上传照片。原相遇照会保留。';
+		};
 		function cleanup() {
 			session.cancelled = true;
 			if (warm) warm.remove();
@@ -1550,6 +1621,7 @@ func _web_pick_file() -> void:
 			document.removeEventListener('keydown', onKey);
 			// Late cleanup from an older picker must not close the current picker.
 			if (window.__pp_upload_session !== session) return;
+			if (session.localOnly) labels.forEach(([el, text]) => { el.textContent = text; });
 			if (overlay) {
 				if (overlay.contains(document.activeElement)) document.activeElement.blur();
 				overlay.classList.remove('open');
@@ -1717,7 +1789,11 @@ func _poll_upload_mailbox() -> void:
 	_on_web_file([event["payload"]])
 
 func _on_web_file(args: Array) -> void:
+	var target := supplement_id
 	_web_clear_upload_session()
+	if not target.is_empty():
+		_receive_supplement(target, args)
+		return
 	if args.is_empty():
 		return
 	var b64 := String(args[0])
@@ -1781,6 +1857,9 @@ func _digest_bytes(buf: PackedByteArray) -> String:
 	return "%d_%d" % [buf.size(), acc]
 
 func _cap_recognize(img: Image) -> void:
+	if not _admit_photo():
+		_cap_abort_session()
+		return
 	_cap_clear()
 	cap_stage.add_child(lbl("正在识别这张照片…", 24, Color(1.0, 0.85, 0.4)))
 	cap_stage.add_child(reading_label("Kimi 正在识别物种与花色。你可以返回小屋。", 16, MUTED))
@@ -2099,6 +2178,15 @@ func _cap_show_confirm() -> void:
 			_cap_abort_session(true))
 	brow.add_child(back)
 	if cap_from_upload:
+		# Species alone cannot identify a pet. Only the player can opt in.
+		var companion := State.active_pet()
+		if companion.get("species") == cap_species and Growth.supplement_ready(companion):
+			var update := reading_button("给当前伙伴更新花纹", 0)
+			body.add_child(_cap_confirm_label("如果这是「%s」，可只更新造型，保留等级、相遇照。" % companion.name, 16, 14, MINT))
+			body.add_child(update)
+			update.pressed.connect(func() -> void:
+				if _capture_session_is_current(confirm_session) and State.active_pet().get("id") == companion.id:
+					_preview_supplement(companion.id, cap_photo_tex))
 		var notice := _cap_confirm_label(UPLOAD_NOTICE, 14, 14, Color(1.0, 0.88, 0.6))
 		body.add_child(notice)
 	_set_import_entry_suppressed(true)
@@ -2560,6 +2648,10 @@ func _cap_finalize(pet: Dictionary, expected_session: int) -> void:
 	if not dup.is_empty():
 		_redirect_existing_capture(dup)
 		return
+	if cap_from_upload and Growth.progress(State.data).full:
+		toast("专属位已满，伙伴未更改。", 4.0)
+		_cap_abort_session()
+		return
 	cap_finalize_busy = true
 	if cap_keep_btn != null and is_instance_valid(cap_keep_btn):
 		cap_keep_btn.disabled = true
@@ -2839,11 +2931,71 @@ func _refresh_petcare() -> void:
 		_set_pet_contrast(pix, pet)
 		archive_sprite = pix
 	_add_look_controls(care_body, care_hero_tex, pet, false, archive_photo, archive_sprite)
+	if pet.get("photo_kind") == "upload":
+		var ready := Growth.supplement_ready(pet)
+		var extra := reading_button("用新照片调整花纹" if ready else "新照片  ·  亲密度 %d/%d" % [pet.bond, Growth.FRIEND_BOND], 0)
+		extra.disabled = not ready
+		extra.pressed.connect(_pick_supplement.bind(String(pet.id)))
+		care_body.add_child(extra)
+		care_body.add_child(reading_label("保留相遇照与成长记录。新照片仅在本机使用，无需识别。", 15, MUTED))
 
 	var care_tail := Control.new()
 	care_tail.custom_minimum_size = Vector2(0, 28)
 	care_body.add_child(care_tail)
 	call_deferred("_layout_petcare")
+
+func _pick_supplement(pid: String) -> void:
+	var pet := State.active_pet()
+	if current_screen != "petcare" or pet.get("id") != pid or not Growth.supplement_ready(pet):
+		return
+	if not OS.has_feature("web"):
+		toast("请在网页中选择新照片。")
+		return
+	show_screen("capture")
+	_web_pick_file()
+	if _upload_poll_timer != null:
+		supplement_id = pid
+		_eval_upload_js("""
+		(function(){
+			var session = window.__pp_upload_session;
+			if (session && session.useLocally) session.useLocally();
+		})();
+		""")
+	else:
+		show_screen("petcare")
+
+func _receive_supplement(pid: String, args: Array) -> void:
+	if current_screen != "capture" or State.active_pet().get("id") != pid:
+		return
+	var raw := String(args[0]) if not args.is_empty() else ""
+	if raw == "" or raw == "__CANCEL_PICKER__":
+		show_screen("petcare")
+		return
+	var img := Image.new()
+	if raw.begins_with("__ERR") or img.load_jpg_from_buffer(Marshalls.base64_to_raw(raw)) != OK:
+		show_screen("petcare")
+		toast("无法读取新照片，原造型已保留。", 4.0)
+		return
+	_preview_supplement(pid, ImageTexture.create_from_image(img))
+
+func _preview_supplement(pid: String, photo: Texture2D) -> void:
+	var pet := State.active_pet()
+	if photo == null or pet.get("id") != pid or not Growth.supplement_ready(pet):
+		return
+	show_screen("petcare")
+	var accept := func(look: Dictionary) -> bool:
+		var current := State.active_pet().duplicate(true)
+		if current_screen != "petcare" or current.get("id") != pid or not Growth.supplement_ready(current):
+			return false
+		current.appearance = Appearance.clean(look, current.species)
+		if not State.commit_pet_update(current):
+			return false
+		_refresh_petcare.call_deferred()
+		toast("造型已保存，相遇照片已保留。")
+		return true
+	_open_pattern_editor(pet, photo, pet_texture(pet), accept)
+	if is_instance_valid(pattern_editor):
+		pattern_editor.hint.text = "轻点伙伴取色，或定位双眼更新脸部。保存后生效。"
 
 func _feed(fkey: String) -> void:
 	var pet := State.active_pet().duplicate(true)
@@ -2855,12 +3007,16 @@ func _feed(fkey: String) -> void:
 	var bond_gain := 4 if right else 2
 	pet["bond"] = int(pet["bond"]) + bond_gain
 	pet["tendency"]["bond"] = int(pet["tendency"]["bond"]) + 1
+	var before_growth := Growth.progress(State.data)
 	var msgs := State.gain_xp(pet, xp_gain)
 	if not State.commit_pet_update(pet, {fkey: -1}, true):
 		_notify_save_result(false)
 		return
 	_refresh_top()
 	_refresh_petcare()
+	var unlocked := _growth_reward(before_growth)
+	if not unlocked.is_empty():
+		msgs.append(unlocked)
 	sound.cue("feed")
 	Fx.snack(care_hero_tex, icon_tex(GameData.FOODS[fkey]["icon"]), icon_tex("ic-06"))
 	toast(("喂对了食性，它吃得很香！" if right else "它勉强吃了下去（食性不对）。") + " 亲密度+%d 经验+%d %s" % [bond_gain, xp_gain, " ".join(msgs)], 3.2)
@@ -2926,11 +3082,13 @@ func _evolve() -> void:
 			toast("需要现实凭证（带它赢过一场探索）才能进化。", 3.5)
 			return
 	var previous_stats := GameData.stats_of(pet)
+	var before_growth := Growth.progress(State.data)
 	if not _evolve_apply():
 		toast(State.save_error if State.save_error != "" else "当前无法进化。", 4.5)
 		return
 	pet = State.active_pet()
 	_refresh_top()
+	var unlocked := _growth_reward(before_growth)
 	# 进化仪式：前后对比卡
 	if care_hero:
 		care_hero.visible = false
@@ -2978,10 +3136,27 @@ func _evolve() -> void:
 	var back := reading_button("返回养成", 160)
 	back.pressed.connect(_refresh_petcare)
 	care_body.add_child(back)
-	toast("进化完成！", 3.0)
+	if unlocked.is_empty():
+		toast("进化完成！", 3.0)
+	else:
+		toast("进化完成！ " + unlocked, 4.5)
 	_publish_qa_hook()
 
 # ================= 探索 =================
+var area_buttons := {}
+var area_hints := {}
+
+func _refresh_areas() -> void:
+	var p := Growth.progress(State.data)
+	for area in area_buttons:
+		var unlocked := Growth.area_open(p, area)
+		var button: Button = area_buttons[area]
+		button.disabled = not unlocked
+		button.text = "进入探索" if unlocked else "尚未解锁"
+		var hint: Label = area_hints[area]
+		hint.visible = not unlocked
+		hint.text = "" if unlocked else Growth.requirements(p, Growth.AREA_STEP[area])
+
 func _build_explore() -> void:
 	var s := make_screen()
 	screens["explore"] = s
@@ -2993,7 +3168,7 @@ func _build_explore() -> void:
 	s.add_child(back)
 	var v := _reading_page(s)
 	v.add_child(reading_label("探索", 25, GOLD))
-	v.add_child(reading_label("选择生境，带伙伴迎战野生动物。胜利后对手会离开。", 16, MUTED))
+	v.add_child(reading_label("带伙伴迎战野生动物，胜利后对手会离开。", 16, MUTED))
 	for ch in GameData.CHAPTERS:
 		var p := panel_box(v, Vector2.ZERO, Vector2(900, 130))
 		var pv := VBoxContainer.new()
@@ -3012,6 +3187,10 @@ func _build_explore() -> void:
 		pv.add_child(reading_label(String(ch["desc"]) + "\n出没 · " + "、".join(_wild_names(ch)), 16, MUTED))
 		var b := reading_button("进入探索", 160)
 		var chid: String = ch["id"]
+		var hint := reading_label("", 16, GOLD)
+		pv.add_child(hint)
+		area_buttons[chid] = b
+		area_hints[chid] = hint
 		b.pressed.connect(func() -> void: _start_battle(chid))
 		pv.add_child(b)
 	v.add_child(reading_label("溪流湿地将于二期开放。当前探索无需体力。", 15, MUTED))
@@ -3231,6 +3410,10 @@ func _start_battle(chid: String) -> void:
 			ch = c
 	if ch.is_empty():
 		return
+	var progress := Growth.progress(State.data)
+	if not Growth.area_open(progress, chid):
+		toast(Growth.requirements(progress, Growth.AREA_STEP[chid]), 4.0)
+		return
 	# 组装首回合数据时已需访问战斗控件，不能等到 show_screen。
 	_ensure_screen("battle")
 	var wild: Array = ch["wild"]
@@ -3442,10 +3625,17 @@ func _battle_fx(target: TextureRect, kind: String) -> void:
 		"crit", "boost": sound.cue("hit")
 		_: sound.cue(kind)
 
-func _queue_strike(target: TextureRect, caption: String, critical := false, kind := "hit") -> void:
-	# 同一轮的双方依次播放动作，数值与回合计时仍由战斗逻辑决定。
+func _prepare_combat_motion() -> void:
+	# Build a sequence within one tick. Aid and save retries can resolve a
+	# victory during an earlier strike, when the Tween no longer accepts steps.
+	if combat_motion != null and combat_motion.is_valid() and combat_motion.get_total_elapsed_time() > 0.0:
+		_stop_combat_motion()
 	if combat_motion == null or not combat_motion.is_valid():
 		combat_motion = bt_content.create_tween()
+
+func _queue_strike(target: TextureRect, caption: String, critical := false, kind := "hit") -> void:
+	# 同一轮的双方依次播放动作，数值与回合计时仍由战斗逻辑决定。
+	_prepare_combat_motion()
 	var attacker := bt_pet_tex if target == bt_enemy_tex else bt_enemy_tex
 	var direction := Vector2.RIGHT if target == bt_enemy_tex else Vector2.LEFT
 	var lunge := direction * (36 if kind == "bite" else 24)
@@ -3769,15 +3959,30 @@ func _settle_battle(candidate: Dictionary, message: String) -> void:
 	battle["result_text"] = message
 	_commit_battle_result()
 
+func _growth_reward(before: Dictionary) -> String:
+	var after := Growth.progress(State.data)
+	if after.rank == before.rank:
+		return ""
+	var msg := "解锁 %d 个专属位" % after.earned
+	if not after.legacy:
+		if before.rank < 1 and after.rank >= 1:
+			msg += "  ·  郊野田野开放"
+		if before.rank < 2 and after.rank >= 2:
+			msg += "  ·  山林开放"
+	return msg
+
 func _commit_battle_result() -> void:
 	if not battle.has("settlement"):
 		return
+	var before := Growth.progress(State.data)
 	if State.commit_transaction(battle["settlement"]):
+		var unlocked := _growth_reward(before)
+		if not unlocked.is_empty():
+			battle["result_text"] += "\n" + unlocked
 		battle.erase("settlement")
 		_blog(battle["result_text"])
 		if battle.get("victory", false):
-			if combat_motion == null or not combat_motion.is_valid():
-				combat_motion = bt_content.create_tween()
+			_prepare_combat_motion()
 			combat_motion.tween_callback(_battle_fx.bind(bt_pet_tex, "win"))
 			combat_motion.tween_callback(Fx.burst.bind(bt_pet_tex, icon_tex("ic-07"), GOLD, 15))
 			for lift in [18, 10]:

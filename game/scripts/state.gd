@@ -1,5 +1,6 @@
 extends Node
 
+const Growth = preload("res://scripts/partner_growth.gd")
 const Appearance = preload("res://scripts/appearance.gd")
 
 ## 《像素拍档》全局状态与存档（autoload State）
@@ -41,6 +42,7 @@ func default_data() -> Dictionary:
 		"captures": 0,
 		"battles": 0,
 		"battles_won": 0,
+		"legacy_areas": false,
 		"guide_done": false,
 		"commission": {},
 		"dex": {},
@@ -217,6 +219,10 @@ func migrate_save(old_data: Dictionary) -> Dictionary:
 	var incoming: Dictionary = old_data.duplicate(true)
 	var from_ver := int(incoming.get("version", 0))
 	var merged: Dictionary = _merge_save(default_data(), incoming)
+	# Existing players already had access to all three areas. Preserve that
+	# access through subsequent saves and exports, including a later import.
+	if not incoming.has("legacy_areas") and not merged["pets"].is_empty():
+		merged["legacy_areas"] = true
 	if from_ver < 1:
 		# v0 → v1：补齐 PR #8 起的顶层字段约定；进度已由深合并保留
 		pass
@@ -621,6 +627,10 @@ func commit_pet_update(pet: Dictionary, inventory_delta: Dictionary = {}, fed: b
 	return commit_transaction(candidate)
 
 func commit_capture(pet: Dictionary) -> bool:
+	# Admission only. A full or over-capacity roster can still load and grow.
+	if pet.get("photo_kind") == "upload" and Growth.progress(data).full:
+		save_error = "专属伙伴位已满。已有伙伴都已保留。"
+		return false
 	var candidate := data.duplicate(true)
 	var captured := pet.duplicate(true)
 	var is_first: bool = candidate["pets"].is_empty()
