@@ -34,9 +34,48 @@ class WebBuildTests(unittest.TestCase):
     def test_exact_artifact_and_commit_pass(self):
         self.assertEqual(web_build.verify(self.web, self.source, self.tree)["source_sha"], self.source)
 
+    def test_idbfs_rejects_unknown_or_ambiguous_template(self):
+        for code in ("", web_build.IDBFS_HOOK * 2):
+            with self.assertRaisesRegex(ValueError, "Unexpected Godot IDBFS"):
+                web_build.harden_idbfs(code)
+
+    def test_idbfs_transaction_modes_and_atomic_failure(self):
+        script = """
+        const assert = require('node:assert/strict');
+        function sync(db, dst, callback) {
+            var IDBFS = {DB_STORE_NAME: 'FILE_DATA'}, errored = false;
+            """ + web_build.harden_idbfs(web_build.IDBFS_HOOK) + """
+            return done;
+        }
+        function run(type, failure) {
+            const calls = [], errors = [];
+            let aborts = 0;
+            const db = {transaction(stores, mode, options) {
+                assert.deepEqual(stores, ['FILE_DATA']);
+                calls.push([mode, options?.durability]);
+                if (options && failure) throw failure;
+                return {objectStore() {}, abort() { aborts++; }};
+            }};
+            const done = sync(db, {type}, err => {errors.push(err);});
+            if (done) { done(); done('photo'); done('again'); }
+            return {calls, errors, aborts};
+        }
+        assert.deepEqual(run('local').calls, [['readonly', undefined]]);
+        assert.deepEqual(run('remote'), {
+            calls: [['readwrite', 'strict']], errors: ['photo'], aborts: 1
+        });
+        assert.deepEqual(run('remote', new TypeError()).calls,
+            [['readwrite', 'strict'], ['readwrite', undefined]]);
+        const denied = new Error('denied');
+        assert.deepEqual(run('remote', denied), {
+            calls: [['readwrite', 'strict']], errors: [denied], aborts: 0
+        });
+        """
+        subprocess.run(["node", "-e", script], check=True)
+
     def test_segment_round_trip_and_damage_detection(self):
         js = self.web / "index.js"
-        js.write_text(web_build.LOAD_HOOK + " return fetch(file); }")
+        js.write_text(web_build.LOAD_HOOK + " return fetch(file); }" + web_build.IDBFS_HOOK)
         html = self.web / "index.html"
         html.write_text('<script>const earlyBlocks = [];</script><script src="index.js"></script>\n' + html.read_text())
         web_build.add_segment_loader(self.web)

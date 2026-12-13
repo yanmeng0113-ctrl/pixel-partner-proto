@@ -572,6 +572,9 @@ func _test_independent_recovery() -> void:
 	st.data.pets[0].guide_evo = false
 	st.data.inventory.evo_mat = 0
 	check(st.save_game(), "commit an evolved partner")
+	var expected_photo := "user://uploads/pet_1.jpg"
+	var hashes: Dictionary = st._web_photo_hashes()
+	check(hashes.size() == 1 and hashes.get(ProjectSettings.globalize_path(expected_photo)) == FileAccess.get_sha256(expected_photo), "confirm the referenced photo's exact bytes")
 	var expected: Dictionary = st.data.duplicate(true)
 	var packet := st._rescue_packet()
 	check(not packet.is_empty() and st.export_bundle(1).is_empty(), "limit automatic copies without limiting normal export")
@@ -582,6 +585,7 @@ func _test_independent_recovery() -> void:
 	check(st.inv("meat") == 7, "a readable primary beats independent recovery")
 	DirAccess.remove_absolute(st.SAVE_PATH)
 	DirAccess.remove_absolute("user://uploads/pet_1.jpg")
+	check(st._web_photo_hashes() == null, "a missing photo cannot be reported saved")
 	st.rescue = packet + "x"
 	st.load_game()
 	check(st.pets().is_empty() and not FileAccess.file_exists(st.SAVE_PATH), "bad digest never writes a save")
@@ -605,7 +609,22 @@ func _test_independent_recovery() -> void:
 	st.free()
 	print("PASS independent_local_recovery")
 
+func _test_same_day_reload() -> void:
+	var st := FaultState.new()
+	baseline(st)
+	var first := st.ensure_commission().duplicate(true)
+	st.load_game()
+	st.rename_calls = 0
+	var current := st.ensure_commission()
+	check(st.rename_calls == 0, "same-day JSON reload must not rewrite the primary save")
+	check(int(current["next_idx"]) == int(first["next_idx"]), "reload keeps tomorrow's commission")
+	st.data["commission"]["date"] = "2000-01-01"
+	st.ensure_commission()
+	check(st.rename_calls > 0 and st.data["commission"]["date"] == st.today_str(), "a new day still persists")
+	st.free()
+
 func _run() -> void:
+	_test_same_day_reload()
 	print("SAVE_TRANSACTION_START engine=", Engine.get_version_info().string, " user=", OS.get_user_data_dir())
 	_test_independent_recovery()
 	_test_care_transactions()

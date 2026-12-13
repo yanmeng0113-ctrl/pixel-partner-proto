@@ -51,6 +51,45 @@ PART_SIZE = 1024 * 1024
 SMALL_SIZE = 256 * 1024
 LOAD_HOOK = "function loadFetch(file, tracker, fileSize, raw) {"
 EARLY_HOOK = "const earlyBlocks = [];"
+# Only change the pinned Godot 4.4.1 IDBFS reconciliation transaction. Other
+# databases on the page must keep their normal transaction semantics.
+IDBFS_HOOK = (
+    'var transaction=db.transaction([IDBFS.DB_STORE_NAME],"readwrite");'
+    'var store=transaction.objectStore(IDBFS.DB_STORE_NAME);'
+    'function done(err){if(err&&!errored){errored=true;return callback(err)}}'
+)
+IDBFS_COMMIT = """
+var transaction, stores = [IDBFS.DB_STORE_NAME];
+try {
+    if (dst.type === "local") {
+        transaction = db.transaction(stores, "readonly");
+    } else {
+        try {
+            transaction = db.transaction(stores, "readwrite", {durability: "strict"});
+        } catch (error) {
+            if (!(error instanceof TypeError)) throw error;
+            transaction = db.transaction(stores, "readwrite");
+        }
+    }
+} catch (error) {
+    return callback(error);
+}
+var store = transaction.objectStore(IDBFS.DB_STORE_NAME);
+function done(err) {
+    if (!err || errored) return;
+    errored = true;
+    // The template prevents the default request error action. Explicitly
+    // abort so a failed photo put cannot commit the rest of the batch.
+    try { transaction.abort(); } catch (_) { /* already inactive */ }
+    return callback(err);
+}
+"""
+
+
+def harden_idbfs(engine: str) -> str:
+    if engine.count(IDBFS_HOOK) != 1:
+        raise ValueError("Unexpected Godot IDBFS reconciliation code")
+    return engine.replace(IDBFS_HOOK, IDBFS_COMMIT)
 
 
 def early_blocks(manifest: dict) -> str:
@@ -65,6 +104,7 @@ def add_segment_loader(web: Path) -> None:
     page = html.read_text(encoding="utf-8")
     if engine.count(LOAD_HOOK) != 1 or page.count('src="index.js"') != 1 or page.count(EARLY_HOOK) != 1:
         raise ValueError("Unexpected Godot Web preloader or script tag")
+    engine = harden_idbfs(engine)
     parts = web / "parts"
     parts.mkdir()
     small = web / "small"
@@ -99,7 +139,10 @@ def add_segment_loader(web: Path) -> None:
 
 def verify_segments(web: Path) -> None:
     js = web / "index.js"
-    match = re.search(r"const loadSegments = makeSegmentLoader\((\{.*\})\);", js.read_text(encoding="utf-8"))
+    engine = js.read_text(encoding="utf-8")
+    if engine.count(IDBFS_COMMIT) != 1:
+        raise ValueError("Missing IDBFS commit protection")
+    match = re.search(r"const loadSegments = makeSegmentLoader\((\{.*\})\);", engine)
     page = (web / "index.html").read_text(encoding="utf-8")
     if not match or f'src="index.js?v={sha256(js)}"' not in page:
         raise ValueError("Missing or stale segment loader")
