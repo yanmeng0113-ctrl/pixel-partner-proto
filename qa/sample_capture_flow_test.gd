@@ -202,7 +202,7 @@ func _check_collection_goals() -> bool:
 		return false
 	main.show_screen("dex")
 	var tiles := _nodes(main.dex_body, "TextureButton")
-	if not _check(tiles.size() == progress.available.size() and not progress.available.has("cat:tabby"), "only unlit coats with unused photos open samples"):
+	if not _check(tiles.size() == progress.total and not progress.available.has("cat:tabby"), "every coat opens a detail and owned coats are excluded from suggestions"):
 		return false
 	var before: Dictionary = st.data.duplicate(true)
 	var matched := false
@@ -211,13 +211,15 @@ func _check_collection_goals() -> bool:
 			continue
 		tile.pressed.emit()
 		await _settle()
+		if not _check(main.dex_entry == "cat:orange" and st.data == before, "opening a detail never lights a coat") or not await _press(main.dex_body, "样本相遇"):
+			return false
 		matched = main.current_screen == "capture" and main.cap_coat == "orange" and main.cap_species == "cat" and not main.cap_from_upload and main.cap_http == null
 		break
 	if not _check(matched and st.data == before and _button(main.cap_stage, CONFIRM_TEXT) != null, "tap orange coat for confirmation without consuming a photo or calling recognition"):
 		return false
 	main.show_screen("dex")
 	await _settle()
-	var actions := _nodes(main.dex_body, "Button")
+	var actions := _nodes(main.dex_body, "Button").filter(func(b): return b.text.begins_with("样本相遇"))
 	if not _check(actions.size() == 1, "one collection action"):
 		return false
 	actions[0].pressed.emit()
@@ -264,6 +266,8 @@ func _flows() -> bool:
 	await create_timer(1.85).timeout
 	if not _check(main.current_screen == "home" and _button(main, "收下它") == null and S().pets().is_empty(), "leaving mid-match must cancel the pending result and keep save unchanged"):
 		return false
+	if not _check(main._collection_progress().seen.is_empty(), "cancelling the match never lights the tile"):
+		return false
 	print("PASS matching_cancel_has_no_late_result")
 	if not await _open_sample():
 		return false
@@ -276,6 +280,9 @@ func _flows() -> bool:
 	if not await _press(main.cap_stage, "放弃"):
 		return false
 	if not _check(_button(main.cap_stage, "打开样本库") != null and S().pets().is_empty(), "discard must return to source without adding a pet"):
+		return false
+	var progress: Dictionary = main._collection_progress()
+	if not _check(progress.seen.has("cat:tabby") and progress.lit.is_empty() and S().data.encounters["cat:tabby"].source == "sample", "confirmed sample without keep is a sighting, never ownership"):
 		return false
 	print("PASS sample_change_photo_and_discard")
 	if not await _open_sample() or not await _wait_for_match() or not await _keep_named(SAMPLE_NAME):
@@ -358,6 +365,8 @@ func _flows() -> bool:
 	if not _reload_and_check(2, String(upload["id"]), UPLOAD_NAME, photo):
 		return false
 	if not _check(FileAccess.get_file_as_bytes(photo) == before and S().get_pet(String(sample["id"])).get("name") == SAMPLE_NAME, "reload must preserve upload bytes and the earlier sample"):
+		return false
+	if not _check(S().data.encounters.has("dog:blacklab") and S().data.encounters["dog:blacklab"].source == "upload" and not S().data.encounters.has("dog:golden"), "only confirmed corrected coat enters the journal"):
 		return false
 	print("PASS upload_response_confirm_correct_rename_keep_reload")
 	return true

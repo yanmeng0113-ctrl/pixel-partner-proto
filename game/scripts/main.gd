@@ -6,6 +6,7 @@ const Fx = preload("res://scripts/companion_fx.gd")
 const Detail = preload("res://scripts/pixel_detail.gd")
 const PixelUI = preload("res://scripts/pixel_theme.gd")
 const WildMatch = preload("res://scripts/wild_match.gd")
+const Journal = preload("res://scripts/field_journal.gd")
 const Growth = preload("res://scripts/partner_growth.gd")
 const Appearance = preload("res://scripts/appearance.gd")
 const Pattern = preload("res://scripts/photo_pattern.gd")
@@ -365,7 +366,7 @@ func show_screen(name: String) -> void:
 	match name:
 		"home": _refresh_home()
 		"petcare": _refresh_petcare()
-		"dex": _refresh_dex()
+		"dex": _dex_reset()
 		"commission": _refresh_commission()
 		"capture": _refresh_capture()
 		"explore": _refresh_areas()
@@ -404,7 +405,7 @@ func reading_button(text: String, min_w: int) -> Button:
 	return button
 
 func _size_reading_button(button: Button) -> void:
-	button.add_theme_font_size_override("font_size", maxi(20, ceili(14.0 / reading_scale)))
+	button.add_theme_font_size_override("font_size", maxi(20, ceili((16.0 if button.has_meta("dex_chip") else 14.0) / reading_scale)))
 	button.custom_minimum_size.y = maxf(48.0, ceilf(44.0 / reading_scale))
 
 func lbl(text: String, size: int = 18, color: Color = Color(0.92, 0.94, 0.98)) -> Label:
@@ -1067,7 +1068,7 @@ func _layout_battle() -> void:
 	var side := 120.0 if compact else (134.0 if split else 158.0)
 	bt_actions.columns = 2 if compact or battle.get("over", false) else 4
 	if bt_medal:
-		bt_medal.visible = bt_medal.texture != null and size.y * reading_scale >= 620.0
+		bt_medal.visible = bt_medal.texture != null and (size.y * reading_scale >= 620.0 or battle.has("visitor"))
 	bt_bg.custom_minimum_size.y = clampf(size.y * 0.30, 264.0, 465.0) if compact else (180.0 if split else 212.0)
 	for picture in [bt_enemy_tex, bt_pet_tex]:
 		picture.custom_minimum_size = Vector2(side, side)
@@ -1082,7 +1083,7 @@ func _layout_dex() -> void:
 	_fit_scroll_body(dex_scroll, dex_body, size.x - 80.0)
 	var available := maxf(size.x - 80.0 - dex_scroll.get_v_scroll_bar().get_combined_minimum_size().x, 1.0)
 	var display_scale := _ui_display_scale()
-	var cell_width := maxf(240.0, ceilf(145.0 / display_scale))
+	var cell_width := maxf(240.0, ceilf(128.0 / display_scale))
 	var columns := clampi(int(floor((available + 12.0) / (cell_width + 12.0))), 1, 4)
 	for label in dex_labels:
 		var base := int(label.get_meta("desktop_font"))
@@ -1091,7 +1092,9 @@ func _layout_dex() -> void:
 	for child in dex_body.get_children():
 		if child.is_queued_for_deletion():
 			continue
-		if child is Button:
+		if child.has_meta("dex_band"):
+			child.vertical = available * display_scale < 620.0
+		elif child is Button:
 			child.custom_minimum_size.y = maxf(48.0, ceilf(44.0 / display_scale))
 			child.add_theme_font_size_override("font_size", maxi(20, ceili(16.0 / display_scale)))
 		elif child is GridContainer:
@@ -1112,7 +1115,7 @@ func _refresh_home() -> void:
 	var pet := State.active_pet()
 	# 委托提示
 	var collection := _collection_progress()
-	home_dex_button.text = "图鉴 %d/%d" % [collection.lit.size(), collection.total]
+	home_dex_button.text = "图鉴 %d/%d" % [collection.seen.size(), collection.total]
 	var c := State.ensure_commission()
 	var cdef: Dictionary = GameData.COMMISSIONS[int(c["idx"])]
 	if bool(c.get("done", false)) and not bool(c.get("claimed", false)):
@@ -1433,7 +1436,7 @@ func _cap_show_samples() -> void:
 	gallery.add_child(scroll)
 	var grid := GridContainer.new()
 	cap_samples_grid = grid
-	var seen: Dictionary = _collection_progress().lit
+	var collection := _collection_progress()
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 10)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1452,8 +1455,10 @@ func _cap_show_samples() -> void:
 		var label := String(GameData.coat_info(e.species, e.coat)["name"]).get_slice("（", 0)
 		if e.species not in ["cat", "dog"]:
 			label = String(GameData.SPECIES[e.species]["name"])
-		var owned := seen.has("%s:%s" % [e.species, e.coat])
-		var caption := reading_label(("✓ " if owned else "") + label, 16, MINT if owned else INK)
+		var key := Journal.key_for(e)
+		var owned: bool = collection.lit.has(key)
+		var seen: bool = collection.seen.has(key)
+		var caption := reading_label(("✓ " if owned else "· " if seen else "") + label, 16, MINT if owned else SKY if seen else INK)
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		caption.add_theme_stylebox_override("normal", PixelUI.frame(Color("182f46"), Color("426280"), 2))
 		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2431,17 +2436,19 @@ func _cap_show_result() -> void:
 	else:
 		seeded.randomize()
 	# 未验证旧口径宠物：不出变异
-	var allow_variant := not (cap_from_upload and cap_unverified)
-	var variant := allow_variant and seeded.randf() < 0.08
+	var verified := not (cap_from_upload and cap_unverified)
+	var variant := verified and seeded.randf() < 0.08
 	var floatval := 1.30 if variant else GameData.roll_float(seeded)
 	var coat := GameData.coat_info(cap_species, cap_coat)
 	var sp: Dictionary = GameData.SPECIES[cap_species]
+	var source := "upload" if cap_from_upload else "sample"
+	var first := verified and State.record_encounter("%s:%s" % [cap_species, cap_coat], source)
 	var pet: Dictionary = {
 		"id": State.alloc_pet_id(),
 		"species": cap_species, "coat": cap_coat, "name": "",
 		"level": 1, "xp": 0, "float": floatval, "variant": variant,
 		"stage": 1, "bond": 0, "skills": [], "photo": cap_photo_ref,
-		"photo_kind": "upload" if cap_from_upload else "sample",
+		"photo_kind": source,
 		"photo_hash": cap_photo_hash,
 		"ai_species": cap_ai_species,
 		"ai_coat": cap_ai_coat,
@@ -2459,7 +2466,7 @@ func _cap_show_result() -> void:
 		if analysis.get("reliable",false):
 			pet["appearance"]["pattern"] = analysis.pattern
 	var st := GameData.stats_of(pet)
-	cap_stage.add_child(reading_label("相遇结果", 26, GOLD))
+	cap_stage.add_child(reading_label("初次遇见 · 已记入图鉴" if first else "相遇结果", 26, GOLD))
 	cap_result_scroll = ScrollContainer.new()
 	cap_result_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	cap_result_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3192,10 +3199,18 @@ func _evolve() -> void:
 # ================= 探索 =================
 var area_buttons := {}
 var area_hints := {}
+var area_titles := {}
 
 func _refresh_areas() -> void:
 	var p := Growth.progress(State.data)
-	for area in area_buttons:
+	var seen: Dictionary = Journal.snapshot(State.data).seen
+	for chapter in GameData.CHAPTERS:
+		var area: String = chapter.id
+		if not area_buttons.has(area):
+			continue
+		var visitors: Array = Journal.TRAILS[area]
+		var found := visitors.filter(func(key): return seen.has(key)).size()
+		area_titles[area].text = "%s  ·  Lv%d 起  ·  路遇 %d/%d" % [chapter.name, chapter.base_lv, found, visitors.size()]
 		var unlocked := Growth.area_open(p, area)
 		var button: Button = area_buttons[area]
 		button.disabled = not unlocked
@@ -3233,7 +3248,9 @@ func _build_explore() -> void:
 		pv.add_child(view)
 		Fx.scenery(view, ch["bg"])
 		Detail.add_to(view, Detail.Kind.ROOM)
-		pv.add_child(reading_label("%s   ·   Lv%d 起" % [String(ch["name"]), int(ch["base_lv"])], 21, SKY))
+		var title := reading_label("", 21, SKY)
+		area_titles[ch.id] = title
+		pv.add_child(title)
 		pv.add_child(reading_label("出没  ·  " + "、".join(_wild_names(ch)), 16, MUTED))
 		var b := reading_button("进入探索", 160)
 		var chid: String = ch["id"]
@@ -3243,7 +3260,7 @@ func _build_explore() -> void:
 		area_hints[chid] = hint
 		b.pressed.connect(func() -> void: _start_battle(chid))
 		pv.add_child(b)
-	v.add_child(reading_label("探索无需体力。撤退不计胜负。", 15, MUTED))
+	v.add_child(reading_label("胜利后可路遇新花色。探索无需体力，撤退不计胜负。", 15, MUTED))
 
 func _wild_names(ch: Dictionary) -> PackedStringArray:
 	var out := PackedStringArray()
@@ -3539,7 +3556,9 @@ func _start_battle(chid: String) -> void:
 		bt_pause_btn.text = "暂停自动"
 		bt_pause_btn.disabled = false
 	bt_last_color = SKY
-	bt_log_lines = ["%s  ·  %s\n血量低时可用援护技，或替换伙伴。" % [String(ch["name"]), String(battle.foe.temper) + String(GameData.SPECIES[epet.species].name)]]
+	var first := State.record_encounter(Journal.key_for(epet), chid)
+	var tip := "初次遇见 · 已记入图鉴" if first else "血量低时可用援护技，或替换伙伴。"
+	bt_log_lines = ["%s  ·  %s\n%s" % [String(ch["name"]), String(battle.foe.temper) + String(GameData.SPECIES[epet.species].name), tip]]
 	_battle_sync_ui()
 	# 刚收服就出发时，收服奖励提示不能遮住双方血条。
 	if toast_tween and toast_tween.is_valid():
@@ -3619,9 +3638,17 @@ func _battle_sync_ui() -> void:
 	var result := summary and not review
 	var opening := not summary and bt_log_lines.size() == 1
 	bt_medal.texture = null
-	if result or opening:
+	var plate := bt_medal.get_node_or_null("ContrastPlate")
+	if plate:
+		plate.hide()
+	if result and battle.has("visitor"):
+		var key := String(battle.visitor)
+		var coat := GameData.coat_info(key.get_slice(":", 0), key.get_slice(":", 1))
+		bt_medal.texture = load_tex(PET_DIR + coat.pack + ".png")
+		_set_pet_contrast(bt_medal, {"coat": coat.slug})
+	elif result or opening:
 		bt_medal.texture = icon_tex("nav-02" if opening else ("nav-07" if battle.get("victory", false) else "ic-06"))
-	bt_medal.visible = bt_medal.texture != null and size.y * reading_scale >= 620.0
+	bt_medal.visible = bt_medal.texture != null and (size.y * reading_scale >= 620.0 or battle.has("visitor"))
 	bt_history.visible = not result and bt_log_lines.size() > 1
 	bt_history.text = "\n".join(bt_log_lines.slice(0, -1)) if bt_history.visible else ""
 	bt_log.text = String(battle.result_text) if result else String(bt_log_lines.back()) if not bt_log_lines.is_empty() else ""
@@ -4099,6 +4126,18 @@ func _battle_lose() -> void:
 
 func _settle_battle(candidate: Dictionary, message: String) -> void:
 	WildMatch.settle(candidate, battle.get("victory", false))
+	# Settle a visitor with the same commit as rewards. A retry reuses this
+	# candidate, so it cannot roll a second visitor or duplicate a drop.
+	var area := String(battle.get("chapter", {}).get("id", ""))
+	if Journal.TRAILS.has(area):
+		var opponent: Dictionary = battle.get("foe", {}).get("pet", {})
+		var today := State.today_str()
+		Journal.note(candidate, Journal.key_for(opponent), area, today)
+		if battle.get("victory", false):
+			var visitor := Journal.visit(candidate, area, today)
+			if not visitor.is_empty():
+				battle["visitor"] = visitor
+				message = "路遇 · %s  ✓ 图鉴\n%s" % [Journal.title(visitor), message]
 	battle["settlement"] = candidate
 	battle["result_text"] = message
 	_commit_battle_result()
@@ -4145,6 +4184,17 @@ func _commit_battle_result() -> void:
 var dex_body: VBoxContainer
 var dex_scroll: ScrollContainer
 var dex_labels: Array[Label] = []
+var dex_back: Button
+var dex_entry := ""
+var dex_species := ""
+var dex_filter := 0
+var dex_position := 0
+var dex_revision := 0
+var dex_choose := false
+const DEX_FILTERS := ["全部", "未遇见", "待收服", "已收服"]
+const DEX_STATUS := ["未遇见", "已遇见", "✓ 收服", "✓ 进化"]
+const DEX_INK := [MUTED, SKY, MINT, GOLD]
+const DEX_FILL := [Color("213149"), Color("213f5b"), Color("1e443f"), Color("493b35")]
 
 func _build_dex() -> void:
 	var s := make_screen()
@@ -4153,7 +4203,8 @@ func _build_dex() -> void:
 	var back := reading_button("← 返回小屋", 150)
 	back.position = Vector2(20, 8)
 	back.z_index = 1
-	back.pressed.connect(func() -> void: show_screen("home"))
+	dex_back = back
+	back.pressed.connect(_dex_back)
 	s.add_child(back)
 	_reading_paper(s)
 	var scroll := ScrollContainer.new()
@@ -4167,41 +4218,42 @@ func _build_dex() -> void:
 	s.add_child(scroll)
 	dex_body = VBoxContainer.new()
 	dex_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	dex_body.add_theme_constant_override("separation", 16)
+	dex_body.add_theme_constant_override("separation", 14)
 	scroll.add_child(dex_body)
 	scroll.resized.connect(_layout_dex)
 
 func _collection_progress() -> Dictionary:
-	var flags: Dictionary = State.data.get("dex", {})
-	var owned := {}
+	var collection := Journal.snapshot(State.data)
+	var lit: Dictionary = collection.lit
 	var used_photos := {}
 	for pet in State.pets():
-		owned[String(pet["species"]) + ":" + String(pet["coat"])] = true
 		used_photos[String(pet.get("photo", ""))] = true
 		used_photos[String(pet.get("photo_hash", ""))] = true
-	var lit := {}
 	var seen_species := {}
-	var total := 0
 	var missing_name := ""
 	for species in GameData.COATS:
 		for coat in GameData.COATS[species]:
-			total += 1
 			var key := "%s:%s" % [species, coat["slug"]]
-			if flags.get(key, false) or owned.has(key):
-				lit[key] = true
+			if lit.has(key):
 				seen_species[species] = true
 			elif missing_name.is_empty():
-				missing_name = "%s · %s" % [GameData.SPECIES[species]["name"], coat["name"]]
+				missing_name = Journal.title(key)
 	var next_sample: Dictionary = {}
+	var best_score := -1
 	var available := {}
 	for entry in sample_entries:
 		var file := String(entry["file"])
 		if lit.has("%s:%s" % [entry["species"], entry["coat"]]) or used_photos.has("res://samples/" + file) or used_photos.has("sample|" + file):
 			continue
 		available["%s:%s" % [entry["species"], entry["coat"]]] = entry
-		if next_sample.is_empty() or (seen_species.has(next_sample["species"]) and not seen_species.has(entry["species"])):
+		var score := 0 if seen_species.has(entry.species) else 2
+		if collection.seen.has(Journal.key_for(entry)):
+			score += 1
+		if score > best_score:
+			best_score = score
 			next_sample = entry
-	return {"lit": lit, "total": total, "next_sample": next_sample, "missing_name": missing_name, "available": available}
+	collection.merge({"next_sample": next_sample, "missing_name": missing_name, "available": available})
+	return collection
 
 func _meet_dex_sample(sample: Dictionary) -> void:
 	if current_screen != "dex":
@@ -4221,97 +4273,312 @@ func _coat_tile(fill: Color) -> StyleBoxFlat:
 	tile.set_corner_radius_all(5)
 	tile.content_margin_left = 10
 	tile.content_margin_right = 10
-	tile.content_margin_top = 130
+	tile.content_margin_top = 164
 	tile.set_border_width_all(2)
 	tile.border_color = fill.lightened(0.19)
 	tile.content_margin_bottom = 6
 	return tile
 
-func _refresh_dex() -> void:
+func _dex_reset() -> void:
+	dex_filter = 0
+	dex_species = ""
+	dex_entry = ""
+	dex_choose = false
+	_refresh_dex()
+
+func _dex_back() -> void:
+	if not dex_entry.is_empty():
+		dex_entry = ""
+		_refresh_dex(dex_position)
+	elif dex_choose:
+		dex_choose = false
+		_refresh_dex()
+	else:
+		show_screen("home")
+
+func _dex_open(key: String) -> void:
+	if current_screen != "dex" or not dex_entry.is_empty() or not Journal.known(key):
+		return
+	dex_position = dex_scroll.scroll_vertical
+	dex_entry = key
+	_refresh_dex()
+
+func _dex_select(filter: int, species: String) -> void:
+	dex_filter = filter
+	dex_species = species
+	dex_choose = false
+	_refresh_dex()
+
+func _dex_toggle() -> void:
+	dex_choose = not dex_choose
+	_refresh_dex()
+
+func _dex_row(parent: Control, gap: int = 12) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", gap)
+	parent.add_child(row)
+	return row
+
+func _dex_chip(parent: Control, title: String, action: Callable, selected: bool = false) -> Button:
+	var chip := reading_button(title, 0)
+	chip.set_meta("dex_chip", true)
+	_size_reading_button(chip)
+	chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if selected:
+		_style_capture_action(chip)
+	chip.pressed.connect(action)
+	parent.add_child(chip)
+	return chip
+
+# Stack phone controls in portrait. Reflow the same nodes on rotation so
+# landscape still exposes portraits above the fold without resetting filters.
+func _dex_band() -> BoxContainer:
+	var band := BoxContainer.new()
+	band.set_meta("dex_band", true)
+	band.add_theme_constant_override("separation", 14)
+	dex_body.add_child(band)
+	return band
+
+func _dex_header(collection: Dictionary) -> void:
+	var heading := _dex_band()
+	var head := _dex_row(heading)
+	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var title := _dex_label("伙伴图鉴", 24, GOLD)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	head.add_child(title)
+	var scope := "物种 %d/%d" % [collection.species_seen.size(), GameData.COATS.size()]
+	if not dex_species.is_empty():
+		scope = "物种 · " + String(GameData.SPECIES[dex_species].name)
+	_dex_chip(head, scope + ("  -" if dex_choose else "  +"), _dex_toggle, dex_choose)
+	if dex_choose:
+		var choices := HFlowContainer.new()
+		choices.add_theme_constant_override("h_separation", 10)
+		choices.add_theme_constant_override("v_separation", 10)
+		dex_body.add_child(choices)
+		for sid in [""] + GameData.COATS.keys():
+			var text := "全部" if sid == "" else String(GameData.SPECIES[sid].name)
+			var chip := _dex_chip(choices, text, _dex_select.bind(dex_filter, sid), sid == dex_species)
+			chip.custom_minimum_size.x = 140
+	var meters := _dex_row(heading, 16)
+	meters.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for item in [["遇见", collection.seen, SKY], ["收服", collection.lit, MINT], ["进化", collection.evolved, GOLD]]:
+		var column := VBoxContainer.new()
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		column.add_theme_constant_override("separation", 7)
+		meters.add_child(column)
+		var label := _dex_label("%s %d/%d" % [item[0], item[1].size(), collection.total], 16, item[2])
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		column.add_child(label)
+		var bar := _progress_track(column, item[2])
+		bar.max_value = collection.total
+		bar.value = item[1].size()
+	var controls := _dex_band()
+	var tabs := _dex_row(controls, 8)
+	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for i in DEX_FILTERS.size():
+		_dex_chip(tabs, DEX_FILTERS[i], _dex_select.bind(i, dex_species), i == dex_filter)
+
+	if dex_filter == 0 and dex_species.is_empty() and not dex_choose:
+		_dex_goal(collection, controls)
+
+func _dex_match(collection: Dictionary, key: String) -> bool:
+	match dex_filter:
+		1: return not collection.seen.has(key)
+		2: return collection.seen.has(key) and not collection.lit.has(key)
+		3: return collection.lit.has(key)
+	return true
+
+func _dex_portrait(parent: Control, pet: Dictionary, unlocked: bool, top: int, height: int) -> void:
+	var art := TextureRect.new()
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art.texture = pet_texture(pet)
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	parent.add_child(art)
+	art.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	art.offset_top = top
+	art.offset_bottom = top + height
+	if unlocked:
+		_set_pet_contrast(art, pet)
+	else:
+		art.self_modulate = Color("0c1624b5")
+
+func _dex_status(collection: Dictionary, key: String) -> int:
+	if collection.evolved.has(key):
+		return 3
+	if collection.lit.has(key):
+		return 2
+	return 1 if collection.seen.has(key) else 0
+
+func _dex_tile(grid: GridContainer, collection: Dictionary, number: int, key: String, coat: Dictionary) -> void:
+	var status := _dex_status(collection, key)
+	var accent: Color = DEX_INK[status]
+	var sid := key.get_slice(":", 0)
+	var caption := String(coat.name)
+	if dex_species.is_empty():
+		if GameData.COATS[sid].size() == 1:
+			caption = GameData.SPECIES[sid].name
+		elif dex_filter != 0:
+			caption = Journal.title(key)
+	var cell := _dex_label(caption, 16, INK if status else MUTED)
+	cell.set_meta("coat_caption", caption)
+	var frame := _coat_tile(DEX_FILL[status])
+	frame.border_color = accent.darkened(0.54 if status == 0 else 0.32)
+	cell.add_theme_stylebox_override("normal", frame)
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	grid.add_child(cell)
+	var state := _dex_label("%02d   %s" % [number, DEX_STATUS[status]], 16, accent)
+	state.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cell.add_child(state)
+	state.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	state.offset_top = 4
+	var pet: Dictionary = collection.forms.get(key, {"species": key.get_slice(":", 0), "coat": coat.slug, "stage": 1})
+	_dex_portrait(cell, pet, status > 0, 47, 112)
+	var open := TextureButton.new()
+	open.set_meta("coat_key", key)
+	open.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	open.tooltip_text = Journal.title(key)
+	open.pressed.connect(_dex_open.bind(key))
+	cell.add_child(open)
+	open.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+func _dex_tiles(collection: Dictionary) -> void:
+	var groups := {}
+	var number := 0
+	for sid in GameData.COATS:
+		var group: String = sid
+		if dex_species.is_empty():
+			if dex_filter != 0:
+				group = "filtered"
+			elif GameData.COATS[sid].size() == 1:
+				group = "wild"
+		for coat in GameData.COATS[sid]:
+			number += 1
+			var key := "%s:%s" % [sid, coat.slug]
+			if not dex_species.is_empty() and sid != dex_species:
+				continue
+			if not groups.has(group):
+				groups[group] = {"entries": [], "seen": 0, "total": 0}
+			groups[group].total += 1
+			if collection.seen.has(key):
+				groups[group].seen += 1
+			if _dex_match(collection, key):
+				groups[group].entries.append([number, key, coat])
+	var shown := 0
+	for group in groups:
+		var entries: Array = groups[group].entries
+		if entries.is_empty():
+			continue
+		shown += entries.size()
+		if group != "filtered":
+			var title := "水陆空伙伴" if group == "wild" else String(GameData.SPECIES[group].name)
+			dex_body.add_child(_dex_label("%s  ·  遇见 %d/%d" % [title, groups[group].seen, groups[group].total], 18, SKY))
+		var grid := GridContainer.new()
+		grid.add_theme_constant_override("h_separation", 12)
+		grid.add_theme_constant_override("v_separation", 12)
+		dex_body.add_child(grid)
+		for entry in entries:
+			_dex_tile(grid, collection, entry[0], entry[1], entry[2])
+	if shown == 0:
+		var text := "还没有遇见，去野外探索吧。"
+		if dex_filter == 1:
+			text = "这里的花色都遇见了！"
+		elif dex_filter == 2:
+			text = "暂无待收服的伙伴。遇见后会出现在这里。"
+		elif dex_filter == 3:
+			text = "还没有收服，试试样本或照片。"
+		dex_body.add_child(_dex_label(text, 18, MUTED))
+		_dex_chip(dex_body, "查看全部", _dex_select.bind(0, ""))
+
+func _dex_care(id: String) -> void:
+	if State.set_active(id):
+		show_screen("petcare")
+
+func _dex_detail(collection: Dictionary) -> void:
+	var key := dex_entry
+	var sid := key.get_slice(":", 0)
+	var slug := key.get_slice(":", 1)
+	var sp: Dictionary = GameData.SPECIES[sid]
+	var coat := GameData.coat_info(sid, slug)
+	var status := _dex_status(collection, key)
+	var pet: Dictionary = collection.forms.get(key, {"species": sid, "coat": slug})
+	dex_body.add_child(_dex_label(Journal.title(key), 24, GOLD))
+	var forms := _dex_row(dex_body)
+	for stage in [1, 2]:
+		var unlocked := status >= 1 if stage == 1 else status == 3
+		var caption := "初始形态" if stage == 1 else ("成熟形态" if unlocked else "进化后点亮")
+		var label := _dex_label(caption, 16, (MINT if stage == 1 else GOLD) if unlocked else MUTED)
+		var frame := _coat_tile(DEX_FILL[stage if unlocked else 0])
+		frame.content_margin_top = 224
+		label.add_theme_stylebox_override("normal", frame)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		forms.add_child(label)
+		var model := pet.duplicate(true)
+		model.stage = stage
+		_dex_portrait(label, model, unlocked, 12, 204)
+	var first: Dictionary = State.data.get("encounters", {}).get(key, {})
+	var line: String = DEX_STATUS[status]
+	if not first.is_empty():
+		line += "  ·  初遇%s  ·  %s" % [Journal.source_name(first.source), first.date]
+	elif pet.get("met_date", "") != "":
+		line += "  ·  相遇 " + String(pet.met_date)
+	dex_body.add_child(_dex_label(line, 16, DEX_INK[status]))
+	dex_body.add_child(_dex_label(Journal.locations(key), 18, SKY))
+	if collection.available.has(key):
+		_dex_chip(dex_body, "样本相遇", _meet_dex_sample.bind(collection.available[key]), true)
+	if collection.forms.has(key):
+		var action := "去养成" if State.data.get("active_pet") == pet.id else "切换伙伴并养成"
+		_dex_chip(dex_body, action, _dex_care.bind(pet.id), true)
+	elif status < 2:
+		_dex_chip(dex_body, "去拍照收服", show_screen.bind("capture"))
+	if not State.pets().is_empty():
+		_dex_chip(dex_body, "去探索", show_screen.bind("explore"))
+	dex_body.add_child(_dex_label("%s 级  ·  %s系食材  ·  天赋 %s" % [sp.tier, sp.diet, GameData.TALENTS[sp.talent].name], 16, MINT))
+	dex_body.add_child(_dex_label("、".join(coat.features), 16))
+	if status > 0:
+		dex_body.add_child(_dex_label(GameData.talent_desc(String(sp.talent), int(pet.get("stage", 1))), 16, MUTED))
+
+func _refresh_dex(position_y: int = 0) -> void:
 	if dex_body == null:
 		return
 	dex_labels.clear()
 	for ch in dex_body.get_children():
+		dex_body.remove_child(ch)
 		ch.queue_free()
 	var collection := _collection_progress()
-	var dex: Dictionary = collection.lit
-	dex_body.add_child(_dex_label("身边图鉴 · 已点亮 %d / %d 种花色" % [dex.size(), collection.total], 22, Color(1.0, 0.85, 0.4)))
-	var progress := _progress_track(dex_body, MINT)
-	progress.max_value = collection.total
-	progress.value = dex.size()
+	dex_back.text = "← 返回图鉴" if not dex_entry.is_empty() or dex_choose else "← 返回小屋"
+	if not dex_entry.is_empty():
+		_dex_detail(collection)
+	else:
+		_dex_header(collection)
+		_dex_tiles(collection)
+		if dex_filter == 0 and dex_species.is_empty():
+			_dex_roster()
+	_layout_dex()
+	# Wait for the scroll range to reflect this specific set of controls.
+	dex_revision += 1
+	var revision := dex_revision
+	get_tree().process_frame.connect(func() -> void:
+		if revision == dex_revision:
+			dex_scroll.scroll_vertical = position_y, CONNECT_ONE_SHOT)
+
+func _dex_goal(collection: Dictionary, controls: Control) -> void:
 	var sample: Dictionary = collection.next_sample
 	if not sample.is_empty():
-		var species := String(sample["species"])
-		var coat := GameData.coat_info(species, String(sample["coat"]))
-		var next := btn("样本相遇 · %s · %s" % [GameData.SPECIES[species]["name"], coat["name"]], 0)
-		next.pressed.connect(_meet_dex_sample.bind(sample))
+		var text := "样本相遇 · " + Journal.title(Journal.key_for(sample)).get_slice("（", 0)
+		var next := _dex_chip(controls, text, _meet_dex_sample.bind(sample))
 		next.add_theme_color_override("font_color", MINT)
-		dex_body.add_child(next)
 	elif not String(collection.missing_name).is_empty():
 		dex_body.add_child(_dex_label("下次拍照可以找：%s" % collection.missing_name, 18))
-		var capture := btn("去拍照收服", 0)
-		capture.pressed.connect(show_screen.bind("capture"))
-		dex_body.add_child(capture)
+		_dex_chip(controls, "去拍照收服", show_screen.bind("capture"))
 	else:
-		dex_body.add_child(_dex_label("花色已集齐！带伙伴去探索吧。", 18))
-		var explore := btn("去探索", 0)
-		explore.pressed.connect(show_screen.bind("explore"))
-		dex_body.add_child(explore)
-	var lit_cell := _coat_tile(Color("#21463f"))
-	var forms := {}
-	for pet in State.pets():
-		if int(pet.get("stage", 1)) >= 2:
-			forms["%s:%s" % [pet.species, pet.coat]] = pet
-	var open_cell := _coat_tile(Color("#223047"))
-	var legend := HFlowContainer.new()
-	legend.add_theme_constant_override("h_separation", 24)
-	for key in [["✓ 已收服", MINT], ["+ 点花色选样本", SKY] if not sample.is_empty() else ["· 待收服", MUTED]]:
-		var status_key := _dex_label(key[0], 16, key[1])
-		status_key.autowrap_mode = TextServer.AUTOWRAP_OFF
-		legend.add_child(status_key)
-	dex_body.add_child(legend)
-	for sid in GameData.SPECIES.keys():
-		var sp: Dictionary = GameData.SPECIES[sid]
-		dex_body.add_child(_dex_label("%s   /   %s 级" % [String(sp["name"]), String(sp["tier"])], 21, PixelUI.rank_color(sp["tier"])))
-		var grid := GridContainer.new()
-		grid.columns = 4
-		grid.add_theme_constant_override("h_separation", 12)
-		grid.add_theme_constant_override("v_separation", 10)
-		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		for c in GameData.COATS[sid]:
-			var key: String = sid + ":" + String(c["slug"])
-			var cell: Label
-			if dex.has(key):
-				cell = _dex_label("✓  %s" % String(c["name"]), 16, MINT)
-			else:
-				cell = _dex_label("+  %s" % String(c["name"]), 16, SKY) if collection.available.has(key) else _dex_label("·  %s" % String(c["name"]), 16, MUTED)
-			cell.set_meta("coat_caption", cell.text)
-			cell.add_theme_stylebox_override("normal", lit_cell if dex.has(key) else open_cell)
-			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			cell.custom_minimum_size = Vector2(240, 0)
-			cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			grid.add_child(cell)
-			var art := TextureRect.new()
-			art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			art.texture = pet_texture(forms[key]) if forms.has(key) else load_tex(PET_DIR + c["pack"] + ".png")
-			art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			cell.add_child(art)
-			art.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-			art.offset_top = 6
-			art.offset_bottom = 124
-			if not dex.has(key):
-				art.self_modulate = Color(0.96, 0.98, 1.0, 0.94)
-			_set_pet_contrast(art, forms.get(key, {"coat": c["slug"]}))
-			if collection.available.has(key):
-				var meet := TextureButton.new()
-				meet.set_meta("coat_key", key)
-				meet.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-				meet.tooltip_text = "样本相遇 · %s · %s" % [sp["name"], c["name"]]
-				meet.pressed.connect(_meet_dex_sample.bind(collection.available[key]))
-				cell.add_child(meet)
-				meet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		dex_body.add_child(grid)
+		dex_body.add_child(_dex_label("花色已集齐！带伙伴去探索吧。", 18, GOLD))
+		_dex_chip(controls, "去探索", show_screen.bind("explore"))
+
+func _dex_roster() -> void:
 	# 变异专区（无变异时也保留标题，避免标题空许）
 	var vars: Array = []
 	for p in State.pets():
@@ -4328,7 +4595,6 @@ func _refresh_dex() -> void:
 		dex_body.add_child(_dex_label("%s · %s Lv%d · 相遇 %s · 出战 %d 场" % [
 			pet_display_name(p), String(GameData.SPECIES[p["species"]]["name"]), int(p["level"]),
 			String(p.get("met_date", "")), int(p.get("battles", 0))], 16, Color(0.9, 0.93, 1.0)))
-	_layout_dex()
 
 # ================= 生境委托 =================
 var com_body: VBoxContainer
@@ -5044,4 +5310,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if credits_layer and credits_layer.visible:
 		_hide_credits()
+		get_viewport().set_input_as_handled()
+		return
+	if current_screen == "dex":
+		_dex_back()
 		get_viewport().set_input_as_handled()
