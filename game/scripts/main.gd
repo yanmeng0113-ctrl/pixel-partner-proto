@@ -3526,9 +3526,11 @@ func _start_battle(chid: String) -> void:
 	bt_scape = load_tex(BG_DIR + String(ch["bg"]) + ".webp")
 	_fit_arena_art()
 	bt_pet_tex.texture = pet_texture(pet)
-	_set_pet_contrast(bt_pet_tex, pet)
+	# Arena art already has a lit ground plane. Apply personal markings
+	# without the pale backing panel used for dark portraits.
+	Appearance.apply(bt_pet_tex, pet)
 	bt_enemy_tex.texture = load_tex(PET_DIR + String(ecoat["pack"]) + ".png")
-	_set_pet_contrast(bt_enemy_tex, epet)
+	Appearance.apply(bt_enemy_tex, epet)
 	bt_log.add_theme_color_override("font_color", INK)
 	bt_auto_paused = false
 	if bt_end_btn:
@@ -3960,7 +3962,7 @@ func _battle_apply_swap(np: Dictionary) -> void:
 	battle["swap_cd"] = 3
 	if bt_pet_tex:
 		bt_pet_tex.texture = pet_texture(np)
-		_set_pet_contrast(bt_pet_tex, np)
+		Appearance.apply(bt_pet_tex, np)
 	_blog("替换！%s 上场（%s 回到辅助位，保留各自本场状态）。" % [String(np["name"]), String(me_pet["name"])])
 	_battle_sync_ui()
 	_publish_qa_hook()

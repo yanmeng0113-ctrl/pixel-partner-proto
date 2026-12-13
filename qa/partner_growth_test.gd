@@ -129,5 +129,19 @@ func _run() -> void:
 	check(main.battle.result_text.contains("5 个专属位"), "first win reward shown")
 	main.bt_end_btn.pressed.emit()
 	check(main.current_screen == "explore" and not main.area_buttons.field.disabled, "first win opens field")
+	# Dark coats need portrait contrast in care, never a square on the meadow.
+	var black := pet(3, true)
+	black.coat = "black"
+	st.data.pets.append(black)
+	main._start_battle("park")
+	main.bt_timer.stop()
+	main._battle_apply_swap(black)
+	check(main.bt_pet_tex.get_node_or_null("ContrastPlate") == null, "swap keeps the field visible behind black fur")
+	main._battle_flee()
+	st.data.active_pet = black.id
+	main._start_battle("park")
+	main.bt_timer.stop()
+	check(main.battle.me.pet.id == black.id and main.bt_pet_tex.get_node_or_null("ContrastPlate") == null, "dark lead has no card background")
+	main._battle_flee()
 	print("PARTNER_GROWTH_FAIL" if failed else "PARTNER_GROWTH_PASS")
 	quit(1 if failed else 0)
