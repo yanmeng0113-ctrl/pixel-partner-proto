@@ -489,7 +489,8 @@ window.ppBindCamera = function (useFrame) {
 			stop();
 			video.hidden = snap.hidden = true;
 			frame.hidden = use.hidden = retry.hidden = false;
-			status.textContent = '确认后，压缩照片将发给 Kimi 识别。';
+			status.textContent = window.__pp_upload_session?.localOnly
+				? '确认后仅在本机调整花纹。' : '确认后，压缩照片将发给 Kimi 识别。';
 		} catch (_) { reset('拍照失败，请重试或从相册选图。'); }
 	}
 	function confirm() {
