@@ -132,6 +132,12 @@ static func summary(save: Dictionary, pet: Dictionary, now: int) -> String:
 	return "已解锁，回小屋等一等"
 
 static func rules() -> String:
-	return "亲密度达到 %d 或完成 1 场探索战斗，回小屋后就有机会外出。\n从出门起，全家要等 %d 小时才能再次外出。提前回家没有道具。\n食材 %d%%  ·  进化材料 %d%%\n空手回家 %d%%  ·  轻伤 %d%%\n轻伤可免费照料，或等 %d 分恢复。" % [
+	return ("亲密度达到%d或完成1场探索战斗，\n"
+		+ "回小屋后就有机会外出。\n"
+		+ "从出门起，全家要等%d小时。\n"
+		+ "提前回家不会带回道具。\n"
+		+ "食材 %d%%  ·  进化材料 %d%%\n"
+		+ "空手回家 %d%%  ·  轻伤 %d%%\n"
+		+ "轻伤可免费照料，%d分后自动恢复。") % [
 		BOND_MIN, int(COOLDOWN / 3600.0), FOOD_PERCENT, MATERIAL_PERCENT,
 		100 - FOOD_PERCENT - MATERIAL_PERCENT - SCRATCH_PERCENT, SCRATCH_PERCENT, int(REST_SECONDS / 60.0)]
