@@ -3089,8 +3089,6 @@ func _evolve() -> void:
 	pet = State.active_pet()
 	_refresh_top()
 	var unlocked := _growth_reward(before_growth)
-	if not unlocked.is_empty():
-		toast(unlocked, 4.5)
 	# 进化仪式：前后对比卡
 	if care_hero:
 		care_hero.visible = false
@@ -3138,7 +3136,10 @@ func _evolve() -> void:
 	var back := reading_button("返回养成", 160)
 	back.pressed.connect(_refresh_petcare)
 	care_body.add_child(back)
-	toast("进化完成！", 3.0)
+	if unlocked.is_empty():
+		toast("进化完成！", 3.0)
+	else:
+		toast("进化完成！ " + unlocked, 4.5)
 	_publish_qa_hook()
 
 # ================= 探索 =================

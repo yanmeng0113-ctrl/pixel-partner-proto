@@ -67,8 +67,7 @@ func _run() -> void:
 	check(p.legacy and Growth.area_open(p,"forest") and p.used == 14 and p.full and st.pets().size() == 14, "legacy progress retained")
 	check(not st.commit_capture(pet(15)), "no further personal slots over limit")
 	st.data = st.default_data()
-	st.data.pets = [pet(1,true)]
-	st.data.active_pet = "pet_1"
+	check(st.commit_capture(pet(1,true)), "starter sample with evolution materials")
 	var main: Node = load("res://main.tscn").instantiate()
 	root.add_child(main)
 	await process_frame
@@ -79,6 +78,13 @@ func _run() -> void:
 	st.data.battles_won = 1
 	main.show_screen("explore")
 	check(not main.area_buttons.field.disabled and main.area_buttons.forest.disabled, "areas refreshed after win")
+	st.data.battles_won = 3
+	main.show_screen("petcare")
+	main._evolve()
+	await process_frame
+	check(st.active_pet().stage == 2 and main.toast_label.text.contains("7 个专属位") and main.toast_label.text.contains("山林开放"), "evolution announcement retains unlock")
+	main.show_screen("explore")
+	check(not main.area_buttons.forest.disabled, "evolution opens forest")
 	main.show_screen("capture")
 	main._show_growth()
 	await process_frame
