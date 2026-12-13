@@ -123,12 +123,18 @@ func _run() -> void:
 	main._queue_strike(main.bt_enemy_tex, "1")
 	await process_frame
 	await process_frame
-	check(main.combat_motion.is_valid() and main.combat_motion.get_total_elapsed_time() > 0, "strike in progress")
+	check(main.feedback.busy() and main.feedback._motion.get_total_elapsed_time() > 0, "strike in progress")
 	main._battle_aid()
-	check(main.bt_end_btn.visible and main.battle.over and st.data.battles_won == 1, "aid win exposes exit")
+	check(not main.bt_end_btn.visible and main.battle.over and st.data.battles_won == 1, "aid win saves immediately and waits for the impacts")
+	for i in 4:
+		if main.feedback.busy():
+			var beat: Tween = main.feedback._motion
+			beat.custom_step(0.7)
+	check(main.bt_end_btn.visible and main.bt_end_btn.text == "前往郊野田野", "first win offers field only after the final blow")
 	check(main.battle.result_text.contains("5 个专属位"), "first win reward shown")
 	main.bt_end_btn.pressed.emit()
-	check(main.current_screen == "explore" and not main.area_buttons.field.disabled, "first win opens field")
+	check(main.current_screen == "battle" and main.battle.chapter.id == "field", "first win starts field")
+	main._battle_flee()
 	# Dark coats need portrait contrast in care, never a square on the meadow.
 	var black := pet(3, true)
 	black.coat = "black"

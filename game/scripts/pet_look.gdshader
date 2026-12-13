@@ -1,9 +1,11 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-// Only the cottage sets pose uniforms. All static portraits use zero defaults.
+// Animated views set the pose uniforms. Static portraits use zero defaults.
 uniform vec4 tail_tip = vec4(0.0);
 uniform int lids = 0;
+uniform vec4 gesture_zone = vec4(0.0);
+uniform vec2 gesture_shift = vec2(0.0);
 uniform vec4 eyes;
 uniform float ground;
 uniform bool seated_cat;
@@ -25,6 +27,7 @@ vec3 paint(vec3 base, vec4 swatch, float luma, float amount) {
 void fragment() {
 	// Use texture coordinates so the same markings follow facing, bounce and scale.
 	vec2 pos = UV * 256.0;
+	bool moved = false;
 	// A single continuous displacement, never a detached or erased layer.
 	// The 20 px falloffs are wider than the maximum 4 px tip travel.
 	if (tail_tip.w != 0.0 && pos.x > tail_tip.x && pos.y > tail_tip.y && pos.y < tail_tip.z) {
@@ -32,6 +35,15 @@ void fragment() {
 			* smoothstep(tail_tip.y, tail_tip.y + 20.0, pos.y)
 			* (1.0 - smoothstep(tail_tip.z - 30.0, tail_tip.z, pos.y));
 		pos -= vec2(0.8, -0.6) * (tip * tail_tip.w);
+		moved = true;
+	}
+	if (gesture_shift != vec2(0.0)) {
+		vec2 offset = (pos - gesture_zone.xy) / max(gesture_zone.zw, vec2(1.0));
+		float region = 1.0 - smoothstep(0.08, 1.0, length(offset));
+		pos -= gesture_shift * region;
+		moved = moved || region > 0.0;
+	}
+	if (moved) {
 		COLOR = texture(TEXTURE, pos / 256.0);
 	}
 	vec2 pixel = floor(pos) + 0.5;

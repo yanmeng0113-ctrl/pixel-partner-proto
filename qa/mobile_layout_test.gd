@@ -341,6 +341,8 @@ func _check_battle(label: String) -> void:
 	main._battle_sync_ui()
 	_check(not main.bt_aid_btn.disabled, label + " injured solo pet can be healed")
 	main._battle_aid()
+	var feedback: Tween = main.feedback._motion
+	feedback.custom_step(0.7)
 	_check(main.battle.me.hp == main.battle.me.max_hp and main.battle.aid_cd == 4 and main.bt_log.text.contains("回复 1 点生命"), label + " solo aid reports actual heal")
 	for button in [main.bt_aid_btn, main.bt_swap_btn, main.bt_flee_btn, main.bt_pause_btn]:
 		_on_screen(button, label + " active battle " + button.text)
@@ -379,8 +381,9 @@ func _check_battle_save_boundary() -> void:
 	_check(main.bt_review.text == "返回战果" and main.bt_history.visible, "open battle report after a victory")
 	main.bt_review.pressed.emit()
 	_check(main.bt_log.text == main.battle.result_text and not main.bt_history.visible, "return to compact rewards")
+	var exit_label: String = main.bt_end_btn.text
 	main._battle_win()
-	_check(S().data == rolled and main.bt_end_btn.text == "返回探索", "completed battle cannot reward twice")
+	_check(S().data == rolled and main.bt_end_btn.text == exit_label, "completed battle cannot reward twice")
 	main.bt_end_btn.pressed.emit()
 	main._start_battle("park")
 	main._on_import_web_file_text(JSON.stringify(S().export_bundle()))
@@ -665,7 +668,6 @@ func _check_soundscape() -> void:
 	_check(pet.asleep and pet.pose.get_shader_parameter("lids") == 1, "night sleep")
 	pet.greet()
 	_check(not pet.asleep and pet.pose.get_shader_parameter("lids") == 2, "greeting wakes a sleeping pet")
-	pet.resume()
 	for i in range(1, 7):
 		sound.change("weather")
 		_check(sound.weather == i % 6, "weather cycles without losing automatic mode")

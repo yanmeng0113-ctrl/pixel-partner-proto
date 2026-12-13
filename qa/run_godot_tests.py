@@ -33,6 +33,7 @@ GODOT_SHA512 = (
     "3920a0f3012882dd4bbde83028a67549825794e2d2c3cf76eba7918b71370e"
 )
 TESTS = {
+    "battle_feedback_test": "BATTLE_FEEDBACK_PASS",
     "pet_outing_test": "PET_OUTING_PASS",
     "field_journal_test": "FIELD_JOURNAL_PASS",
     "wild_match_test": "WILD_MATCH_PASS",
@@ -51,6 +52,7 @@ TESTS = {
     "partner_growth_test": "PARTNER_GROWTH_PASS",
 }
 TEST_SUPPORT = {
+    "battle_feedback_test": ["battle_feedback_main.gd"],
     "wild_match_test": ["wild_match_main.gd"],
     "save_transaction_test": ["save_transaction_main.gd"],
     "import_session_boundary_test": ["import_session_boundary_main.gd"],

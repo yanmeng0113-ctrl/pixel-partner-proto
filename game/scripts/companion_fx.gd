@@ -13,6 +13,10 @@ var symbol: Texture2D
 var caption := ""
 var tint := Color.WHITE
 var count := 0
+var reduced := false
+var combat := false
+var strong := false
+var direction := 1.0
 
 static func _attach(host: Control):
 	var layer = new()
@@ -23,11 +27,19 @@ static func _attach(host: Control):
 	layer._sync_visibility()
 	return layer
 
-static func scenery(host: Control, kind: String):
+static func scenery(host: Control, kind: String, quiet := false):
 	var layer = _attach(host)
 	layer.landscape = kind
 	layer.add_to_group("outdoor_layers")
+	layer.set_reduced_motion(quiet)
 	return layer
+
+func set_reduced_motion(value: bool) -> void:
+	reduced = value
+	if value:
+		elapsed = 0.0
+	_sync_visibility()
+	queue_redraw()
 
 func set_weather(value: int) -> void:
 	weather = value
@@ -42,14 +54,34 @@ static func action(host: Control, kind: String) -> void:
 	layer.z_index = 1
 	layer.duration = 0.48 if kind != "win" else 1.4
 
-static func burst(host: Control, icon: Texture2D, color: Color, amount := 12, text := "") -> void:
+static func combat_hit(host: Control, kind: String, text: String, color: Color, facing: float, heavy: bool, quiet: bool) -> void:
+	if not host.is_visible_in_tree():
+		return
+	for child in host.get_children():
+		if child.is_in_group("combat_impact"):
+			child.caption = ""
+			child.queue_redraw()
+	var layer = _attach(host)
+	layer.add_to_group("combat_impact")
+	layer.combat = true
+	layer.skill = kind
+	layer.caption = text
+	layer.tint = color
+	layer.direction = facing
+	layer.strong = heavy
+	layer.reduced = quiet
+	layer.duration = 0.72 if kind != "win" else 0.92
+	layer.z_index = 3
+
+static func burst(host: Control, icon: Texture2D, color: Color, amount := 12, text := "", quiet := false) -> void:
 	if not is_instance_valid(host) or not host.is_visible_in_tree():
 		return
 	var layer = _attach(host)
 	layer.symbol = icon
 	layer.tint = color
 	layer.caption = text
-	layer.count = amount
+	layer.count = 1 if quiet else amount
+	layer.reduced = quiet
 	layer.z_index = 2
 	layer.duration = 0.83 if not text.is_empty() else 1.14
 
@@ -66,7 +98,7 @@ static func snack(host: Control, food: Texture2D, love: Texture2D) -> void:
 
 func _sync_visibility() -> void:
 	var active := is_visible_in_tree()
-	set_process(active and (not is_in_group("outdoor_layers") or weather != 1))
+	set_process(active and (not is_in_group("outdoor_layers") or (weather != 1 and not reduced)))
 	if not active and duration > 0.0:
 		queue_free()
 
@@ -84,7 +116,9 @@ func _draw() -> void:
 	if size.x <= 1.0 or size.y <= 1.0:
 		return
 	var t := clampf(elapsed / maxf(duration, 0.01), 0, 1)
-	if not skill.is_empty():
+	if combat:
+		_draw_impact(t)
+	elif not skill.is_empty():
 		_draw_skill(t)
 	elif landscape == "snack":
 		var side := minf(size.x, size.y) * (0.34 - t * 0.16)
@@ -186,7 +220,10 @@ func _draw_burst(t: float) -> void:
 		var angle := TAU * i / count + 0.23
 		var dir := Vector2.from_angle(angle)
 		var center := size * 0.5 + dir * radius * (0.28 + 0.83 * (1.0 - pow(1.0 - t, 3.0)))
-		center.y += 22.0 * t * t - 15.0 * t
+		if reduced:
+			center = size * Vector2(0.78, 0.26)
+		else:
+			center.y += 22.0 * t * t - 15.0 * t
 		var side := clampf(radius * 0.23, 14, 33) * (1.0 if i % 2 == 0 else 0.68)
 		if symbol:
 			draw_texture_rect(symbol, Rect2(center - Vector2.ONE * side / 2, Vector2.ONE * side), false, Color(1, 1, 1, fade))
@@ -198,3 +235,50 @@ func _draw_burst(t: float) -> void:
 		var px := clampi(int(size.y * 0.24), 26, 46)
 		draw_string_outline(font, start, caption, HORIZONTAL_ALIGNMENT_CENTER, size.x, px, 9, Color(0.04, 0.08, 0.14, fade))
 		draw_string(font, start, caption, HORIZONTAL_ALIGNMENT_CENTER, size.x, px, Color(tint, fade))
+
+func _draw_impact(t: float) -> void:
+	var span := minf(size.x, size.y)
+	var centre := size * Vector2(0.5, 0.52)
+	var fade := 1.0 - smoothstep(0.43, 1.0, t)
+	var ink := Color(0.10, 0.12, 0.20, fade)
+	var light := Color(tint, fade)
+	if reduced:
+		# Keep shape, colour and the number, with no moving sparks or bright wash.
+		if skill in ["heal", "win", "guard"]:
+			draw_arc(centre, span * 0.31, 0, TAU, 16, light, 3)
+	elif t < 0.72:
+		match skill:
+			"heal", "guard", "dodge", "win":
+				_draw_skill(t)
+			_:
+				_draw_contact(centre, span, t, ink, light)
+	if caption.is_empty():
+		return
+	var top := clampf(size.y * 0.22, 20.0, 35.0)
+	var lift := 0.0 if reduced else 16.0 * (1.0 - pow(1.0 - t, 3.0))
+	var point := Vector2(-size.x * 0.18, top - lift)
+	var width := size.x * 1.36
+	var px := clampi(ceili(size.y * 0.24), 27, 43)
+	var font := get_theme_default_font()
+	draw_string_outline(font, point, caption, HORIZONTAL_ALIGNMENT_CENTER, width, px, 8, ink)
+	draw_string(font, point, caption, HORIZONTAL_ALIGNMENT_CENTER, width, px, light)
+
+func _draw_contact(centre: Vector2, span: float, t: float, ink: Color, light: Color) -> void:
+	var reach := span * (0.36 if strong else 0.26)
+	var stroke := 7.0 if strong else 4.0
+	for slash in (2 if strong else 1):
+		var p := centre + Vector2(direction * (t * reach * 0.45 + slash * reach * 0.54), -slash * 7.0)
+		var points := PackedVector2Array([
+			p + Vector2(-direction * reach, reach * 0.60),
+			p + Vector2(-direction * reach * 0.08, reach * 0.12),
+			p + Vector2(direction * reach, -reach * 0.82),
+		])
+		draw_polyline(points, ink, stroke + 3.0)
+		draw_polyline(points, light, stroke)
+	var rays := 7 if strong else 4
+	for i in rays:
+		var axis := Vector2.from_angle(float(i) * TAU / rays + 0.54)
+		var distance := reach * (0.53 + 2.15 * t)
+		var dot_size := 5 if strong else 3
+		var point := (centre + axis * distance).round()
+		draw_rect(Rect2(point, Vector2(dot_size * 2, dot_size)), light)
