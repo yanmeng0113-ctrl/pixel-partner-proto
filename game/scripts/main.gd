@@ -14,9 +14,13 @@ const Pattern = preload("res://scripts/photo_pattern.gd")
 const PatternEditor = preload("res://scripts/pattern_editor.gd")
 const Soundscape = preload("res://scripts/soundscape.gd")
 const CompanionLife = preload("res://scripts/companion_life.gd")
+const BattleFeedback = preload("res://scripts/battle_feedback.gd")
 var sound := Soundscape.new()
 var life: CompanionLife
 var battle_sky: Control
+var feedback: BattleFeedback
+var reduced_motion := false
+var motion_button: Button
 var sky_label: Label
 var sky_hint: Tween
 var pattern_editor: ColorRect
@@ -110,6 +114,7 @@ func _ready() -> void:
 		th.default_font = font_res
 		th.default_font_size = 20
 		theme = th
+	_load_motion_preference()
 	_build_chrome()
 	_build_home()
 	# 图鉴和委托可以先于收服页打开，共享的样本索引独立于页面。
@@ -356,8 +361,8 @@ func show_screen(name: String) -> void:
 	if not screens.has(name):
 		return
 	var prev := current_screen
-	if prev == "home" and name != prev:
-		_stop_home_float()
+	if prev == "home" and name != prev and life:
+		life.rest()
 	for k in screens.keys():
 		screens[k].visible = (k == name)
 	current_screen = name
@@ -369,6 +374,8 @@ func show_screen(name: String) -> void:
 		_cap_abort_session(false)
 	if prev == "battle" and name != "battle":
 		bt_timer.stop()
+		if bt_save_check:
+			bt_save_check.stop()
 		_stop_combat_motion()
 		_battle_hide_swap_picker()
 		battle = {}
@@ -601,7 +608,6 @@ var home_roster: VBoxContainer
 var home_commission_tip: Label
 var home_goals: HFlowContainer
 var home_dex_button: Button
-var home_float_tween: Tween
 var home_scene: TextureRect
 var home_shortcuts: GridContainer
 var home_capture: Button
@@ -673,7 +679,7 @@ func _build_home() -> void:
 	home_scene.clip_contents = true
 	home_scene.mouse_filter = Control.MOUSE_FILTER_PASS
 	stage_v.add_child(home_scene)
-	var room_fx = Fx.scenery(home_scene, "room")
+	var room_fx = Fx.scenery(home_scene, "room", reduced_motion)
 	home_pet_tex = TextureRect.new()
 	home_pet_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	home_pet_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -697,6 +703,7 @@ func _build_home() -> void:
 	home_scene.add_child(home_light)
 	life = CompanionLife.new()
 	home_pet_tex.add_child(life)
+	life.set_reduced_motion(reduced_motion)
 	_build_outing()
 	sound.home_weather = btn("")
 	var sky_button := sound.home_weather
@@ -1086,7 +1093,7 @@ func _layout_battle() -> void:
 	var compact := _portrait_mode or size.x - 80.0 < 800.0
 	# 两只伙伴等比例缩小到原高度的约 75%，左右共用同一条基线。
 	var height := size.y * reading_scale
-	var summary: bool = battle.get("over", false) and not battle.has("settlement")
+	var summary := _battle_result_ready()
 	var split := not compact and (height < 760.0 if summary else height < 560.0 and size.x * reading_scale >= 640.0)
 	# 短屏结算给战果留出空间，横屏让路遇伙伴和奖励并排。
 	bt_hud.visible = not (summary and height < 360.0)
@@ -1098,7 +1105,7 @@ func _layout_battle() -> void:
 	bt_board.size_flags_vertical = Control.SIZE_EXPAND_FILL if split else Control.SIZE_FILL
 	bt_bg.size_flags_vertical = Control.SIZE_EXPAND_FILL if split else Control.SIZE_FILL
 	var side := 120.0 if compact else (134.0 if split else 158.0)
-	bt_actions.columns = 2 if compact or battle.get("over", false) else 4
+	bt_actions.columns = 2 if compact or _battle_result_visible() else 4
 	if bt_medal:
 		bt_medal.visible = bt_medal.texture != null and (size.y * reading_scale >= 620.0 or battle.has("visitor"))
 	bt_bg.custom_minimum_size.y = clampf(size.y * 0.30, 264.0, 465.0) if compact else (180.0 if split else 212.0)
@@ -1106,7 +1113,7 @@ func _layout_battle() -> void:
 		# 为顶栏、血条、路遇图、五行奖励、按钮和网页底栏留出空间。
 		bt_bg.custom_minimum_size.y = clampf((height - 520.0) / reading_scale, 180.0, bt_bg.custom_minimum_size.y)
 	for picture in [bt_enemy_tex, bt_pet_tex]:
-		picture.custom_minimum_size = Vector2(side, side)
+		picture.get_parent().custom_minimum_size = Vector2(side, side)
 	_battle_fit_log()
 	bt_content_scroll.get_parent().offset_right = -40
 	bt_content_scroll.get_parent().offset_bottom = -ceilf(64.0 / reading_scale) if _portrait_mode or OS.has_feature("web") else -16.0
@@ -1322,8 +1329,6 @@ func _refresh_home() -> void:
 				home_scroll.scroll_vertical = 0
 			_publish_qa_hook())
 		home_pet_row.add_child(b)
-	_stop_home_float()
-	_idle_pet()
 	outing_slot.hide()
 	home_pet_tex.show()
 	if pet.is_empty():
@@ -1347,39 +1352,12 @@ func _refresh_home() -> void:
 		"二段·成熟形" if int(pet["stage"]) >= 2 else "一段·本真形"]
 	_update_outing_view(_outing_now())
 
-func _idle_pet() -> void:
-	life.resume()
-
-func _hop(height: float) -> void:
-	# 锚点随窗口变化，只移动上下边距，保持原画比例。
-	for lift in [true, false]:
-		var y := -height if lift else 0.0
-		var ease := Tween.EASE_OUT if lift else Tween.EASE_IN
-		home_float_tween.tween_property(home_pet_tex, "offset_top", y, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(ease)
-		home_float_tween.parallel().tween_property(home_pet_tex, "offset_bottom", y, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(ease)
-
 func _pet_greeting(event: InputEvent) -> void:
-	if outing_slot.visible:
+	if outing_slot.visible or not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed):
 		return
-	if not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed):
-		return
-	_stop_home_float()
 	life.greet()
 	sound.cue("hello")
-	Fx.burst(home_pet_tex, icon_tex("ic-06"), CORAL, 6)
-	home_float_tween = home_scene.create_tween()
-	_hop(34.0)
-	home_float_tween.tween_callback(_idle_pet)
-
-func _stop_home_float() -> void:
-	if home_float_tween != null:
-		home_float_tween.kill()
-		home_float_tween = null
-	if life:
-		life.rest()
-	if home_pet_tex != null:
-		home_pet_tex.offset_top = 0
-		home_pet_tex.offset_bottom = 0
+	Fx.burst(home_pet_tex, icon_tex("ic-06"), CORAL, 6, "", reduced_motion)
 
 # ================= 收服 =================
 var cap_stage: VBoxContainer
@@ -3270,7 +3248,10 @@ func _feed(fkey: String) -> void:
 	if not previously_unlocked and Outing.unlocked(pet):
 		msgs.append("已解锁外出！")
 	sound.cue("feed")
-	Fx.snack(care_hero_tex, icon_tex(GameData.FOODS[fkey]["icon"]), icon_tex("ic-06"))
+	if reduced_motion:
+		Fx.burst(care_hero_tex, icon_tex("ic-06"), CORAL, 1, "", true)
+	else:
+		Fx.snack(care_hero_tex, icon_tex(GameData.FOODS[fkey]["icon"]), icon_tex("ic-06"))
 	toast(("喂对了食性，它吃得很香！" if right else "它勉强吃了下去（食性不对）。") + " 亲密度+%d 经验+%d %s" % [bond_gain, xp_gain, " ".join(msgs)], 3.2)
 
 func _learn(sid: String) -> void:
@@ -3440,7 +3421,7 @@ func _build_explore() -> void:
 		view.clip_contents = true
 		view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pv.add_child(view)
-		Fx.scenery(view, ch["bg"])
+		Fx.scenery(view, ch["bg"], reduced_motion)
 		Detail.add_to(view, Detail.Kind.ROOM)
 		var title := reading_label("", 21, SKY)
 		area_titles[ch.id] = title
@@ -3482,6 +3463,8 @@ var bt_actions: GridContainer
 var bt_status: Label
 var bt_log_scroll: ScrollContainer
 var bt_end_btn: Button
+var bt_save_check: Timer
+var bt_confirmation := ""
 var bt_aid_btn: Button
 var bt_swap_btn: Button
 var bt_flee_btn: Button
@@ -3596,7 +3579,7 @@ func _build_battle() -> void:
 	bt_bg.resized.connect(_fit_arena_art)
 	bt_bg.custom_minimum_size.y = 212
 	bt_board.add_child(bt_bg)
-	battle_sky = Fx.scenery(bt_bg, "BG-01")
+	battle_sky = Fx.scenery(bt_bg, "BG-01", reduced_motion)
 	var arena := HBoxContainer.new()
 	arena.add_theme_constant_override("separation", 12)
 	bt_bg.add_child(arena)
@@ -3610,12 +3593,25 @@ func _build_battle() -> void:
 		arena.add_child(slot)
 		sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		sprite.custom_minimum_size = Vector2(120, 120)
-		# 原画均朝左。镜像左侧出战位，替换伙伴时仍与右侧对手相向。
+		var footing := Control.new()
+		footing.custom_minimum_size = Vector2(120, 120)
+		slot.add_child(footing)
+		# A fixed footprint keeps both sprites on the same baseline during reflow.
+		footing.add_child(sprite)
+		sprite.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		sprite.flip_h = sprite == bt_pet_tex
-		slot.add_child(sprite)
 		Detail.add_to(sprite, Detail.Kind.SHADE)
+		var pose := CompanionLife.new()
+		pose.name = "Pose"
+		pose.arena = true
+		pose.phase = 0.9 if sprite == bt_pet_tex else 2.2
+		sprite.add_child(pose)
+		pose.set_reduced_motion(reduced_motion)
 	Detail.add_to(bt_bg, Detail.Kind.ARENA)
+	feedback = BattleFeedback.new(bt_bg, bt_pet_tex, bt_enemy_tex, sound.cue)
+	feedback.reduced = reduced_motion
+	feedback.impact.connect(_show_battle_hp)
+	feedback.finished.connect(_on_battle_feedback_finished)
 	# 日志：可滚动，结算/掉落行始终能看到；高度随剩余空间伸展，但不侵占底部操作区
 	bt_status = reading_label("", 18, SKY)
 	bt_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -3690,13 +3686,12 @@ func _build_battle() -> void:
 	_style_capture_action(bt_end_btn)
 	bt_end_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bt_end_btn.visible = false
-	bt_end_btn.pressed.connect(func() -> void:
-		if battle.has("settlement"):
-			_commit_battle_result()
-			return
-		bt_end_btn.visible = false
-		show_screen("explore"))
+	bt_end_btn.pressed.connect(_continue_from_battle)
 	orow.add_child(bt_end_btn)
+	bt_save_check = Timer.new()
+	bt_save_check.wait_time = 0.20
+	bt_save_check.timeout.connect(_check_battle_save)
+	add_child(bt_save_check)
 	bt_timer = Timer.new()
 	bt_timer.wait_time = 1.85
 	bt_timer.timeout.connect(_battle_round)
@@ -3733,18 +3728,17 @@ func _start_battle(chid: String) -> void:
 		return
 	# 组装首回合数据时已需访问战斗控件，不能等到 show_screen。
 	_ensure_screen("battle")
+	_stop_combat_motion()
+	bt_save_check.stop()
+	bt_confirmation = ""
 	_prepare_encounter(ch, pet, _partner_pets(String(pet["id"])), State.data)
 	var epet: Dictionary = battle.foe.pet
 	var ecoat := GameData.coat_info(epet.species, epet.coat)
 	battle_sky.set("landscape", String(ch["bg"]))
 	bt_scape = load_tex(BG_DIR + String(ch["bg"]) + ".webp")
 	_fit_arena_art()
-	bt_pet_tex.texture = pet_texture(pet)
-	# Arena art already has a lit ground plane. Apply personal markings
-	# without the pale backing panel used for dark portraits.
-	Appearance.apply(bt_pet_tex, pet)
-	bt_enemy_tex.texture = load_tex(PET_DIR + String(ecoat["pack"]) + ".png")
-	Appearance.apply(bt_enemy_tex, epet)
+	_bind_fighter(bt_pet_tex, pet_texture(pet), pet)
+	_bind_fighter(bt_enemy_tex, load_tex(PET_DIR + String(ecoat["pack"]) + ".png"), epet)
 	bt_log.add_theme_color_override("font_color", INK)
 	bt_auto_paused = false
 	if bt_end_btn:
@@ -3806,6 +3800,32 @@ func _partner_pets(exclude_id: String) -> Array:
 			out.append(p)
 	return out
 
+func _bind_fighter(sprite: TextureRect, art: Texture2D, pet: Dictionary) -> void:
+	sprite.texture = art
+	# The arena already has a lit ground plane. Keep the original alpha and coat.
+	Appearance.apply(sprite, pet)
+	sprite.get_node("Pose").bind_art()
+
+func _battle_result_visible() -> bool:
+	return battle.get("over", false) and (feedback == null or not feedback.busy())
+
+func _battle_result_ready() -> bool:
+	return _battle_result_visible() and not battle.has("settlement") and bt_confirmation in ["", "saved"]
+
+func _hp_snapshot(combatant: Dictionary) -> Vector3i:
+	return Vector3i(combatant.hp, combatant.max_hp, combatant.shield)
+
+func _show_battle_hp(target: TextureRect, hp: Vector3i) -> void:
+	var friendly := target == bt_pet_tex
+	var track := bt_pet_hp if friendly else bt_enemy_hp
+	var label := bt_pet_hp_lbl if friendly else bt_enemy_hp_lbl
+	track.max_value = hp.y
+	track.value = hp.x
+	target.get_node("Pose").set_exhausted(hp.x <= 0)
+	label.text = "HP %d / %d" % [hp.x, hp.y]
+	if hp.z > 0:
+		label.text += "   护盾 %d" % hp.z
+
 func _battle_sync_ui() -> void:
 	if battle.is_empty():
 		return
@@ -3815,51 +3835,46 @@ func _battle_sync_ui() -> void:
 	var foe: Dictionary = battle["foe"]
 	bt_pet_name.text = "Lv%d  %s" % [int(me["pet"]["level"]), String(me["name"])]
 	bt_enemy_name.text = "%s%s  Lv%d" % [foe.get("temper", "野生"), GameData.SPECIES[foe.pet.species].name, foe.pet.level]
-	bt_pet_hp.max_value = me["max_hp"]
-	bt_pet_hp.value = me["hp"]
-	bt_enemy_hp.max_value = foe["max_hp"]
-	bt_enemy_hp.value = foe["hp"]
-	if bt_pet_hp_lbl:
-		bt_pet_hp_lbl.text = "HP %d / %d" % [int(me["hp"]), int(me["max_hp"])]
-		if int(me["shield"]) > 0:
-			bt_pet_hp_lbl.text += "   护盾 %d" % int(me["shield"])
-	if bt_enemy_hp_lbl:
-		bt_enemy_hp_lbl.text = "HP %d / %d" % [int(foe["hp"]), int(foe["max_hp"])]
-		if int(foe["shield"]) > 0:
-			bt_enemy_hp_lbl.text += "   护盾 %d" % int(foe["shield"])
-	var summary: bool = battle.get("over", false) and not battle.has("settlement") and battle.has("result_text")
+	if feedback == null or not feedback.busy():
+		_show_battle_hp(bt_pet_tex, _hp_snapshot(me))
+		_show_battle_hp(bt_enemy_tex, _hp_snapshot(foe))
+	var ended := _battle_result_visible()
+	var summary := _battle_result_ready() and battle.has("result_text")
 	var review: bool = summary and battle.get("review", false)
-	bt_review.visible = summary
-	bt_review.text = "返回战果" if review else "查看战报"
-	var result := summary and not review
-	var opening := not summary and bt_log_lines.size() == 1
-	bt_medal.texture = null
-	var plate := bt_medal.get_node_or_null("ContrastPlate")
-	if plate:
-		plate.hide()
-	if result and battle.has("visitor"):
-		var key := String(battle.visitor)
-		var coat := GameData.coat_info(key.get_slice(":", 0), key.get_slice(":", 1))
-		bt_medal.texture = load_tex(PET_DIR + coat.pack + ".png")
-		_set_pet_contrast(bt_medal, {"coat": coat.slug})
-	elif result or opening:
-		bt_medal.texture = icon_tex("nav-02" if opening else ("nav-07" if battle.get("victory", false) else "ic-06"))
-	bt_history.visible = not result and bt_log_lines.size() > 1
-	bt_history.text = "\n".join(bt_log_lines.slice(0, -1)) if bt_history.visible else ""
-	bt_log.text = String(battle.result_text) if result else String(bt_log_lines.back()) if not bt_log_lines.is_empty() else ""
-	bt_log.add_theme_color_override("font_color", INK if result else bt_last_color)
-	bt_log.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if result or opening else HORIZONTAL_ALIGNMENT_LEFT
-	_layout_battle()
-	call_deferred("_battle_scroll_log")
+	if feedback == null or not feedback.busy():
+		bt_review.visible = summary
+		bt_review.text = "返回战果" if review else "查看战报"
+		var result := summary and not review
+		var opening := not summary and bt_log_lines.size() == 1
+		bt_medal.texture = null
+		var plate := bt_medal.get_node_or_null("ContrastPlate")
+		if plate:
+			plate.hide()
+		if result and battle.has("visitor"):
+			var key := String(battle.visitor)
+			var coat := GameData.coat_info(key.get_slice(":", 0), key.get_slice(":", 1))
+			bt_medal.texture = load_tex(PET_DIR + coat.pack + ".png")
+			_set_pet_contrast(bt_medal, {"coat": coat.slug})
+		elif result or opening:
+			bt_medal.texture = icon_tex("nav-02" if opening else ("nav-07" if battle.get("victory", false) else "ic-06"))
+		bt_history.visible = not result and bt_log_lines.size() > 1
+		bt_history.text = "\n".join(bt_log_lines.slice(0, -1)) if bt_history.visible else ""
+		bt_log.text = String(battle.result_text) if result else String(bt_log_lines.back()) if not bt_log_lines.is_empty() else ""
+		bt_log.add_theme_color_override("font_color", INK if result else bt_last_color)
+		bt_log.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if result or opening else HORIZONTAL_ALIGNMENT_LEFT
+		_layout_battle()
+		call_deferred("_battle_scroll_log")
 	var over: bool = bool(battle.get("over", false))
 	for button in [bt_pause_btn, bt_flee_btn, bt_swap_btn, bt_aid_btn]:
-		button.visible = not over
+		button.visible = not ended
 	var headline := "已暂停" if bt_auto_paused else "自动战斗"
 	var accent := GOLD if bt_auto_paused else SKY
-	if battle.has("settlement"):
-		headline = "保存失败 · 请重试保存"
+	if ended and (battle.has("settlement") or bt_confirmation == "unconfirmed"):
+		headline = "保存未确认 · 请重试保存" if bt_confirmation == "unconfirmed" else "保存失败 · 请重试保存"
 		accent = CORAL
-	elif over:
+	elif ended and bt_confirmation in ["pending", "recheck-queued"]:
+		headline = "正在核对存档…"
+	elif ended:
 		headline = "胜利" if battle.get("victory", false) else "战败"
 		accent = GOLD if battle.get("victory", false) else CORAL
 	var round_text := "%d 回合" % int(battle.get("round", 0)) if battle.get("round", 0) else "准备中"
@@ -3886,6 +3901,7 @@ func _battle_sync_ui() -> void:
 	if bt_pause_btn:
 		bt_pause_btn.disabled = over
 		bt_pause_btn.text = "继续自动" if bt_auto_paused and not over else "暂停自动"
+	_sync_battle_end_button(ended)
 
 func _blog(line: String, color := INK) -> void:
 	bt_log_lines.append(line)
@@ -3971,54 +3987,53 @@ func _deal_damage(def: Dictionary, dmg: int) -> int:
 	def["hp"] = int(def["hp"]) - lost
 	return lost
 
-var combat_motion: Tween
-
 func _stop_combat_motion() -> void:
-	if combat_motion:
-		combat_motion.kill()
-		combat_motion = null
-	for sprite in [bt_pet_tex, bt_enemy_tex]:
-		sprite.self_modulate = Color.WHITE
-		sprite.get_parent().queue_sort()
+	if feedback:
+		feedback.clear()
 
 func _battle_fx(target: TextureRect, kind: String) -> void:
-	Fx.action(target, kind)
+	if reduced_motion:
+		Fx.combat_hit(target.get_parent(), kind, "", MINT if kind == "heal" else SKY, 1.0, false, true)
+	else:
+		Fx.action(target, kind)
 	match kind:
 		"guard": sound.cue("shield")
 		"crit", "boost": sound.cue("hit")
 		_: sound.cue(kind)
 
-func _prepare_combat_motion() -> void:
-	# Build a sequence within one tick. Aid and save retries can resolve a
-	# victory during an earlier strike, when the Tween no longer accepts steps.
-	if combat_motion != null and combat_motion.is_valid() and combat_motion.get_total_elapsed_time() > 0.0:
-		_stop_combat_motion()
-	if combat_motion == null or not combat_motion.is_valid():
-		combat_motion = bt_content.create_tween()
+func _queue_battle_impact(target: TextureRect, caption: String, kind: String, wide: bool, color: Color, helper: Dictionary = {}) -> void:
+	if not feedback:
+		return
+	var defender: Dictionary = battle.me if target == bt_pet_tex else battle.foe
+	var beat := {"target": target, "caption": caption, "kind": kind, "strong": wide,
+		"color": color, "hp": _hp_snapshot(defender)}
+	if not helper.is_empty():
+		beat["support"] = helper
+		beat["art"] = pet_texture(helper)
+	feedback.play(beat)
 
 func _queue_strike(target: TextureRect, caption: String, critical := false, kind := "hit") -> void:
-	# 同一轮的双方依次播放动作，数值与回合计时仍由战斗逻辑决定。
-	_prepare_combat_motion()
-	var attacker := bt_pet_tex if target == bt_enemy_tex else bt_enemy_tex
-	var direction := Vector2.RIGHT if target == bt_enemy_tex else Vector2.LEFT
-	var lunge := direction * (36 if kind == "bite" else 24)
-	var recoil := direction * (15 if critical else 10)
-	if kind == "guard":
-		recoil *= 0.35
-	elif kind == "dodge":
-		recoil = direction * 19 + Vector2.UP * 16
-	var tint := Color("aff9ff") if kind in ["guard", "dodge"] else Color("ffb69f")
-	var color := GOLD if critical else (CORAL if target == bt_pet_tex else INK)
-	combat_motion.tween_property(attacker, "position", lunge, 0.12).as_relative().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	combat_motion.tween_callback(_battle_fx.bind(target, "crit" if critical and kind == "hit" else kind))
-	combat_motion.tween_callback(Fx.burst.bind(target, null, color, 9 if critical else 5, caption))
-	combat_motion.tween_property(target, "position", recoil, 0.07).as_relative()
-	combat_motion.parallel().tween_property(target, "self_modulate", tint, 0.06)
-	combat_motion.tween_property(target, "position", -recoil, 0.14).as_relative()
-	combat_motion.parallel().tween_property(target, "self_modulate", Color.WHITE, 0.12)
-	combat_motion.parallel().tween_property(attacker, "position", -lunge, 0.14).as_relative()
-	combat_motion.tween_callback(target.get_parent().queue_sort)
-	combat_motion.tween_callback(attacker.get_parent().queue_sort)
+	var tint := GOLD if critical or kind == "bite" else (CORAL if target == bt_pet_tex else INK)
+	if kind in ["guard", "dodge"]:
+		tint = SKY
+	_queue_battle_impact(target, caption, kind, critical or kind == "bite", tint)
+
+func _queue_heal(target: TextureRect, points: int, helper: Dictionary = {}) -> void:
+	_queue_battle_impact(target, "+%d" % points, "heal", false, MINT, helper)
+
+func _on_battle_feedback_finished() -> void:
+	if current_screen != "battle" or battle.is_empty():
+		return
+	if battle.get("over", false):
+		_refresh_battle_result()
+	else:
+		_battle_sync_ui()
+
+func _show_victory_effect() -> void:
+	if not _battle_result_ready() or not battle.get("victory", false) or battle.get("victory_fx", false):
+		return
+	battle["victory_fx"] = true
+	_battle_fx(bt_pet_tex, "win")
 
 func _apply_hit(att: Dictionary, def: Dictionary, tex: TextureRect, bite := false) -> void:
 	var r := _dmg_calc(att, def)
@@ -4043,7 +4058,7 @@ func _apply_hit(att: Dictionary, def: Dictionary, tex: TextureRect, bite := fals
 			if not bool(r2["miss"]):
 				var d2: int = int(round(float(r2["dmg"]) * 0.6))
 				d2 = _deal_damage(def, d2)
-				_queue_strike(tex, ("-%d" % d2) if d2 > 0 else "护盾")
+				_queue_strike(tex, ("-%d" % d2) if d2 > 0 else "护盾", false, "hit" if d2 > 0 else "guard")
 				_blog("连击！追加一击 %d 点。" % d2, GOLD)
 
 func _battle_round() -> void:
@@ -4063,7 +4078,7 @@ func _battle_round() -> void:
 			var heal: int = int(round(float(c["max_hp"]) * 0.25))
 			c["hp"] = mini(int(c["max_hp"]), int(c["hp"]) + heal)
 			c["heal_cd"] = 4
-			_battle_fx(bt_enemy_tex if c["is_enemy"] else bt_pet_tex, "heal")
+			_queue_heal(bt_enemy_tex if c["is_enemy"] else bt_pet_tex, heal)
 			_blog("%s 的治愈术发动，回复 %d 点生命。" % [String(c["name"]), heal])
 		if int(c["heal_cd"]) > 0:
 			c["heal_cd"] = int(c["heal_cd"]) - 1
@@ -4094,6 +4109,8 @@ func _battle_round() -> void:
 				var pst := GameData.stats_of(pp)
 				var dmg: int = maxi(2, int(round(float(pst["str"]) * 0.5 * rng.randf_range(0.9, 1.1))))
 				dmg = _deal_damage(foe, dmg)
+				_queue_battle_impact(bt_enemy_tex, "-%d" % dmg if dmg > 0 else "护盾",
+					"aid" if dmg > 0 else "guard", false, SKY, pp)
 				_blog("伙伴 %s 援护攻击，造成 %d 点！" % [String(pp["name"]), dmg])
 				break
 	_battle_sync_ui()
@@ -4127,7 +4144,7 @@ func _battle_aid() -> void:
 		var heal: int = int(round(float(me["max_hp"]) * 0.15))
 		heal = mini(heal, int(me["max_hp"]) - int(me["hp"]))
 		me["hp"] = int(me["hp"]) + heal
-		_battle_fx(bt_pet_tex, "heal")
+		_queue_heal(bt_pet_tex, heal)
 		_blog("你为 %s 鼓劲，回复 %d 点生命。" % [String(me["name"]), heal])
 	else:
 		var pp: Dictionary = battle["partners"][0]
@@ -4139,11 +4156,14 @@ func _battle_aid() -> void:
 			if String(GameData.SPECIES[pp["species"]]["talent"]) == "shouhu":
 				heal2 = int(round(float(heal2) * 1.5))
 			me["hp"] = mini(int(me["max_hp"]), int(me["hp"]) + heal2)
+			_queue_heal(bt_pet_tex, heal2, pp)
 			_blog("援护！%s 为 %s 治疗，回复 %d 点。" % [String(pp["name"]), String(me["name"]), heal2])
 		else:
 			var pst := GameData.stats_of(pp)
 			var dmg: int = maxi(2, int(round(float(pst["str"]) * 0.8 * rng.randf_range(0.9, 1.1))))
 			dmg = _deal_damage(foe, dmg)
+			_queue_battle_impact(bt_enemy_tex, "-%d" % dmg if dmg > 0 else "护盾",
+				"aid" if dmg > 0 else "guard", true, SKY, pp)
 			_blog("援护！%s 全力协助攻击，造成 %d 点！" % [String(pp["name"]), dmg])
 	_battle_sync_ui()
 	if int(foe["hp"]) <= 0:
@@ -4181,8 +4201,8 @@ func _battle_apply_swap(np: Dictionary) -> void:
 	battle["partners"] = _partner_pets(String(np["id"]))
 	battle["swap_cd"] = 3
 	if bt_pet_tex:
-		bt_pet_tex.texture = pet_texture(np)
-		Appearance.apply(bt_pet_tex, np)
+		_stop_combat_motion()
+		_bind_fighter(bt_pet_tex, pet_texture(np), np)
 	_blog("替换！%s 上场（%s 回到辅助位，保留各自本场状态）。" % [String(np["name"]), String(me_pet["name"])])
 	_battle_sync_ui()
 	_publish_qa_hook()
@@ -4355,23 +4375,81 @@ func _commit_battle_result() -> void:
 		var unlocked := _growth_reward(before)
 		if not unlocked.is_empty():
 			battle["result_text"] += "\n" + unlocked
+		var after := Growth.progress(State.data)
+		for area in ["field", "forest"]:
+			if not Growth.area_open(before, area) and Growth.area_open(after, area):
+				battle["next_area"] = area
+				break
 		battle.erase("settlement")
-		_blog(battle["result_text"])
-		if battle.get("victory", false):
-			_prepare_combat_motion()
-			combat_motion.tween_callback(_battle_fx.bind(bt_pet_tex, "win"))
-			combat_motion.tween_callback(Fx.burst.bind(bt_pet_tex, icon_tex("ic-07"), GOLD, 15))
-			for lift in [18, 10]:
-				combat_motion.tween_property(bt_pet_tex, "position:y", -float(lift), 0.16).as_relative().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-				combat_motion.tween_property(bt_pet_tex, "position:y", float(lift), 0.15).as_relative().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-			combat_motion.tween_callback(bt_pet_tex.get_parent().queue_sort)
-		bt_end_btn.text = "返回探索"
+		_check_battle_save()
 	else:
 		_notify_save_result(false)
-		bt_end_btn.text = "重试保存"
-	bt_end_btn.visible = true
+		_refresh_battle_result()
+
+func _browser_save_state() -> String:
+	if not OS.has_feature("web"):
+		return "saved"
+	var result = JavaScriptBridge.eval("document.getElementById('pp-save-status')?.dataset.state || ''", true)
+	return result if result in ["saved", "pending", "recheck-queued"] else "unconfirmed"
+
+func _check_battle_save() -> void:
+	# State committed the engine file once. The shell independently checks
+	# the last write and all referenced photos before we offer the next route.
+	var state := _browser_save_state()
+	if state in ["pending", "recheck-queued"]:
+		if bt_save_check.is_stopped():
+			bt_save_check.start()
+	else:
+		bt_save_check.stop()
+	if bt_confirmation != state:
+		bt_confirmation = state
+		_refresh_battle_result()
+
+func _refresh_battle_result() -> void:
+	if _battle_result_ready() and not battle.get("result_logged", false):
+		battle["result_logged"] = true
+		_blog(battle["result_text"])
 	_battle_sync_ui()
+	_show_victory_effect()
 	_publish_qa_hook()
+
+func _sync_battle_end_button(ended: bool) -> void:
+	bt_end_btn.visible = ended
+	bt_end_btn.disabled = bt_confirmation in ["pending", "recheck-queued"]
+	if battle.has("settlement") or bt_confirmation == "unconfirmed":
+		bt_end_btn.text = "重试保存"
+	elif bt_end_btn.disabled:
+		bt_end_btn.text = "正在核对存档…"
+	elif battle.has("next_area"):
+		bt_end_btn.text = "前往" + Journal.source_name(battle.next_area)
+	elif battle.has("visitor"):
+		bt_end_btn.text = "查看路遇图鉴"
+	else:
+		bt_end_btn.text = "返回探索"
+
+func _continue_from_battle() -> void:
+	if not _battle_result_visible():
+		return
+	if battle.has("settlement"):
+		_commit_battle_result()
+		return
+	if bt_confirmation == "unconfirmed":
+		# Retry only the browser write, with the existing battle result.
+		if State.save_game():
+			_check_battle_save()
+		else:
+			_notify_save_result(false)
+		return
+	if not _battle_result_ready():
+		return
+	if battle.has("next_area"):
+		_start_battle(battle.next_area)
+	elif battle.has("visitor"):
+		var visitor := String(battle.visitor)
+		show_screen("dex")
+		_dex_open(visitor)
+	else:
+		show_screen("explore")
 
 # ================= 图鉴 =================
 var dex_body: VBoxContainer
@@ -4490,6 +4568,7 @@ func _dex_open(key: String) -> void:
 	dex_position = dex_scroll.scroll_vertical
 	dex_entry = key
 	_refresh_dex()
+	_publish_qa_hook()
 
 func _dex_select(filter: int, species: String) -> void:
 	dex_filter = filter
@@ -5081,6 +5160,10 @@ func _publish_qa_hook() -> void:
 		"evo_mat": State.inv("evo_mat"),
 		"guide_evo": bool(pet.get("guide_evo", false)) if not pet.is_empty() else false,
 		"battle_over": over,
+		"battle_area": battle.get("chapter", {}).get("id", ""),
+		"battle_continue": bt_end_btn.text if bt_end_btn and bt_end_btn.visible and not bt_end_btn.disabled and current_screen == "battle" else "",
+		"dex_entry": dex_entry if current_screen == "dex" else "",
+		"reduced_motion": reduced_motion,
 		"me_hp": me_hp,
 		"foe_hp": foe_hp,
 		"guide_done": bool(State.data.get("guide_done", false)),
@@ -5099,6 +5182,49 @@ func _change_soundscape(key: String) -> void:
 		sky_hint = sky_label.create_tween()
 		sky_hint.tween_interval(1.3)
 		sky_hint.tween_callback(sky_label.hide)
+
+const MOTION_PREFS := "user://visuals.cfg"
+
+func _load_motion_preference() -> void:
+	if OS.has_feature("web"):
+		reduced_motion = bool(JavaScriptBridge.eval("""(() => {
+			let choice = null;
+			try { choice = localStorage.getItem('pixel-partner.motion'); } catch (_) {}
+			if (choice === 'full' || choice === 'reduced') return choice === 'reduced';
+			return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+		})()""", true))
+		return
+	var config := ConfigFile.new()
+	if config.load(MOTION_PREFS) == OK:
+		reduced_motion = bool(config.get_value("screen", "reduced_motion", false))
+
+func _update_motion_label() -> void:
+	motion_button.text = "动态效果 · " + ("轻量" if reduced_motion else "完整")
+
+func _toggle_motion() -> void:
+	reduced_motion = not reduced_motion
+	_update_motion_label()
+	life.set_reduced_motion(reduced_motion)
+	for layer in get_tree().get_nodes_in_group("outdoor_layers"):
+		layer.set_reduced_motion(reduced_motion)
+	if feedback:
+		_stop_combat_motion()
+		feedback.reduced = reduced_motion
+		for fighter in [bt_pet_tex, bt_enemy_tex]:
+			fighter.get_node("Pose").set_reduced_motion(reduced_motion)
+		_on_battle_feedback_finished()
+	var written := false
+	if OS.has_feature("web"):
+		var choice := "reduced" if reduced_motion else "full"
+		written = bool(JavaScriptBridge.eval("""(() => {
+			try { localStorage.setItem('pixel-partner.motion', '%s'); return true; } catch (_) { return false; }
+		})()""" % choice, true))
+	else:
+		var config := ConfigFile.new()
+		config.set_value("screen", "reduced_motion", reduced_motion)
+		written = config.save(MOTION_PREFS) == OK
+	if not written:
+		toast("设置保存失败，仅本次生效")
 
 func _build_settings() -> void:
 	settings_layer = Control.new()
@@ -5130,6 +5256,11 @@ func _build_settings() -> void:
 		toggle.pressed.connect(_change_soundscape.bind(key))
 		sound.controls[key] = toggle
 		switches.add_child(toggle)
+	motion_button = reading_button("", 0)
+	motion_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	motion_button.pressed.connect(_toggle_motion)
+	_update_motion_label()
+	switches.add_child(motion_button)
 	sound.sync()
 	v.add_child(reading_label("设置 / 存档", 24, GOLD))
 	var save_info := "进度保存在当前浏览器。换设备或浏览器前，请先导出备份。"
