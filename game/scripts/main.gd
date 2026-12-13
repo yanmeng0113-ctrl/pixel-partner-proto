@@ -3,7 +3,9 @@ extends Control
 ## 《像素拍档》主界面与全部流程（单场景，代码构建 UI）
 ## deploy-stamp: 2026-12-13-window-weather
 const Fx = preload("res://scripts/companion_fx.gd")
+const Detail = preload("res://scripts/pixel_detail.gd")
 const PixelUI = preload("res://scripts/pixel_theme.gd")
+const WildMatch = preload("res://scripts/wild_match.gd")
 const Growth = preload("res://scripts/partner_growth.gd")
 const Appearance = preload("res://scripts/appearance.gd")
 const Pattern = preload("res://scripts/photo_pattern.gd")
@@ -29,7 +31,7 @@ const MINT := Color("#94edc5")
 const CORAL := Color("#ffae9a")
 const INK := Color("#eff4fa")
 const MUTED := Color("#b9c9db")
-const PAPER := Color(0.055, 0.078, 0.12, 0.92)
+const PAPER := Color("101e32f7")
 var reading_scale := 1.0
 
 var screens: Dictionary = {}
@@ -134,7 +136,7 @@ func _ready() -> void:
 # ================= 基础 UI 工具 =================
 func _build_chrome() -> void:
 	var bg := ColorRect.new()
-	bg.color = Color(0.09, 0.11, 0.16)
+	bg.color = Color("101e32")
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
@@ -391,7 +393,9 @@ func btn(text: String, min_w: int = 0) -> Button:
 	return b
 
 func _style_capture_action(button: Button) -> void:
-	PixelUI.button(button, Color("15554e"), Color("62cfac"))
+	PixelUI.button(button, Color("ffda86"), Color("b97640"))
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		button.add_theme_color_override(state, Color("392235"))
 
 func reading_button(text: String, min_w: int) -> Button:
 	var button := btn(text, min_w)
@@ -427,7 +431,7 @@ func _size_reading_label(label: Label) -> void:
 
 func _reading_paper(screen: Control) -> void:
 	var paper := Panel.new()
-	paper.add_theme_stylebox_override("panel", PixelUI.frame(PAPER, Color("486581"), 4))
+	paper.add_theme_stylebox_override("panel", PixelUI.frame(PAPER, Color("375671"), 3))
 	paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	paper.set_anchors_preset(Control.PRESET_FULL_RECT)
 	paper.offset_left = 16
@@ -547,7 +551,7 @@ func panel_box(parent: Control, pos: Vector2, size: Vector2) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.position = pos
 	p.size = size
-	var sb := PixelUI.frame(Color("16293eef"), Color("547892"))
+	var sb := PixelUI.frame(Color("172d45f7"), Color("41637e"))
 	sb.content_margin_left = 14
 	sb.content_margin_right = 14
 	sb.content_margin_top = 10
@@ -602,10 +606,8 @@ func _build_home() -> void:
 	var s := make_screen()
 	screens["home"] = s
 	var village := bg_image(s, "BG-07")
-	village.modulate = Color.WHITE
-	# 竖屏保留底部河谷，横屏只使用星空区域。
-	village.resized.connect(func() -> void:
-		village.stretch_mode = TextureRect.STRETCH_SCALE if village.size.y > village.size.x else TextureRect.STRETCH_KEEP_ASPECT_COVERED)
+	# Keep the valley in proportion. Let the sunlit room carry the brightest colours.
+	village.modulate = Color("586386")
 	home_scroll = ScrollContainer.new()
 	home_scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
 	home_scroll.offset_left = 24
@@ -621,6 +623,7 @@ func _build_home() -> void:
 	home_scroll.add_child(home_root_v)
 
 	var brief := panel_box(home_root_v, Vector2.ZERO, Vector2.ZERO)
+	PixelUI.trim(brief, Color("192d44f7"), Color("47617b"), 14, 9)
 	var brief_body := VBoxContainer.new()
 	brief_body.add_theme_constant_override("separation", 8)
 	brief.add_child(brief_body)
@@ -637,6 +640,7 @@ func _build_home() -> void:
 	home_root_v.add_child(home_mid)
 
 	home_stage_panel = panel_box(home_mid, Vector2.ZERO, Vector2(560, 420))
+	PixelUI.trim(home_stage_panel, Color("15263ffb"), Color("bd905d"), 10, 10)
 	home_stage_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	home_stage_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var stage_v := VBoxContainer.new()
@@ -655,6 +659,8 @@ func _build_home() -> void:
 	home_pet_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	home_pet_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	home_scene.add_child(home_pet_tex)
+	Detail.add_to(home_pet_tex, Detail.Kind.SHADE)
+	Detail.add_to(home_scene, Detail.Kind.ROOM)
 	# 缩小约 18%，保持脚底落在地毯上。
 	home_pet_tex.anchor_left = 0.27
 	home_pet_tex.anchor_right = 0.73
@@ -689,6 +695,7 @@ func _build_home() -> void:
 	var hour := int(Time.get_time_dict_from_system().hour)
 	_set_home_light(hour < 6 or hour >= 18)
 	home_pet_info = reading_label("", 17, INK)
+	home_pet_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	stage_v.add_child(home_pet_info)
 
 	home_side = VBoxContainer.new()
@@ -747,11 +754,11 @@ func _home_action(title: String, art: String, action: Callable) -> Button:
 	var button := btn(title)
 	PixelUI.icon(button, icon_tex(art))
 	match art:
-		"nav-02": PixelUI.button(button, Color("21466a"), Color("659cd2"))
-		"nav-03": PixelUI.button(button, Color("59344b"), Color("cf7991"))
-		"nav-04": PixelUI.button(button, Color("3a3662"), Color("958ad4"))
-		"nav-05": PixelUI.button(button, Color("533c2d"), Color("c08a56"))
-		_: PixelUI.button(button, Color("1b2b43"), Color("425978"))
+		"nav-02": PixelUI.button(button, Color("235577"), Color("72b3dd"))
+		"nav-03": PixelUI.button(button, Color("185254"), Color("6ac7b2"))
+		"nav-04": PixelUI.button(button, Color("243653"), Color("516d92"))
+		"nav-05": PixelUI.button(button, Color("243653"), Color("516d92"))
+		_: PixelUI.button(button, Color("14253c"), Color("344f70"))
 	button.pressed.connect(action)
 	home_shortcuts.add_child(button)
 	home_buttons.append(button)
@@ -1033,14 +1040,35 @@ func _layout_petcare() -> void:
 		care_scroll.offset_top = maxf(258.0, care_hero.position.y + care_hero.size.y + 8.0)
 
 
+func _fit_arena_art() -> void:
+	if bt_scape == null or bt_bg.size.x < 1 or bt_bg.size.y < 1:
+		return
+	var image_size := bt_scape.get_size()
+	var visible_height := image_size.x * bt_bg.size.y / bt_bg.size.x
+	if visible_height >= image_size.y:
+		bt_bg.texture = bt_scape
+		return
+	# Wide scenes should crop the sky, not the ground beneath the pets.
+	var ground := AtlasTexture.new()
+	ground.atlas = bt_scape
+	ground.region = Rect2(0, (image_size.y - visible_height) * 0.79, image_size.x, visible_height)
+	bt_bg.texture = ground
+
 func _layout_battle() -> void:
 	if not is_instance_valid(bt_content_scroll):
 		return
 	_fit_scroll_body(bt_content_scroll, bt_content, size.x - 80.0)
 	var compact := _portrait_mode or size.x - 80.0 < 800.0
 	# 两只伙伴等比例缩小到原高度的约 75%，左右共用同一条基线。
-	var side := 120.0 if compact else 158.0
-	bt_bg.custom_minimum_size.y = clampf(size.y * 0.28, 264.0, 460.0) if compact else 212.0
+	var split := not compact and size.y * reading_scale < 560.0 and size.x * reading_scale >= 640.0
+	bt_content.vertical = not split
+	bt_board.size_flags_vertical = Control.SIZE_EXPAND_FILL if split else Control.SIZE_FILL
+	bt_bg.size_flags_vertical = Control.SIZE_EXPAND_FILL if split else Control.SIZE_FILL
+	var side := 120.0 if compact else (134.0 if split else 158.0)
+	bt_actions.columns = 2 if compact or battle.get("over", false) else 4
+	if bt_medal:
+		bt_medal.visible = bt_medal.texture != null and size.y * reading_scale >= 620.0
+	bt_bg.custom_minimum_size.y = clampf(size.y * 0.30, 264.0, 465.0) if compact else (180.0 if split else 212.0)
 	for picture in [bt_enemy_tex, bt_pet_tex]:
 		picture.custom_minimum_size = Vector2(side, side)
 	_battle_fit_log()
@@ -1133,13 +1161,12 @@ func _refresh_home() -> void:
 	life.bind_art()
 	home_pet_info.add_theme_color_override("font_color", PixelUI.rank_color("S" if pet.get("variant") else GameData.SPECIES[pet["species"]]["tier"]))
 	var st := GameData.stats_of(pet)
-	var bs := GameData.bond_stage_of(int(pet["bond"]))
 	var display := pet_display_name(pet, false)
 	var species := String(GameData.SPECIES[pet["species"]]["name"])
 	if not display.replace(" ", "").begins_with(species + "·"):
 		display += " · " + species
-	home_pet_info.text = "%s  Lv%d  ·  %s\n战力 %.0f   亲密度 %s %d   %s" % [
-		display, int(pet["level"]), tier_badge(pet), float(st["power"]), GameData.BOND_STAGES[bs], int(pet["bond"]),
+	home_pet_info.text = "%s   Lv%d   ·   %s\n战力 %.0f  ·  亲密度 %d  ·  %s" % [
+		display, int(pet["level"]), tier_badge(pet), float(st["power"]), int(pet["bond"]),
 		"二段·成熟形" if int(pet["stage"]) >= 2 else "一段·本真形"]
 
 func _idle_pet() -> void:
@@ -2734,6 +2761,7 @@ func _build_petcare() -> void:
 	care_hero_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	care_hero_tex.custom_minimum_size = Vector2(220, 180)
 	care_hero.add_child(care_hero_tex)
+	Detail.add_to(care_hero_tex, Detail.Kind.PORTRAIT)
 	var identity := VBoxContainer.new()
 	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	identity.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2760,6 +2788,25 @@ func _build_petcare() -> void:
 	care_scroll.add_child(care_body)
 	care_scroll.resized.connect(_layout_petcare)
 	care_hero.resized.connect(_layout_petcare)
+
+func _care_section(title: String, icon: String) -> void:
+	var strip := HBoxContainer.new()
+	strip.add_theme_constant_override("separation", 12)
+	care_body.add_child(strip)
+	var art := TextureRect.new()
+	art.texture = icon_tex(icon)
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	art.custom_minimum_size = Vector2.ONE * 36
+	strip.add_child(art)
+	var heading := reading_label(title, 22, SKY)
+	heading.autowrap_mode = TextServer.AUTOWRAP_OFF
+	strip.add_child(heading)
+	var rule := Control.new()
+	rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	strip.add_child(rule)
+	Detail.add_to(rule, Detail.Kind.RULE, Color("547d9e"))
 
 func _refresh_petcare() -> void:
 	_close_pattern_editor()
@@ -2803,7 +2850,7 @@ func _refresh_petcare() -> void:
 	care_hero_info.add_theme_color_override("font_color", PixelUI.rank_color("S" if pet.get("variant") else sp["tier"]))
 	care_hero_info.text = "%s    %s" % [tier_badge(pet), stage_line] if care_hero_name.text.replace(" ", "") == kind.replace(" ", "") else "%s · %s\n%s" % [kind, tier_badge(pet), stage_line]
 	# ---- 喂养 ----
-	care_body.add_child(reading_label("喂养  ·  %s系" % sp["diet"], 22, SKY))
+	_care_section("喂养  ·  %s系" % sp["diet"], "ic-03")
 	care_body.add_child(reading_label("喂%s系食材，获得更多经验与亲密度。" % sp["diet"], 16, MUTED))
 	var frow := GridContainer.new()
 	frow.columns = 3
@@ -2823,7 +2870,7 @@ func _refresh_petcare() -> void:
 		frow.add_child(b)
 
 	# ---- 技能 ----
-	care_body.add_child(reading_label("技能", 22, SKY))
+	_care_section("技能", "ic-04")
 	var skill_lines: Array = ["天赋 · %s    %s" % [GameData.TALENTS[sp["talent"]]["name"], GameData.talent_desc(String(sp["talent"]), int(pet["stage"]))]]
 	if bool(pet.get("variant", false)):
 		skill_lines.append("奇遇技：%s（变异专属·效果后续开放·不占技能位）" % String(sp["odd_skill"]))
@@ -2868,7 +2915,7 @@ func _refresh_petcare() -> void:
 	care_body.add_child(learn)
 
 	# ---- 进化 ----
-	care_body.add_child(reading_label("二段进化", 22, SKY))
+	_care_section("二段进化", "ic-05")
 	var t: Dictionary = GameData.TIER[sp["tier"]]
 	var need_lv: int = int(t["evo_lv"])
 	var lines: Array = []
@@ -2900,7 +2947,7 @@ func _refresh_petcare() -> void:
 		eb.disabled = not can
 		eb.pressed.connect(_evolve)
 		care_body.add_child(eb)
-	care_body.add_child(reading_label("伙伴档案", 22, SKY))
+	_care_section("伙伴档案", "nav-03")
 	care_body.add_child(reading_label("战力 %.0f    HP %d    个体浮动 %.2f\n力 %.0f    灵 %.0f    体 %.0f    精 %.0f" % [
 		st["power"], st["hp"], pet["float"], st["str"], st["agi"], st["con"], st["spr"]], 17))
 	care_body.add_child(reading_label("亲密度 · %s %d\n相遇 · %s    %s" % [
@@ -3152,6 +3199,8 @@ func _refresh_areas() -> void:
 		var unlocked := Growth.area_open(p, area)
 		var button: Button = area_buttons[area]
 		button.disabled = not unlocked
+		if unlocked:
+			_style_capture_action(button)
 		button.text = "进入探索" if unlocked else "尚未解锁"
 		var hint: Label = area_hints[area]
 		hint.visible = not unlocked
@@ -3167,8 +3216,8 @@ func _build_explore() -> void:
 	back.pressed.connect(func() -> void: show_screen("home"))
 	s.add_child(back)
 	var v := _reading_page(s)
-	v.add_child(reading_label("探索", 25, GOLD))
-	v.add_child(reading_label("带伙伴迎战野生动物，胜利后对手会离开。", 16, MUTED))
+	v.add_child(reading_label("野外探索", 25, GOLD))
+	v.add_child(reading_label("对手随伙伴实力与战果变化。战败也有经验。", 16, MUTED))
 	for ch in GameData.CHAPTERS:
 		var p := panel_box(v, Vector2.ZERO, Vector2(900, 130))
 		var pv := VBoxContainer.new()
@@ -3183,8 +3232,9 @@ func _build_explore() -> void:
 		view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pv.add_child(view)
 		Fx.scenery(view, ch["bg"])
+		Detail.add_to(view, Detail.Kind.ROOM)
 		pv.add_child(reading_label("%s   ·   Lv%d 起" % [String(ch["name"]), int(ch["base_lv"])], 21, SKY))
-		pv.add_child(reading_label(String(ch["desc"]) + "\n出没 · " + "、".join(_wild_names(ch)), 16, MUTED))
+		pv.add_child(reading_label("出没  ·  " + "、".join(_wild_names(ch)), 16, MUTED))
 		var b := reading_button("进入探索", 160)
 		var chid: String = ch["id"]
 		var hint := reading_label("", 16, GOLD)
@@ -3193,7 +3243,7 @@ func _build_explore() -> void:
 		area_hints[chid] = hint
 		b.pressed.connect(func() -> void: _start_battle(chid))
 		pv.add_child(b)
-	v.add_child(reading_label("溪流湿地将于二期开放。当前探索无需体力。", 15, MUTED))
+	v.add_child(reading_label("探索无需体力。撤退不计胜负。", 15, MUTED))
 
 func _wild_names(ch: Dictionary) -> PackedStringArray:
 	var out := PackedStringArray()
@@ -3202,6 +3252,7 @@ func _wild_names(ch: Dictionary) -> PackedStringArray:
 	return out
 
 # ================= 战斗 =================
+var bt_scape: Texture2D
 var bt_bg: TextureRect
 var bt_enemy_tex: TextureRect
 var bt_pet_tex: TextureRect
@@ -3210,6 +3261,12 @@ var bt_pet_hp: ProgressBar
 var bt_enemy_name: Label
 var bt_pet_name: Label
 var bt_log: Label
+var bt_feed: VBoxContainer
+var bt_medal: TextureRect
+var bt_history: Label
+var bt_last_color := INK
+var bt_review: Button
+var bt_actions: GridContainer
 var bt_status: Label
 var bt_log_scroll: ScrollContainer
 var bt_end_btn: Button
@@ -3224,7 +3281,9 @@ var bt_log_lines: Array = []
 var bt_auto_paused: bool = false
 var _bt_log_scroll_gen: int = 0
 var bt_content_scroll: ScrollContainer
-var bt_content: VBoxContainer
+var bt_content: BoxContainer
+var bt_board: VBoxContainer
+var bt_journal: VBoxContainer
 
 func _progress_track(parent: Control, color: Color) -> ProgressBar:
 	var track := ProgressBar.new()
@@ -3244,7 +3303,7 @@ func _hp_fill(color: Color) -> StyleBoxFlat:
 func _build_battle() -> void:
 	var s := make_screen()
 	screens["battle"] = s
-	bg_image(s, "BG-07")
+	bg_image(s, "BG-07").modulate = Color("384363")
 	var v := VBoxContainer.new()
 	v.set_anchors_preset(Control.PRESET_FULL_RECT)
 	v.offset_left = 40
@@ -3259,18 +3318,29 @@ func _build_battle() -> void:
 	bt_content_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bt_content_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(bt_content_scroll)
-	bt_content = VBoxContainer.new()
+	bt_content = BoxContainer.new()
+	bt_content.vertical = true
 	bt_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bt_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	bt_content.add_theme_constant_override("separation", 8)
 	bt_content_scroll.add_child(bt_content)
+	bt_board = VBoxContainer.new()
+	bt_journal = VBoxContainer.new()
+	for column in [bt_board, bt_journal]:
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		column.add_theme_constant_override("separation", 8)
+		bt_content.add_child(column)
+	bt_board.size_flags_stretch_ratio = 1.5
+	bt_journal.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	# 两列血条与下方站位一一对应，长名字不挤走另一侧。
 	var hud := HBoxContainer.new()
 	hud.add_theme_constant_override("separation", 12)
-	bt_content.add_child(hud)
+	bt_board.add_child(hud)
 	var pet_panel := panel_box(hud, Vector2.ZERO, Vector2.ZERO)
 	var enemy_panel := panel_box(hud, Vector2.ZERO, Vector2.ZERO)
-	enemy_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	PixelUI.trim(pet_panel, Color("10353f"), Color("4e9c94"), 14, 11)
+	PixelUI.trim(enemy_panel, Color("3e263b"), Color("b97470"), 14, 11)
+	enemy_panel.size_flags_vertical = Control.SIZE_FILL
 	enemy_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var einfo := VBoxContainer.new()
 	einfo.add_theme_constant_override("separation", 8)
@@ -3284,10 +3354,10 @@ func _build_battle() -> void:
 	bt_enemy_hp.show_percentage = false
 	bt_enemy_hp.add_theme_stylebox_override("fill", _hp_fill(CORAL))
 	einfo.add_child(bt_enemy_hp)
-	bt_enemy_hp_lbl = reading_label("", 16, INK)
+	bt_enemy_hp_lbl = reading_label("", 16, Color("ffdad0"))
 	einfo.add_child(bt_enemy_hp_lbl)
 	# 我方
-	pet_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pet_panel.size_flags_vertical = Control.SIZE_FILL
 	pet_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var pinfo := VBoxContainer.new()
 	pinfo.add_theme_constant_override("separation", 8)
@@ -3301,7 +3371,7 @@ func _build_battle() -> void:
 	bt_pet_hp.show_percentage = false
 	bt_pet_hp.add_theme_stylebox_override("fill", _hp_fill(MINT))
 	pinfo.add_child(bt_pet_hp)
-	bt_pet_hp_lbl = reading_label("", 16, INK)
+	bt_pet_hp_lbl = reading_label("", 16, Color("b7f9de"))
 	pinfo.add_child(bt_pet_hp_lbl)
 	for title in [bt_pet_name, bt_enemy_name]:
 		title.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -3312,8 +3382,9 @@ func _build_battle() -> void:
 	bt_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bt_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	bt_bg.clip_contents = true
+	bt_bg.resized.connect(_fit_arena_art)
 	bt_bg.custom_minimum_size.y = 212
-	bt_content.add_child(bt_bg)
+	bt_board.add_child(bt_bg)
 	battle_sky = Fx.scenery(bt_bg, "BG-01")
 	var arena := HBoxContainer.new()
 	arena.add_theme_constant_override("separation", 12)
@@ -3332,15 +3403,18 @@ func _build_battle() -> void:
 		# 原画均朝左。镜像左侧出战位，替换伙伴时仍与右侧对手相向。
 		sprite.flip_h = sprite == bt_pet_tex
 		slot.add_child(sprite)
+		Detail.add_to(sprite, Detail.Kind.SHADE)
+	Detail.add_to(bt_bg, Detail.Kind.ARENA)
 	# 日志：可滚动，结算/掉落行始终能看到；高度随剩余空间伸展，但不侵占底部操作区
 	bt_status = reading_label("", 18, SKY)
 	bt_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	bt_status.add_theme_stylebox_override("normal", PixelUI.frame(Color("11283af5"), Color("557ba0"), 3))
-	bt_content.add_child(bt_status)
-	var lp := panel_box(bt_content, Vector2.ZERO, Vector2(1100, 170))
+	bt_status.add_theme_stylebox_override("normal", PixelUI.frame(Color("10233af5"), Color("385a77"), 2))
+	bt_journal.add_child(bt_status)
+	var lp := panel_box(bt_journal, Vector2.ZERO, Vector2(1100, 170))
 	lp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	lp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lp.custom_minimum_size = Vector2(0, 120)
+	PixelUI.trim(lp, Color("101e32f8"), Color("395674"), 18, 13)
 	bt_log_scroll = ScrollContainer.new()
 	bt_log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	bt_log_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3350,28 +3424,57 @@ func _build_battle() -> void:
 	bt_log = reading_label("", 16, INK)
 	bt_log.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bt_log.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	bt_log_scroll.add_child(bt_log)
+	bt_feed = VBoxContainer.new()
+	bt_feed.alignment = BoxContainer.ALIGNMENT_CENTER
+	bt_feed.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bt_feed.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bt_feed.add_theme_constant_override("separation", 12)
+	bt_log_scroll.add_child(bt_feed)
+	bt_medal = TextureRect.new()
+	bt_medal.custom_minimum_size = Vector2(82, 82)
+	bt_medal.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	bt_medal.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bt_medal.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	bt_feed.add_child(bt_medal)
+	bt_history = reading_label("", 16, MUTED)
+	bt_feed.add_child(bt_history)
+	bt_feed.add_child(bt_log)
 	# 操作行与结束按钮预留固定底部空间，避免「返回探索」压在日志上
-	var orow := HFlowContainer.new()
+	bt_actions = GridContainer.new()
+	bt_actions.columns = 2
+	var orow := bt_actions
 	orow.add_theme_constant_override("h_separation", 12)
 	orow.add_theme_constant_override("v_separation", 8)
 	orow.custom_minimum_size.y = 48
 	orow.size_flags_vertical = Control.SIZE_SHRINK_END
 	orow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(orow)
-	bt_aid_btn = reading_button("援护技（伙伴协助/治疗）", 300)
+	bt_aid_btn = reading_button("援护技", 0)
+	PixelUI.button(bt_aid_btn, Color("185254"), Color("68c8b1"))
 	bt_aid_btn.pressed.connect(_battle_aid)
 	orow.add_child(bt_aid_btn)
-	bt_swap_btn = reading_button("替换伙伴", 160)
+	bt_swap_btn = reading_button("替换伙伴", 0)
 	bt_swap_btn.pressed.connect(_battle_swap_menu)
 	orow.add_child(bt_swap_btn)
-	bt_flee_btn = reading_button("撤退", 120)
+	bt_flee_btn = reading_button("撤退", 0)
+	PixelUI.button(bt_flee_btn, Color("382d42"), Color("966371"))
 	bt_flee_btn.pressed.connect(_battle_flee)
 	orow.add_child(bt_flee_btn)
-	bt_pause_btn = reading_button("暂停自动", 160)
+	bt_pause_btn = reading_button("暂停自动", 0)
 	bt_pause_btn.pressed.connect(_battle_toggle_pause)
 	orow.add_child(bt_pause_btn)
-	bt_end_btn = reading_button("返回探索", 180)
+	for action in [bt_aid_btn, bt_swap_btn, bt_flee_btn, bt_pause_btn]:
+		action.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bt_review = reading_button("查看战报", 0)
+	bt_review.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bt_review.hide()
+	bt_review.pressed.connect(func() -> void:
+		if not battle.get("over", false) or battle.has("settlement"):
+			return
+		battle["review"] = not battle.get("review", false)
+		_battle_sync_ui())
+	orow.add_child(bt_review)
+	bt_end_btn = reading_button("返回探索", 0)
 	_style_capture_action(bt_end_btn)
 	bt_end_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bt_end_btn.visible = false
@@ -3383,7 +3486,7 @@ func _build_battle() -> void:
 		show_screen("explore"))
 	orow.add_child(bt_end_btn)
 	bt_timer = Timer.new()
-	bt_timer.wait_time = 2.4
+	bt_timer.wait_time = 1.85
 	bt_timer.timeout.connect(_battle_round)
 	add_child(bt_timer)
 	bt_content_scroll.resized.connect(_layout_battle)
@@ -3416,6 +3519,38 @@ func _start_battle(chid: String) -> void:
 		return
 	# 组装首回合数据时已需访问战斗控件，不能等到 show_screen。
 	_ensure_screen("battle")
+	_prepare_encounter(ch, pet, _partner_pets(String(pet["id"])), State.data)
+	var epet: Dictionary = battle.foe.pet
+	var ecoat := GameData.coat_info(epet.species, epet.coat)
+	battle_sky.set("landscape", String(ch["bg"]))
+	bt_scape = load_tex(BG_DIR + String(ch["bg"]) + ".webp")
+	_fit_arena_art()
+	bt_pet_tex.texture = pet_texture(pet)
+	_set_pet_contrast(bt_pet_tex, pet)
+	bt_enemy_tex.texture = load_tex(PET_DIR + String(ecoat["pack"]) + ".png")
+	_set_pet_contrast(bt_enemy_tex, epet)
+	bt_log.add_theme_color_override("font_color", INK)
+	bt_auto_paused = false
+	if bt_end_btn:
+		bt_end_btn.visible = false
+	if bt_pause_btn:
+		bt_pause_btn.text = "暂停自动"
+		bt_pause_btn.disabled = false
+	bt_last_color = SKY
+	bt_log_lines = ["%s  ·  %s\n血量低时可用援护技，或替换伙伴。" % [String(ch["name"]), String(battle.foe.temper) + String(GameData.SPECIES[epet.species].name)]]
+	_battle_sync_ui()
+	# 刚收服就出发时，收服奖励提示不能遮住双方血条。
+	if toast_tween and toast_tween.is_valid():
+		toast_tween.kill()
+		toast_panel.modulate.a = 0.0
+	show_screen("battle")
+	if pet["skills"].has("guwu"):
+		_battle_fx(bt_pet_tex, "boost")
+	if pet["skills"].has("tiebi") or int(battle["me"].get("shield", 0)) > 0:
+		_battle_fx(bt_pet_tex, "guard")
+	bt_timer.start()
+
+func _prepare_encounter(ch: Dictionary, pet: Dictionary, others: Array, save: Dictionary) -> void:
 	var wild: Array = ch["wild"]
 	var esp: String = String(wild[rng.randi_range(0, wild.size() - 1)])
 	var main_lv: int = int(pet["level"])
@@ -3434,41 +3569,17 @@ func _start_battle(chid: String) -> void:
 		"chapter": ch, "me": me_c,
 		"foe": _mk_combatant(epet, true, e_lv, float(epet["float"])),
 		"round": 0, "over": false, "aid_cd": 0, "swap_cd": 0,
-		"partners": _partner_pets(String(pet["id"])),
+		"partners": others,
 		"roster": {},  # pet_id -> 本场战斗态（HP/护盾/冷却/攻击计数）
 	}
 	battle["roster"][String(pet["id"])] = me_c
+	WildMatch.match_foe(battle.foe, pet, others, save, ch.id, rng.randf())
 	battle["foe"]["name"] = String(epet["name"]) + " Lv" + str(e_lv)
 	# 泡泡盾天赋
 	if String(GameData.SPECIES[pet["species"]]["talent"]) == "paodun":
 		battle["me"]["shield"] = int(round(float(battle["me"]["max_hp"]) * 0.2))
 	if String(GameData.SPECIES[esp]["talent"]) == "paodun":
 		battle["foe"]["shield"] = int(round(float(battle["foe"]["max_hp"]) * 0.2))
-	battle_sky.set("landscape", String(ch["bg"]))
-	bt_bg.texture = load_tex(BG_DIR + String(ch["bg"]) + ".webp")
-	bt_pet_tex.texture = pet_texture(pet)
-	_set_pet_contrast(bt_pet_tex, pet)
-	bt_enemy_tex.texture = load_tex(PET_DIR + String(ecoat["pack"]) + ".png")
-	_set_pet_contrast(bt_enemy_tex, epet)
-	bt_log.add_theme_color_override("font_color", INK)
-	bt_auto_paused = false
-	if bt_end_btn:
-		bt_end_btn.visible = false
-	if bt_pause_btn:
-		bt_pause_btn.text = "暂停自动"
-		bt_pause_btn.disabled = false
-	bt_log_lines = ["在%s遇到了%s！\n战斗自动进行。可暂停、援护、替换伙伴或撤退。" % [String(ch["name"]), String(epet["name"])]]
-	_battle_sync_ui()
-	# 刚收服就出发时，收服奖励提示不能遮住双方血条。
-	if toast_tween and toast_tween.is_valid():
-		toast_tween.kill()
-		toast_panel.modulate.a = 0.0
-	show_screen("battle")
-	if pet["skills"].has("guwu"):
-		_battle_fx(bt_pet_tex, "boost")
-	if pet["skills"].has("tiebi") or int(battle["me"].get("shield", 0)) > 0:
-		_battle_fx(bt_pet_tex, "guard")
-	bt_timer.start()
 
 func _partner_pets(exclude_id: String) -> Array:
 	var out: Array = []
@@ -3485,7 +3596,7 @@ func _battle_sync_ui() -> void:
 	var me: Dictionary = battle["me"]
 	var foe: Dictionary = battle["foe"]
 	bt_pet_name.text = "Lv%d  %s" % [int(me["pet"]["level"]), String(me["name"])]
-	bt_enemy_name.text = String(foe["name"])
+	bt_enemy_name.text = "%s%s  Lv%d" % [foe.get("temper", "野生"), GameData.SPECIES[foe.pet.species].name, foe.pet.level]
 	bt_pet_hp.max_value = me["max_hp"]
 	bt_pet_hp.value = me["hp"]
 	bt_enemy_hp.max_value = foe["max_hp"]
@@ -3498,7 +3609,22 @@ func _battle_sync_ui() -> void:
 		bt_enemy_hp_lbl.text = "HP %d / %d" % [int(foe["hp"]), int(foe["max_hp"])]
 		if int(foe["shield"]) > 0:
 			bt_enemy_hp_lbl.text += "   护盾 %d" % int(foe["shield"])
-	bt_log.text = "\n".join(bt_log_lines)
+	var summary: bool = battle.get("over", false) and not battle.has("settlement") and battle.has("result_text")
+	var review: bool = summary and battle.get("review", false)
+	bt_review.visible = summary
+	bt_review.text = "返回战果" if review else "查看战报"
+	bt_actions.columns = 2 if _portrait_mode or size.x - 80.0 < 800.0 or battle.get("over", false) else 4
+	var result := summary and not review
+	var opening := not summary and bt_log_lines.size() == 1
+	bt_medal.texture = null
+	if result or opening:
+		bt_medal.texture = icon_tex("nav-02" if opening else ("nav-07" if battle.get("victory", false) else "ic-06"))
+	bt_medal.visible = bt_medal.texture != null and size.y * reading_scale >= 620.0
+	bt_history.visible = not result and bt_log_lines.size() > 1
+	bt_history.text = "\n".join(bt_log_lines.slice(0, -1)) if bt_history.visible else ""
+	bt_log.text = String(battle.result_text) if result else String(bt_log_lines.back()) if not bt_log_lines.is_empty() else ""
+	bt_log.add_theme_color_override("font_color", INK if result else bt_last_color)
+	bt_log.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if result or opening else HORIZONTAL_ALIGNMENT_LEFT
 	_battle_fit_log()
 	call_deferred("_battle_scroll_log")
 	var over: bool = bool(battle.get("over", false))
@@ -3512,13 +3638,22 @@ func _battle_sync_ui() -> void:
 	elif over:
 		headline = "胜利" if battle.get("victory", false) else "战败"
 		accent = GOLD if battle.get("victory", false) else CORAL
-	bt_status.text = "%s  ·  %d 回合" % [headline, int(battle.get("round", 0))]
+	var round_text := "%d 回合" % int(battle.get("round", 0)) if battle.get("round", 0) else "准备中"
+	bt_status.text = "%s  ·  %s" % [headline, round_text]
+	if summary:
+		if battle.get("victory", false):
+			bt_status.text = "★  " + bt_status.text + "  ★"
+		bt_status.add_theme_stylebox_override("normal", PixelUI.frame(Color("362f35"), accent.darkened(0.35), 3))
+	else:
+		bt_status.add_theme_stylebox_override("normal", PixelUI.frame(Color("10233af5"), Color("385a77"), 2))
 	bt_status.add_theme_color_override("font_color", accent)
 	var full_solo: bool = battle["partners"].is_empty() and int(me["hp"]) >= int(me["max_hp"])
 	bt_aid_btn.disabled = int(battle.get("aid_cd", 0)) > 0 or over or full_solo
-	bt_aid_btn.text = "援护技（冷却 %d）" % int(battle["aid_cd"]) if int(battle.get("aid_cd", 0)) > 0 else "援护技（伙伴协助/治疗）"
-	if full_solo and int(battle.get("aid_cd", 0)) == 0:
-		bt_aid_btn.text = "援护技（生命已满）"
+	bt_aid_btn.text = "援护 · 治疗" if battle["partners"].is_empty() else "伙伴援护"
+	if int(battle.get("aid_cd", 0)) > 0:
+		bt_aid_btn.text = "援护 · 冷却 %d" % int(battle["aid_cd"])
+	elif full_solo:
+		bt_aid_btn.text = "援护 · 满血"
 	var swap_cd := int(battle.get("swap_cd", 0))
 	if bt_swap_btn:
 		bt_swap_btn.disabled = over or battle["partners"].is_empty() or swap_cd > 0
@@ -3528,17 +3663,21 @@ func _battle_sync_ui() -> void:
 		bt_pause_btn.disabled = over
 		bt_pause_btn.text = "继续自动" if bt_auto_paused and not over else "暂停自动"
 
-func _blog(line: String) -> void:
+func _blog(line: String, color := INK) -> void:
 	bt_log_lines.append(line)
+	bt_last_color = color
 
 func _battle_fit_log() -> void:
-	if bt_log == null or bt_log_scroll == null or bt_content_scroll == null:
+	if bt_feed == null or bt_log_scroll == null or bt_content_scroll == null:
 		return
 	# 不能把旧 Scroll 宽度反馈成日志最小宽度，否则横屏日志会撑住整张竖屏。
 	var panel: PanelContainer = bt_log_scroll.get_parent()
 	var panel_padding := panel.get_theme_stylebox("panel").get_minimum_size().x
 	var outer_bar := bt_content_scroll.get_v_scroll_bar().get_combined_minimum_size().x
-	_fit_scroll_body(bt_log_scroll, bt_log, maxf(size.x - 80.0 - outer_bar - panel_padding, 0.0))
+	var available := size.x - 80.0 - outer_bar
+	if not bt_content.vertical:
+		available = floorf((available - 8.0) / (1.0 + bt_board.size_flags_stretch_ratio))
+	_fit_scroll_body(bt_log_scroll, bt_feed, maxf(available - panel_padding, 0.0))
 
 func _battle_scroll_log() -> void:
 	# 等文本布局完成后再滚到底；只 deferred 一次时 max_value 往往还是旧值
@@ -3561,7 +3700,7 @@ func _battle_scroll_log() -> void:
 	var max_scroll := int(round(bar.max_value - bar.page))
 	if max_scroll < 0:
 		max_scroll = 0
-	bt_log_scroll.scroll_vertical = max_scroll
+	bt_log_scroll.scroll_vertical = 0 if battle.get("over", false) and not battle.get("review", false) else max_scroll
 
 func _dmg_calc(att: Dictionary, def: Dictionary) -> Dictionary:
 	var ast: Dictionary = att["st"]
@@ -3664,7 +3803,9 @@ func _apply_hit(att: Dictionary, def: Dictionary, tex: TextureRect, bite := fals
 		_queue_strike(tex, "闪开", false, "dodge")
 		return
 	var dmg := _deal_damage(def, int(r["dmg"]))
-	_blog("%s 命中 %s，造成 %d 点伤害%s。" % [String(att["name"]), String(def["name"]), dmg, "（暴击！）" if bool(r["crit"]) else ""])
+	var actor := String(GameData.SPECIES[att.pet.species].name) if att.is_enemy else String(att.name)
+	var hit := "暴击" if r.crit else "命中"
+	_blog("%s  ·  %s  →  %s" % [actor, hit, "伤害 %d" % dmg if dmg > 0 else "护盾"], CORAL if att.is_enemy else MINT)
 	var effect := "bite" if bite else "hit"
 	if dmg == 0 or (not bite and def["pet"]["skills"].has("tiebi")):
 		effect = "guard"
@@ -3679,7 +3820,7 @@ func _apply_hit(att: Dictionary, def: Dictionary, tex: TextureRect, bite := fals
 				var d2: int = int(round(float(r2["dmg"]) * 0.6))
 				d2 = _deal_damage(def, d2)
 				_queue_strike(tex, ("-%d" % d2) if d2 > 0 else "护盾")
-				_blog("连击！追加一击 %d 点。" % d2)
+				_blog("连击！追加一击 %d 点。" % d2, GOLD)
 
 func _battle_round() -> void:
 	if battle.is_empty() or bool(battle["over"]):
@@ -3955,6 +4096,7 @@ func _battle_lose() -> void:
 	_settle_battle(candidate, summary)
 
 func _settle_battle(candidate: Dictionary, message: String) -> void:
+	WildMatch.settle(candidate, battle.get("victory", false))
 	battle["settlement"] = candidate
 	battle["result_text"] = message
 	_commit_battle_result()
