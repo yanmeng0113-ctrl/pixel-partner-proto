@@ -1069,3 +1069,30 @@ test('iPhone keeps the native photo picker without asking for a web camera', () 
   assert.equal(picker.input.getAttribute('capture'), null);
   h.clear();
 });
+
+test('recovery slot is scoped to the game, tolerates quota denial and clears only its own data', () => {
+  const source = html.match(/<script id="pp-local-recovery">([\s\S]*?)<\/script>/)[1];
+  const values = new Map();
+  const localStorage = {
+    setItem(key, value) { if (value === 'large') throw Error('quota'); values.set(key, value); },
+    getItem(key) { return values.get(key) || null; },
+    removeItem(key) { values.delete(key); },
+  };
+  function slot(pathname, storage = localStorage) {
+    const window = {};
+    vm.runInNewContext(source, { window, location: { pathname }, localStorage: storage });
+    return window.ppLocalRecovery;
+  }
+  const a = slot('/pixel-partner-proto/');
+  const b = slot('/other/');
+  assert.equal(a.write('partner'), true);
+  assert.equal(b.read(), '');
+  b.write('unrelated');
+  assert.equal(a.write('large'), false);
+  assert.equal(slot('/pixel-partner-proto/index.html').read(), 'partner');
+  assert.equal(a.write(''), true);
+  assert.equal(a.read(), '');
+  assert.equal(b.read(), 'unrelated');
+  assert.equal(slot('/pixel-partner-proto/', null).write('partner'), false);
+  assert.equal(slot('/pixel-partner-proto/', null).read(), '');
+});

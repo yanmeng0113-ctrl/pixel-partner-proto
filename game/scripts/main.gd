@@ -4308,7 +4308,10 @@ func _build_settings() -> void:
 		switches.add_child(toggle)
 	sound.sync()
 	v.add_child(reading_label("设置 / 存档", 24, GOLD))
-	v.add_child(reading_label("进度保存在当前浏览器。换设备或浏览器前，请先导出备份。", 17, INK))
+	var save_info := "进度保存在当前浏览器。换设备或浏览器前，请先导出备份。"
+	if State.web_backup_limited:
+		save_info = "本机备份空间不足或不可用，请导出备份。"
+	v.add_child(reading_label(save_info, 17, CORAL if State.web_backup_limited else INK))
 	v.add_child(reading_label("存档包包含伙伴照片，请放在安全的地方。", 16, SKY))
 	var exp_b := reading_button("导出存档包", 240)
 	exp_b.pressed.connect(_export_save_bundle)
