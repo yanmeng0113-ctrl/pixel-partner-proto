@@ -3487,9 +3487,9 @@ func _refresh_trail(area: String, seen: Dictionary, unlocked: bool) -> void:
 	group.hint.visible = unlocked
 	group.row.visible = not options.is_empty()
 	if options.is_empty():
-		group.hint.text = "路遇已齐，可去图鉴收服。" if unlocked else ""
+		group.hint.text = "图鉴已记录本区域伙伴，可继续随机对战。" if unlocked else ""
 		return
-	group.hint.text = ("点选路遇，" if options.size() > 1 else "最后一只，") + "胜利后去图鉴收服。"
+	group.hint.text = ("请选择挑战对手。" if options.size() > 1 else "最后一只待遇见的对手。")
 	_choose_trail(area, 0)
 
 func _choose_trail(area: String, i: int) -> void:
@@ -3510,12 +3510,6 @@ func _choose_trail(area: String, i: int) -> void:
 		var talent: String = GameData.TALENTS[sp.talent].name
 		b.text = ("▶ " if i == j else "") + title + "\n天赋 · " + talent
 		PixelUI.button(b, Color("185254") if i == j else Color("243653"), MINT if i == j else Color("516d92"))
-
-# This signal follows the guarded battle start. The target belongs to
-# this encounter only: no counter, bonus, save migration or extra RNG.
-func _lock_trail(area: String) -> void:
-	if current_screen == "battle" and battle.get("chapter", {}).get("id") == area and trail_choices.has(area):
-		battle["trail"] = trail_choices[area]
 
 func _tracked_visitor() -> bool:
 	return battle.has("visitor") and battle.get("trail", "") == battle.visitor
@@ -3576,8 +3570,8 @@ func _build_explore() -> void:
 		_build_trail_row(pv, chid)
 		area_buttons[chid] = b
 		area_hints[chid] = hint
-		b.pressed.connect(func() -> void: _start_battle(chid, not bt_prefer_auto))
-		b.pressed.connect(_lock_trail.bind(chid))
+		b.pressed.connect(func() -> void:
+			_start_battle(chid, not bt_prefer_auto, String(trail_choices.get(chid, ""))))
 		pv.add_child(b)
 	v.add_child(reading_label("胜利有机会获得技能书。探索无需体力，撤退不计胜负。", 15, MUTED))
 
@@ -3880,7 +3874,7 @@ func _mk_combatant(pet: Dictionary, is_enemy: bool, lv: int, floatval: float) ->
 		"shield": 0, "st": st, "aid_cd": 0, "heal_cd": 0, "atk_count": 0, "name": "",
 	}
 
-func _start_battle(chid: String, manual := false) -> void:
+func _start_battle(chid: String, manual := false, chosen_opponent := "") -> void:
 	if _outing_guard():
 		return
 	var pet := State.active_pet()
@@ -3903,7 +3897,9 @@ func _start_battle(chid: String, manual := false) -> void:
 	_stop_combat_motion()
 	bt_save_check.stop()
 	bt_confirmation = ""
-	_prepare_encounter(ch, pet, _partner_pets(String(pet["id"])), State.data)
+	var seen: Dictionary = Journal.snapshot(State.data).seen
+	var opponent := chosen_opponent if chosen_opponent in Journal.options(chid, seen) else ""
+	_prepare_encounter(ch, pet, _partner_pets(String(pet["id"])), State.data, opponent)
 	var epet: Dictionary = battle.foe.pet
 	var ecoat := GameData.coat_info(epet.species, epet.coat)
 	battle_sky.set("landscape", String(ch["bg"]))
@@ -3938,15 +3934,20 @@ func _start_battle(chid: String, manual := false) -> void:
 	else:
 		bt_timer.start()
 
-func _prepare_encounter(ch: Dictionary, pet: Dictionary, others: Array, save: Dictionary) -> void:
+func _prepare_encounter(ch: Dictionary, pet: Dictionary, others: Array, save: Dictionary, opponent := "") -> void:
 	var wild: Array = ch["wild"]
 	var esp: String = String(wild[rng.randi_range(0, wild.size() - 1)])
 	var main_lv: int = int(pet["level"])
 	var e_lv: int = clampi(maxi(int(ch["base_lv"]), int(round((float(ch["base_lv"]) + float(main_lv)) / 2.0))) + rng.randi_range(0, 1), 1, 30)
 	var ecoats: Array = GameData.COATS[esp]
 	var ecoat: Dictionary = ecoats[rng.randi_range(0, ecoats.size() - 1)]
+	var enemy_name := "野生的" + String(GameData.SPECIES[esp]["name"])
+	if not opponent.is_empty():
+		esp = opponent.get_slice(":", 0)
+		ecoat = GameData.coat_info(esp, opponent.get_slice(":", 1))
+		enemy_name = Journal.title(opponent).get_slice("（", 0).replace(" · ", "·")
 	var epet: Dictionary = {
-		"id": "wild", "species": esp, "coat": String(ecoat["slug"]), "name": "野生的" + String(GameData.SPECIES[esp]["name"]),
+		"id": "wild", "species": esp, "coat": String(ecoat["slug"]), "name": enemy_name,
 		"level": e_lv, "xp": 0, "float": clampf(rng.randf_range(0.95, 1.05), 0.85, 1.15), "variant": false,
 		"stage": 1, "bond": 0, "skills": [], "photo": "", "photo_kind": "wild",
 		"voucher": false, "guide_evo": false, "battles": 0, "tendency": {"wild": 0, "spirit": 0, "bond": 0}, "met_date": "",
@@ -3954,7 +3955,7 @@ func _prepare_encounter(ch: Dictionary, pet: Dictionary, others: Array, save: Di
 	var me_c := _mk_combatant(pet, false, int(pet["level"]), float(pet["float"]))
 	me_c["name"] = String(pet["name"])
 	battle = {
-		"chapter": ch, "me": me_c,
+		"chapter": ch, "me": me_c, "trail": opponent,
 		"foe": _mk_combatant(epet, true, e_lv, float(epet["float"])),
 		"round": 0, "over": false, "aid_cd": 0, "swap_cd": 0,
 		"partners": others,
@@ -4601,12 +4602,16 @@ func _settle_battle(candidate: Dictionary, message: String) -> void:
 	if Journal.TRAILS.has(area):
 		var opponent: Dictionary = battle.get("foe", {}).get("pet", {})
 		var today := State.today_str()
-		Journal.note(candidate, Journal.key_for(opponent), area, today)
+		var key := Journal.key_for(opponent)
+		Journal.note(candidate, key, area, today)
 		if battle.get("victory", false):
-			var visitor := Journal.visit(candidate, area, today, battle.get("trail", ""))
+			var selected := key == battle.get("trail", "")
+			# The selected fighter is the tracked encounter; the win does not open a second sighting.
+			var visitor := key if selected else Journal.visit(candidate, area, today)
 			if not visitor.is_empty():
 				battle["visitor"] = visitor
-				message = "路遇 · %s  ✓ 图鉴\n%s" % [Journal.title(visitor), message]
+				var result_label := "击败" if selected else "路遇"
+				message = "%s · %s  ✓ 图鉴\n%s" % [result_label, Journal.title(visitor), message]
 	battle["settlement"] = candidate
 	battle["result_text"] = message
 	_commit_battle_result()
