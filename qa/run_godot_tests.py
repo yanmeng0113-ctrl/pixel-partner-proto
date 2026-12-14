@@ -51,6 +51,10 @@ TESTS = {
     "photo_pattern_test": "PHOTO_PATTERN_PASS",
     "partner_growth_test": "PARTNER_GROWTH_PASS",
 }
+# The production font and the rotation, capture and evolution matrix can take
+# over a minute on hosted runners. Still require a clean exit and completion marker.
+DEFAULT_TEST_TIMEOUT = 60
+TEST_TIMEOUTS = {"mobile_layout_test": 120}
 TEST_SUPPORT = {
     "battle_feedback_test": ["battle_feedback_main.gd"],
     "wild_match_test": ["wild_match_main.gd"],
@@ -220,10 +224,10 @@ def main() -> int:
     parser.add_argument("--godot", type=Path, help="Explicit existing official Godot 4.4.1 runtime")
     parser.add_argument("--log-dir", type=Path, required=True)
     parser.add_argument("--test", action="append", choices=TESTS, help="Run a named test (repeatable); default: all")
-    parser.add_argument("--timeout", type=float, default=60, help="Seconds allowed per test")
+    parser.add_argument("--timeout", type=float, help="Override the default wall-clock budget for each test")
     parser.add_argument("--import-timeout", type=float, default=120)
     args = parser.parse_args()
-    if args.timeout <= 0 or args.import_timeout <= 0:
+    if (args.timeout is not None and args.timeout <= 0) or args.import_timeout <= 0:
         parser.error("timeouts must be positive")
     repo = Path(__file__).resolve().parents[1]
     logs = args.log_dir.resolve()
@@ -248,10 +252,11 @@ def main() -> int:
             if errors:
                 raise RuntimeError("Godot import failed: " + "; ".join(errors))
             for name in selected:
+                timeout = args.timeout if args.timeout is not None else TEST_TIMEOUTS.get(name, DEFAULT_TEST_TIMEOUT)
                 # Reuse verified import/class/font caches, but never share mutable saves.
                 case = work / name
                 if name == "save_recovery_restart_test":
-                    result = run_save_recovery_restart(binary, project, case, logs, args.timeout)
+                    result = run_save_recovery_restart(binary, project, case, logs, timeout)
                     summary["tests"].append(result)
                     print(f"{'PASS' if result['passed'] else 'FAIL'} {name}", flush=True)
                     continue
@@ -260,7 +265,7 @@ def main() -> int:
                 isolate_project(target, name)
                 result = run_process(
                     [str(binary), "--headless", "--path", str(target), "--script", f"res://qa/{name}.gd"],
-                    target, isolated_env(case / "user"), args.timeout, logs / f"{name}.log",
+                    target, isolated_env(case / "user"), timeout, logs / f"{name}.log",
                 )
                 errors = failures(result, TESTS[name], corrupt_save_test=(name == "save_hardening_test"))
                 summary["tests"].append({"name": name, "exit_code": result.returncode, "timed_out": result.timed_out, "passed": not errors, "errors": errors})
