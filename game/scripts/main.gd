@@ -4605,7 +4605,7 @@ func _settle_battle(candidate: Dictionary, message: String) -> void:
 		var key := Journal.key_for(opponent)
 		Journal.note(candidate, key, area, today)
 		if battle.get("victory", false):
-			var selected := key == battle.get("trail", "")
+			var selected: bool = key == battle.get("trail", "")
 			# The selected fighter is the tracked encounter; the win does not open a second sighting.
 			var visitor := key if selected else Journal.visit(candidate, area, today)
 			if not visitor.is_empty():
