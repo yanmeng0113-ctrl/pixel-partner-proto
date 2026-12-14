@@ -906,6 +906,13 @@ func _run() -> void:
 	await _check_evolution_art()
 	await _check_phone_feedback()
 	await _check_first_win_summary()
+	# Injected key presses unlock real streams in the headless mixer. Stop
+	# them through the production blur path and let pending mixes drain.
+	main.sound._suspend(true)
+	_check(not main.sound.music.playing and not main.sound.nature.playing, "background audio stops on blur")
+	for voice in main.sound.voices:
+		_check(not voice.playing, "effects stop on blur")
+	await create_timer(0.25).timeout
 	finished = true
 	main.queue_free()
 	await _settle()
