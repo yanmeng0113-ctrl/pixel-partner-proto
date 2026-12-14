@@ -405,8 +405,8 @@ func _rotation_preserves_confirmation() -> void:
 	main._cap_show_confirm()
 	await _settle()
 	var details := String(main.cap_feat_label.text)
-	_check(details.contains("橘色毛发") and details.contains("尖耳") and details.contains("长须"), "real recognition features remain readable in the shipped font")
-	_check(not details.contains("朵") and not details.contains("胡") and not details.contains("🐾"), "no missing glyphs in recognized features")
+	_check(details.contains("橘色毛发") and details.contains("尖耳朵") and details.contains("长胡须"), "real recognition features remain readable in the shipped font")
+	_check(not details.contains("🐾"), "no missing glyphs in recognized features")
 	_check(main.cap_recog_features[1] == "尖耳朵", "display fallback must leave recognition data unchanged")
 	var choice: ItemList = main.cap_coat_opt
 	for index in choice.item_count:
@@ -808,7 +808,7 @@ func _run() -> void:
 	pet["variant"] = false
 	pet["unverified"] = false
 	main._refresh_home()
-	_check(main.theme != null and main.theme.default_font != null and main.theme.default_font.resource_path == "res://NotoSansSC-Subset.otf", "geometry must use the production Chinese font")
+	_check(main.theme != null and main.theme.default_font != null and main.theme.default_font.resource_path == "res://NotoSansSC-Subset.woff2", "geometry must use the production Chinese font")
 	var supported: String = main.theme.default_font.get_supported_chars()
 	for character in "已匹配特征调整造型恢复原样收起取消保存造型已保存收下后保留照片与造型。也可在伙伴养成中调整。眼睛鼻梁白纹黑纹胸爪蓝色绿色金色棕色原色变亮加深冷色":
 		_check(supported.contains(character), "appearance has a glyph for " + character)

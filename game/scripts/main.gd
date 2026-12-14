@@ -108,7 +108,7 @@ func _init() -> void:
 func _ready() -> void:
 	rng.randomize()
 	# 显式挂载中文字体主题（不依赖项目设置默认字体是否生效）
-	var font_res: Font = load("res://NotoSansSC-Subset.otf")
+	var font_res: Font = load("res://NotoSansSC-Subset.woff2")
 	if font_res != null:
 		var th := Theme.new()
 		th.default_font = font_res
@@ -2553,21 +2553,13 @@ func _sanitize_pet_name(raw: String, fallback: String) -> String:
 		var c := s.unicode_at(i)
 		if c < 32 or c == 127:
 			continue
-		var ch := String.chr(c)
-		# 生僻字若不在子集字体中，用间隔号回退，避免方框
-		if c >= 0x4E00 and c <= 0x9FFF and not _font_has_char(c):
-			ch = "·"
-		out += ch
+		# 字体缺字不应改变存档中玩家输入的名字。
+		out += String.chr(c)
 		if out.length() >= 16:
 			break
-	if out.strip_edges() == "" or out.replace("·", "").strip_edges() == "":
+	if out.strip_edges() == "":
 		return fallback
 	return out
-
-func _font_has_char(codepoint: int) -> bool:
-	if theme == null or theme.default_font == null:
-		return true
-	return theme.default_font.has_char(codepoint)
 
 func _cap_show_result() -> void:
 	if current_screen != "capture":
