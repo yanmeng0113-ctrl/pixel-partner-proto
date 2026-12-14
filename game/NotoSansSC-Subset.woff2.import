@@ -3,12 +3,12 @@
 importer="font_data_dynamic"
 type="FontFile"
 uid="uid://otb8pw5g3xno"
-path="res://.godot/imported/NotoSansSC-Subset.otf-39e925832446c6e23381a5e6e7c40b26.fontdata"
+path="res://.godot/imported/NotoSansSC-Subset.woff2-359c2114c4e53964b5d1dc3fc868874b.fontdata"
 
 [deps]
 
-source_file="res://NotoSansSC-Subset.otf"
-dest_files=["res://.godot/imported/NotoSansSC-Subset.otf-39e925832446c6e23381a5e6e7c40b26.fontdata"]
+source_file="res://NotoSansSC-Subset.woff2"
+dest_files=["res://.godot/imported/NotoSansSC-Subset.woff2-359c2114c4e53964b5d1dc3fc868874b.fontdata"]
 
 [params]
 

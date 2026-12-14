@@ -7,8 +7,8 @@ const SAMPLE_FILE := "sample_cat_tabby_01.jpg"
 const UPLOAD_FILE := "sample_dog_goldenretriever_01.jpg"
 const GAME_DATA = preload("res://scripts/gamedata.gd")
 const CONFIRM_TEXT := "确认无误 · 匹配已有形象"
-const SAMPLE_NAME := "QA-Sample"
-const UPLOAD_NAME := "QA-Upload"
+const SAMPLE_NAME := "国强"
+const UPLOAD_NAME := "梓玥"
 
 var main: Node
 var finished := false
@@ -122,6 +122,10 @@ func _keep_named(pet_name: String) -> bool:
 	var names := _nodes(main.cap_stage, "LineEdit")
 	if not _check(names.size() == 1, "result must contain exactly one name input"):
 		return false
+	var name_font: Font = names[0].get_theme_font("font")
+	for ch in pet_name:
+		if not _check(name_font.has_char(ch.unicode_at(0)), "capture name font must render " + ch):
+			return false
 	names[0].text = pet_name
 	if not await _press(main.cap_stage, "收下它"):
 		return false
@@ -248,6 +252,9 @@ func _check_collection_goals() -> bool:
 	return true
 
 func _flows() -> bool:
+	# Characters outside the bundled font still belong in the saved name.
+	if not _check(main._sanitize_pet_name(" 龘猫 ", "猫") == "龘猫", "name sanitizing must preserve uncommon Unicode"):
+		return false
 	if not await _open_sample() or not _check_sample_lock():
 		return false
 	# 确认页藏起网页右下「导入存档」；直接点左上「← 返回小屋」后必须恢复。
@@ -277,6 +284,7 @@ func _flows() -> bool:
 		return false
 	if not await _open_sample() or not await _wait_for_match():
 		return false
+	main.cap_result_name_edit.text = "取名后放弃"
 	if not await _press(main.cap_stage, "放弃"):
 		return false
 	if not _check(_button(main.cap_stage, "打开样本库") != null and S().pets().is_empty(), "discard must return to source without adding a pet"):

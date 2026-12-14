@@ -31,7 +31,7 @@
 
 | 路径 | 内容 |
 |---|---|
-| `game/` | Godot 工程：脚本、Web 壳、`assets/`、`samples/`、简体子集字体 `NotoSansSC-Subset.otf` + OFL |
+| `game/` | Godot 工程：脚本、Web 壳、`assets/`、`samples/`、简体子集字体 `NotoSansSC-Subset.woff2` + OFL |
 | `backend/` | 识别 Worker、Durable Object 限流、单测。发布见 `docs/DEMO-FIXES-AND-DEPLOY.md` |
 | `docs/` | MANIFEST、样本致谢、`THIRD-PARTY.md`、竖屏方案、部署说明 |
 | `qa/` | `check-credits.js`、无头 `drive.js`、Godot 回归脚本 |
@@ -40,7 +40,7 @@
 ## 干净克隆如何取资源并导出
 
 1. `git clone https://github.com/yanmeng0113-ctrl/pixel-partner-proto.git && cd pixel-partner-proto`
-2. 安装 **Godot 4.4.1**（与现网一致）。仓库已含 `game/assets/`、`game/samples/` 图片与 `game/NotoSansSC-Subset.otf`。
+2. 安装 **Godot 4.4.1**（与现网一致）。仓库已含 `game/assets/`、`game/samples/` 图片与 `game/NotoSansSC-Subset.woff2`。
 3. （可选）完整 Noto Sans CJK TTC 制作源：从 Release 标签 **`source-assets-fonts`** 下载，放到 `game/` 仅供本地裁剪；**不要**打进 `pages-web-build`（导出预设已排除 `*NotoSansCJK*`）。
 4. 提交 `game/` 的改动后，运行 `python3 -B qa/web_build.py build --output /tmp/pixel-partner-build --log-dir /tmp/pixel-partner-build-logs`。输出目录必须为空。Linux x86_64 会下载并校验固定 SHA512 的官方 Godot 4.4.1 运行时与官方导出模板包（只取其中的 Web 无线程模板，不入库）；其他环境用 `--godot /absolute/path/to/godot` 指定同一版本。
 5. 构建输出含 `web/`、`build.zip` 和 `build-receipt.json`。GitHub Pages 的 `main` 流水线会自行构建并部署（现行唯一发布目标）；Cloudflare Pages 已停更（见顶部旧入口说明），不要再往该站发布。细节：`docs/DEMO-FIXES-AND-DEPLOY.md`。

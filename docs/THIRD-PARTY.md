@@ -6,7 +6,9 @@
 
 ## 字体
 
-界面中文使用 **Noto Sans SC** 子集（由 Noto Sans CJK 裁剪），许可为 **SIL Open Font License 1.1**。全文见 `game/NotoSansSC-OFL.txt`。完整 `NotoSansCJK-Regular.ttc` 过大，不进试玩包；需要制作源字体时从 GitHub Release 标签 `source-assets-fonts` 下载。
+界面和伙伴名字共用 **Pixel Partner Sans SC**，由 Noto Sans CJK SC 2.004 子集化为 WOFF2，在原有界面字符之外覆盖《通用规范汉字表》全部 8,105 个汉字。许可为 **SIL Open Font License 1.1**，全文保留在字体元数据及 `game/NotoSansSC-OFL.txt`。超出字库的名字仍以原字保存。
+
+重新生成字体时，下载 [源字体归档](https://github.com/yanmeng0113-ctrl/pixel-partner-proto/releases/tag/source-assets-fonts) 和 [Unicode 17.0.0 Unihan 数据](https://www.unicode.org/Public/17.0.0/ucd/Unihan.zip)，准备 FontTools 4.63.0 与 Brotli，再运行 `python qa/build_name_font.py source-assets.zip Unihan.zip game/NotoSansSC-Subset.woff2 new-font.woff2`。脚本校验两个归档的指纹，保留现有字体覆盖后写出新文件。
 
 ## 识别模型
 
