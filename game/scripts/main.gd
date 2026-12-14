@@ -86,6 +86,8 @@ var cap_keep_btn: Button = null
 var credits_layer: Control = null
 var settings_layer: Control = null
 var reset_layer: Control = null
+var _settings_opener: Control
+var _reset_opener: Control
 var bt_swap_layer: Control = null
 var _export_cb: JavaScriptObject = null
 var _import_ui_busy: bool = false
@@ -1372,14 +1374,13 @@ func _refresh_home() -> void:
 	var collection := _collection_progress()
 	home_dex_button.text = "图鉴 %d/%d" % [collection.seen.size(), collection.total]
 	var c := State.ensure_commission()
-	var cdef: Dictionary = GameData.COMMISSIONS[int(c["idx"])]
 	if bool(c.get("done", false)) and not bool(c.get("claimed", false)):
 		home_commission_tip.text = "委托已完成 · 去领取进化材料 ×2"
 	elif not bool(c.get("done", false)):
-		home_commission_tip.text = "今日委托 · " + String(cdef["text"]).get_slice("（", 0)
+		home_commission_tip.text = "今日委托 · " + _commission_brief(int(c.idx))
 	else:
 		var next_idx: int = int(c.get("next_idx", State.commission_idx_for_date(State.tomorrow_str())))
-		home_commission_tip.text = "明日约定 · " + String(GameData.COMMISSIONS[next_idx]["text"]).get_slice("（", 0)
+		home_commission_tip.text = "明日约定 · " + _commission_brief(next_idx)
 	home_goals.visible = not pet.is_empty()
 	if home_goals.visible:
 		_daily_goals(home_goals, c)
@@ -1663,6 +1664,7 @@ func _cap_show_samples() -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.follow_focus = true
 	gallery.add_child(scroll)
 	var grid := GridContainer.new()
 	cap_samples_grid = grid
@@ -1693,6 +1695,12 @@ func _cap_show_samples() -> void:
 		caption.add_theme_stylebox_override("normal", PixelUI.frame(Color("182f46"), Color("426280"), 2))
 		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(caption)
+		tb.tooltip_text = label if label == String(GameData.SPECIES[e.species].name) else String(GameData.SPECIES[e.species].name) + " · " + label
+		tb.draw.connect(func() -> void:
+			if tb.has_focus():
+				tb.draw_rect(Rect2(Vector2.ZERO, tb.size).grow(-2), GOLD, false, 4.0))
+		tb.focus_entered.connect(tb.queue_redraw)
+		tb.focus_exited.connect(tb.queue_redraw)
 		var entry: Dictionary = e
 		tb.pressed.connect(func() -> void: _cap_pick_sample(entry))
 	_layout_sample_tiles()
@@ -3173,7 +3181,7 @@ func _refresh_petcare() -> void:
 		var mark_ok := "已达成"
 		var mark_no := "未达成"
 		lines.append("等级 Lv%d / 需 Lv%d %s" % [int(pet["level"]), need_lv, mark_ok if lv_ok else mark_no])
-		lines.append("进化材料 %d / 20 %s（探索掉落 20%%/场，连续 4 场未掉第 5 场必得）" % [State.inv("evo_mat"), mark_ok if mat_ok else mark_no])
+		lines.append("进化材料 %d / 20 %s（每次获胜有 20%% 概率掉落。获胜 4 次未掉，下次获胜必得）" % [State.inv("evo_mat"), mark_ok if mat_ok else mark_no])
 		lines.append("现实凭证（带它赢过一场探索）%s" % (mark_ok if vou_ok else mark_no))
 		can = lv_ok and mat_ok and vou_ok
 	var evo_status := reading_label("\n".join(lines), 16, MINT if can or int(pet["stage"]) >= 2 else MUTED)
@@ -3491,7 +3499,7 @@ func _refresh_trail(area: String, seen: Dictionary, unlocked: bool) -> void:
 	if options.is_empty():
 		group.hint.text = "图鉴已记录本区域伙伴，可继续随机对战。" if unlocked else ""
 		return
-	group.hint.text = ("请选择挑战对手。" if options.size() > 1 else "最后一只待遇见的对手。")
+	group.hint.text = ("本轮可选对手 · 选一只挑战" if options.size() > 1 else "本轮对手 · 最后一只未遇见的伙伴")
 	_choose_trail(area, 0)
 
 func _choose_trail(area: String, i: int) -> void:
@@ -3564,7 +3572,7 @@ func _build_explore() -> void:
 		var title := reading_label("", 21, SKY)
 		area_titles[ch.id] = title
 		pv.add_child(title)
-		pv.add_child(reading_label("出没  ·  " + "、".join(_wild_names(ch)), 16, MUTED))
+		pv.add_child(reading_label("随机对手  ·  " + "、".join(_wild_names(ch)), 16, MUTED))
 		var b := reading_button("进入探索", 160)
 		var chid: String = ch["id"]
 		var hint := reading_label("", 16, GOLD)
@@ -3902,6 +3910,10 @@ func _start_battle(chid: String, manual := false, chosen_opponent := "") -> void
 	var seen: Dictionary = Journal.snapshot(State.data).seen
 	var opponent := chosen_opponent if chosen_opponent in Journal.options(chid, seen) else ""
 	_prepare_encounter(ch, pet, _partner_pets(String(pet["id"])), State.data, opponent)
+	# A fight in progress at midnight must not complete tomorrow's task.
+	var day := State._commission_snapshot(State.data.get("commission", {}))
+	battle["commission_date"] = day.date
+	battle["commission_idx"] = int(day.idx)
 	var epet: Dictionary = battle.foe.pet
 	var ecoat := GameData.coat_info(epet.species, epet.coat)
 	battle_sky.set("landscape", String(ch["bg"]))
@@ -4552,6 +4564,14 @@ func _battle_win() -> void:
 	pet["tendency"]["spirit"] = int(pet["tendency"]["spirit"]) + 1
 	candidate["commission"] = State._commission_snapshot(candidate["commission"])
 	candidate["commission"]["won"] = true
+	# Like capture, only commit the daily flag alongside the successful play.
+	# A swap counts the partner actually on the field at the end of the fight.
+	var day: Dictionary = candidate.commission
+	var revisit: bool = (battle.get("commission_date", "") == day.date
+		and int(battle.get("commission_idx", -1)) == int(day.idx)
+		and State._matches_commission(pet, day) and _commission_sample(day).is_empty())
+	if revisit:
+		day.done = true
 	# 掉落（GDD 第七章：食材期望 0.5–0.6/场；进化材料 20%＋4 场保底；技能书 8%＋30 场保底）
 	var drops: Array = []
 	if rng.randf() < 0.55:
@@ -4577,6 +4597,8 @@ func _battle_win() -> void:
 		rewards.append(msg)
 	if not drops.is_empty():
 		rewards.append("掉落  ·  " + "、".join(drops))
+	if revisit:
+		rewards.append("生境委托已完成，可领奖。")
 	var message := "\n".join(rewards)
 	battle["victory"] = true
 	_settle_battle(candidate, message)
@@ -5147,6 +5169,37 @@ func _commission_sample(c: Dictionary) -> Dictionary:
 			return entry
 	return {}
 
+# Use actual photo paths / hashes, not sightings or collection flags. An
+# existing partner can cover a day only once all matching samples are used.
+func _commission_brief(idx: int) -> String:
+	var info: Dictionary = GameData.COMMISSIONS[idx]
+	if _commission_sample({"idx": idx}).is_empty():
+		return "用%s赢一场探索" % info.partner
+	return String(info.text).get_slice("（", 0)
+
+func _commission_partner(c: Dictionary) -> Dictionary:
+	var current := State.active_pet()
+	if not current.is_empty() and State._matches_commission(current, c) and not Outing.busy(State.data, current.id):
+		return current
+	for pet in State.pets():
+		if State._matches_commission(pet, c) and not Outing.busy(State.data, pet.id):
+			return pet
+	return {}
+
+func _explore_commission(c: Dictionary, partner: Dictionary) -> void:
+	if current_screen != "commission":
+		return
+	var day := State.ensure_commission()
+	if (not is_same(partner, State.get_pet(partner.id)) or day.date != c.date or int(day.idx) != int(c.idx)
+			or not State._matches_commission(partner, day) or Outing.busy(State.data, partner.id)
+			or not _commission_sample(day).is_empty()):
+		_refresh_commission()
+		return
+	if not State.set_active(partner.id):
+		_notify_save_result(false)
+		return
+	show_screen("explore")
+
 func _refresh_commission() -> void:
 	if com_body == null:
 		return
@@ -5155,8 +5208,23 @@ func _refresh_commission() -> void:
 	var c := State.ensure_commission()
 	var def: Dictionary = GameData.COMMISSIONS[int(c["idx"])]
 	com_body.add_child(reading_label("生境委托", 25, GOLD))
-	com_body.add_child(reading_label("今日目标   %s" % String(def["text"]), 20, SKY))
-	var how := reading_label("实拍或使用样本收服符合条件的伙伴，即可领奖。委托不采集精确位置，错过当天也没有惩罚。", 16, MUTED)
+	var sample := _commission_sample(c)
+	var full: bool = Growth.progress(State.data).full
+	var revisit := not bool(c.done) and sample.is_empty()
+	var goal := String(def.text)
+	var help := "实拍或使用样本收服符合条件的伙伴，即可领奖。委托不采集精确位置，错过当天也没有惩罚。"
+	if c.done:
+		goal = String(def.partner)
+		help = "今天的委托已达成。"
+	elif revisit:
+		goal = _commission_brief(int(c.idx))
+		help = "这类样本已收齐。获胜时，让%s留在场上。" % def.partner
+		if not full:
+			help += "也可拍照收服新的伙伴。"
+	elif full:
+		help = "专属位已满。样本伙伴不占名额，收服下方样本即可完成。"
+	com_body.add_child(reading_label("今日目标   %s" % goal, 20, SKY))
+	var how := reading_label(help, 16, MUTED)
 	how.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	com_body.add_child(how)
 	var status := "未完成"
@@ -5175,7 +5243,6 @@ func _refresh_commission() -> void:
 			_refresh_commission())
 		com_body.add_child(claim)
 	else:
-		var sample := _commission_sample(c)
 		if not sample.is_empty():
 			var species := String(sample["species"])
 			var coat := GameData.coat_info(species, String(sample["coat"]))
@@ -5185,12 +5252,23 @@ func _refresh_commission() -> void:
 				show_screen("capture")
 				_cap_pick_sample(sample))
 			com_body.add_child(meet)
-		var capture := reading_button("去拍照收服", 160)
-		capture.pressed.connect(show_screen.bind("capture"))
-		com_body.add_child(capture)
+		else:
+			var partner := _commission_partner(c)
+			if partner.is_empty():
+				var home := reading_button("回小屋查看伙伴", 160)
+				home.pressed.connect(show_screen.bind("home"))
+				com_body.add_child(home)
+			else:
+				com_body.add_child(reading_label("推荐出战 · " + String(partner.name), 17, MINT))
+				var go := reading_button("带它去探索", 160)
+				go.pressed.connect(_explore_commission.bind(c, partner))
+				com_body.add_child(go)
+		if not full:
+			var capture := reading_button("去拍照收服", 160)
+			capture.pressed.connect(show_screen.bind("capture"))
+			com_body.add_child(capture)
 	var next_idx: int = int(c.get("next_idx", State.commission_idx_for_date(State.tomorrow_str())))
-	var next_def: Dictionary = GameData.COMMISSIONS[next_idx % GameData.COMMISSIONS.size()]
-	com_body.add_child(reading_label("明日约定   %s" % String(next_def["text"]), 17, MUTED))
+	com_body.add_child(reading_label("明日约定   " + _commission_brief(next_idx), 17, MUTED))
 	com_body.add_child(reading_label("今日相伴", 20, SKY))
 	var goals := HFlowContainer.new()
 	goals.add_theme_constant_override("h_separation", 22)
@@ -5202,6 +5280,8 @@ func _refresh_commission() -> void:
 	var actions := HBoxContainer.new()
 	com_body.add_child(actions)
 	for action in [["去喂养", "petcare"], ["去探索", "explore"]]:
+		if revisit and action[1] == "explore":
+			continue  # The task route already selects a qualifying partner.
 		var button := reading_button(action[0], 140)
 		button.pressed.connect(show_screen.bind(action[1]))
 		actions.add_child(button)
@@ -5260,6 +5340,7 @@ func _build_credits() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.follow_focus = true
 	v.add_child(scroll)
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 8)
@@ -5505,9 +5586,13 @@ func _build_settings() -> void:
 	var scroll := v.get_parent() as ScrollContainer
 	scroll.offset_top = 88
 	scroll.offset_bottom = -104
+	scroll.follow_focus = true
 	settings_layer.visibility_changed.connect(func() -> void:
 		if settings_layer.visible:
-			scroll.scroll_vertical = 0)
+			scroll.scroll_vertical = 0
+		else:
+			_restore_opener(_settings_opener)
+			_settings_opener = null)
 	v.add_theme_constant_override("separation", 12)
 	v.add_child(reading_label("视听设置", 24, GOLD))
 	var switches := GridContainer.new()
@@ -5564,7 +5649,11 @@ func _show_settings() -> void:
 	if settings_layer == null:
 		_build_settings()
 		_apply_responsive_layout(_portrait_mode)
-	settings_layer.visible = true
+	if not settings_layer.visible:
+		_settings_opener = get_viewport().gui_get_focus_owner()
+		settings_layer.show()
+		if sound.controls.has("music"):
+			sound.controls.music.grab_focus()
 	move_child(settings_layer, get_child_count() - 1)
 	if toast_panel:
 		move_child(toast_panel, get_child_count() - 1)
@@ -5575,6 +5664,8 @@ func _dismiss_reset(prompt_id: int = 0) -> bool:
 	reset_layer.hide()
 	reset_layer.queue_free()
 	reset_layer = null
+	_restore_opener(_reset_opener)
+	_reset_opener = null
 	return true
 
 func _hide_settings() -> void:
@@ -5589,6 +5680,7 @@ func _confirm_reset(clear_uploads: bool) -> void:
 	# The web import button can replace the save while this prompt is open.
 	# Bind both actions to this prompt, even before queue_free runs.
 	_dismiss_reset()
+	_reset_opener = get_viewport().gui_get_focus_owner()
 	var layer := Control.new()
 	reset_layer = layer
 	var prompt_id := layer.get_instance_id()
@@ -5885,7 +5977,42 @@ func _notify_save_result(ok: bool) -> void:
 		return
 	toast(State.save_error if State.save_error != "" else "保存失败，旧档仍保留。可在设置里重试或导出。", 4.5)
 
+func _restore_opener(opener: Control) -> void:
+	if is_instance_valid(opener) and opener.is_visible_in_tree() and not opener.is_queued_for_deletion():
+		opener.grab_focus()
+
+# Mouse dimmers do not isolate keyboard focus. Route navigation only while
+# a button-only dialog is open, including when it has just changed its buttons.
+func _modal_navigation(event: InputEvent) -> void:
+	if not (event is InputEventKey or event is InputEventJoypadButton or event is InputEventJoypadMotion):
+		return
+	var previous := event.is_action_pressed("ui_focus_prev", true) or event.is_action_pressed("ui_up", true) or event.is_action_pressed("ui_left", true)
+	var following := event.is_action_pressed("ui_focus_next", true) or event.is_action_pressed("ui_down", true) or event.is_action_pressed("ui_right", true)
+	var activate := event.is_action_pressed("ui_accept", true) or event.is_action_pressed("ui_select", true)
+	if not (previous or following or activate):
+		return
+	for layer in [skill_ring, reset_layer, bt_swap_layer, settings_layer, credits_layer]:
+		if not is_instance_valid(layer) or layer.is_queued_for_deletion() or not layer.is_visible_in_tree():
+			continue
+		var focused := get_viewport().gui_get_focus_owner()
+		if activate and focused != null and layer.is_ancestor_of(focused):
+			return
+		get_viewport().set_input_as_handled()
+		var targets: Array[Control] = []
+		for button in layer.find_children("*", "BaseButton", true, false):
+			if button.is_visible_in_tree() and not button.disabled and button.focus_mode == Control.FOCUS_ALL:
+				targets.append(button)
+		if not targets.is_empty():
+			var index := targets.find(focused)
+			if index < 0:
+				index = targets.size() - 1 if previous else 0
+			else:
+				index = wrapi(index + (-1 if previous else 1), 0, targets.size())
+			targets[index].grab_focus()
+		return
+
 func _input(event: InputEvent) -> void:
+	_modal_navigation(event)
 	# 首次画布输入后即可武装信箱轮询（早于 8s 回退）
 	if OS.has_feature("web") and not _import_mailbox_armed:
 		if event is InputEventMouseButton or event is InputEventScreenTouch or event is InputEventKey:

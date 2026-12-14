@@ -130,7 +130,7 @@ func _next() -> void:
 		_motion.parallel().tween_property(target, "self_modulate", Color.WHITE, 0.11)
 		_motion.parallel().tween_method(_recover_cel.bind(actor), 0.0, 1.0, 0.11)
 		if friendly.is_empty():
-			_motion.parallel().tween_property(attacker, "position", rest, 0.11)
+			_motion.parallel().tween_property(attacker, "position", rest, 0.11).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	else:
 		_motion.tween_interval(0.14)
 	_motion.tween_callback(_restore)
@@ -143,7 +143,12 @@ func _strike_cel(seconds: float, actor: TextureRect, lead: float) -> void:
 	_set_cel(actor, 1 if seconds < lead else 2)
 
 func _recover_cel(progress: float, actor: TextureRect) -> void:
-	_set_cel(actor, 4 if progress < 0.6 else 5)
+	# 55 ms of recoil + the first 45 ms of the existing 110 ms return.
+	# Hold the actual paw/wing/fin at contact for 100 ms without extending
+	# the turn, delaying HP feedback, or changing reduced-motion playback.
+	if progress * 110.0 < 45.0:
+		return
+	_set_cel(actor, 4 if progress * 110.0 < 78.0 else 5)
 
 func _pose(fighter: TextureRect, amount: float) -> void:
 	fighter.get_node("Pose").set_action(amount)

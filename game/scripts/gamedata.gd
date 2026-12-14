@@ -129,12 +129,12 @@ const CHAPTERS := [
 
 # 生境委托池（GDD 第十一章：判定只比对物种标签/生态位）
 const COMMISSIONS := [
-	{"kind": "eco", "eco": "水", "text": "带一只水生的回来（收服一只水生宠物）"},
-	{"kind": "eco", "eco": "空", "text": "去公园找一只会飞的（收服一只空生宠物）"},
-	{"kind": "eco", "eco": "陆", "text": "想见一只陆地小伙伴（收服一只陆生宠物）"},
-	{"kind": "pattern", "text": "想见一只带花纹的（收服一只花纹花色的宠物）"},
-	{"kind": "species", "species": "cat", "text": "想见一只猫（收服一只猫）"},
-	{"kind": "species", "species": "dog", "text": "想见一只狗（收服一只狗）"},
+	{"kind": "eco", "eco": "水", "partner": "水生伙伴", "text": "带一只水生的回来（收服一只水生宠物）"},
+	{"kind": "eco", "eco": "空", "partner": "会飞的伙伴", "text": "去公园找一只会飞的（收服一只空生宠物）"},
+	{"kind": "eco", "eco": "陆", "partner": "陆地伙伴", "text": "想见一只陆地小伙伴（收服一只陆生宠物）"},
+	{"kind": "pattern", "partner": "带花纹的伙伴", "text": "想见一只带花纹的（收服一只花纹花色的宠物）"},
+	{"kind": "species", "species": "cat", "partner": "猫", "text": "想见一只猫（收服一只猫）"},
+	{"kind": "species", "species": "dog", "partner": "狗", "text": "想见一只狗（收服一只狗）"},
 ]
 
 const BOND_STAGES := ["初识", "熟悉", "信任", "默契", "心意相通"]

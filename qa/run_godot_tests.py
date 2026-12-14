@@ -34,6 +34,7 @@ GODOT_SHA512 = (
 )
 TESTS = {
     "battle_feedback_test": "BATTLE_FEEDBACK_PASS",
+    "commission_revisit_test": "COMMISSION_REVISIT_PASS",
     "pet_outing_test": "PET_OUTING_PASS",
     "field_journal_test": "FIELD_JOURNAL_PASS",
     "wild_match_test": "WILD_MATCH_PASS",

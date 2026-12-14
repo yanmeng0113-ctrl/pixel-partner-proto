@@ -128,6 +128,15 @@ func _strikes() -> void:
 	check(main.bt_enemy_hp.value == 96 and sprite.position.x < zero.x, "anticipation precedes the hit")
 	_advance(0.10)
 	check(main.bt_enemy_hp.value == 90 and _effect("hit") != null, "number, health and light land together")
+	var attack_pose: ShaderMaterial = sprite.get_node("Pose").pose
+	_advance(0.08)
+	check(attack_pose.get_shader_parameter("strike_frame") == 3, "paw remains extended 90ms after contact")
+	_advance(0.02)
+	check(attack_pose.get_shader_parameter("strike_frame") == 4, "first recovery cel at 110ms")
+	_advance(0.04)
+	check(attack_pose.get_shader_parameter("strike_frame") == 5, "last recovery cel at 150ms")
+	_advance(0.02)
+	check(not main.feedback.busy() and attack_pose.get_shader_parameter("strike_frame") == 0, "normal strike still fits 335ms")
 	_drain()
 	check(sprite.position == zero and main.bt_enemy_tex.position == zero, "pose returns to the fixed footprint")
 	main.battle.foe.hp = 75
@@ -181,6 +190,7 @@ func _strikes() -> void:
 	main._queue_strike(main.bt_enemy_tex, "-3", true, "bite")
 	_advance(0.24)
 	hit = _effect("bite")
+	check(pose.pose.get_shader_parameter("strike_frame") == 0, "reduced mode skips all strike cels")
 	check(hit != null and hit.reduced and hit.caption == "-3" and sprite.position == zero and main.bt_enemy_tex.position == zero, "reduced mode keeps captions without lunge or recoil")
 	_drain()
 	_stage()
