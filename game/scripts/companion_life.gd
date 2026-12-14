@@ -12,6 +12,9 @@ var reduced := false
 var phase := 0.0
 var gesture := Vector4.ZERO
 var family := ""
+# Each rig is tied to a single source asset. Keep the directory in Web exports.
+const STRIKE_DIR := "res://assets/strike_uv/"
+var strike_ready := false
 var action := 0.0
 var tail_zone := Vector3.ZERO
 var pose: ShaderMaterial
@@ -28,6 +31,7 @@ func _visibility() -> void:
 	set_process(is_visible_in_tree() and not reduced and not exhausted)
 
 func bind_art() -> void:
+	release_strike_art()
 	set_exhausted(false)
 	pose = null
 	gesture = Vector4.ZERO
@@ -46,6 +50,14 @@ func bind_art() -> void:
 		pose.set_shader_parameter("eyes", Appearance.ANCHORS[pack][0])
 		pose.set_shader_parameter("ground", float(Appearance.ANCHORS[pack][1]))
 		sprite.material = pose
+	if arena:
+		var path := STRIKE_DIR + pack + ".png"
+		if ResourceLoader.exists(path, "Texture2D"):
+			var lut := load(path) as Texture2D
+			if lut and lut.get_width() == 1280 and lut.get_height() == 256:
+				pose.set_shader_parameter("strike_uv", lut)
+				strike_ready = true
+	set_strike(0)
 	_find_gesture(pack)
 	pose.set_shader_parameter("gesture_zone", gesture)
 	# Safe tip bounds in 256 px art coordinates (left, top, bottom).
@@ -108,6 +120,7 @@ func set_night(value: bool) -> void:
 	_update_pose()
 
 func rest() -> void:
+	set_strike(0)
 	asleep = false
 	elapsed = 0.0
 	greeting = 0.0
@@ -126,11 +139,24 @@ func set_exhausted(value: bool) -> void:
 	if exhausted == value:
 		return
 	exhausted = value
+	if exhausted:
+		set_strike(0)
 	# Use a still, tired expression for a defeated companion. Recovery is
 	# tied to the next combatant's health, not a delayed animation callback.
 	sprite.modulate = Color("d2d8e6cc") if value else Color.WHITE
 	_visibility()
 	_update_pose()
+
+func release_strike_art() -> void:
+	set_strike(0)
+	if pose and strike_ready:
+		pose.set_shader_parameter("strike_uv", null)
+	strike_ready = false
+
+func set_strike(frame: int) -> void:
+	if pose:
+		var visible_frame := clampi(frame, 0, 5) if strike_ready and not reduced and not exhausted else 0
+		pose.set_shader_parameter("strike_frame", visible_frame)
 
 func set_action(value: float) -> void:
 	action = value

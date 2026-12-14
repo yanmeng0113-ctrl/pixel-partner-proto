@@ -42,6 +42,7 @@ func _run() -> void:
 	main._refresh_home()
 	_pose()
 	await _strikes()
+	_strike_art_cleanup()
 	await _continue()
 	print("BATTLE_FEEDBACK_PASS" if failures == 0 else "BATTLE_FEEDBACK_FAIL %d" % failures)
 	quit(1 if failures else 0)
@@ -127,6 +128,15 @@ func _strikes() -> void:
 	check(main.bt_enemy_hp.value == 96 and sprite.position.x < zero.x, "anticipation precedes the hit")
 	_advance(0.10)
 	check(main.bt_enemy_hp.value == 90 and _effect("hit") != null, "number, health and light land together")
+	var attack_pose: ShaderMaterial = sprite.get_node("Pose").pose
+	_advance(0.08)
+	check(attack_pose.get_shader_parameter("strike_frame") == 3, "paw remains extended 90ms after contact")
+	_advance(0.02)
+	check(attack_pose.get_shader_parameter("strike_frame") == 4, "first recovery cel at 110ms")
+	_advance(0.04)
+	check(attack_pose.get_shader_parameter("strike_frame") == 5, "last recovery cel at 150ms")
+	_advance(0.02)
+	check(not main.feedback.busy() and attack_pose.get_shader_parameter("strike_frame") == 0, "normal strike still fits 335ms")
 	_drain()
 	check(sprite.position == zero and main.bt_enemy_tex.position == zero, "pose returns to the fixed footprint")
 	main.battle.foe.hp = 75
@@ -180,6 +190,7 @@ func _strikes() -> void:
 	main._queue_strike(main.bt_enemy_tex, "-3", true, "bite")
 	_advance(0.24)
 	hit = _effect("bite")
+	check(pose.pose.get_shader_parameter("strike_frame") == 0, "reduced mode skips all strike cels")
 	check(hit != null and hit.reduced and hit.caption == "-3" and sprite.position == zero and main.bt_enemy_tex.position == zero, "reduced mode keeps captions without lunge or recoil")
 	_drain()
 	_stage()
@@ -194,6 +205,37 @@ func _strikes() -> void:
 	_stage()
 	check(not opposing_pose.exhausted and opposing_pose.is_processing(), "the next encounter resets the defeated expression")
 	print("CHECKED normal and strong impacts, aid damage and healing, swap cleanup and reduced mode")
+
+func _strike_art_cleanup() -> void:
+	_stage()
+	main.feedback.reduced = false
+	var actor = main.bt_pet_tex.get_node("Pose")
+	actor.set_reduced_motion(false)
+	main.feedback.show_impact_fx = false
+	main.battle.foe.hp -= 4
+	main._queue_strike(main.bt_enemy_tex, "-4")
+	_advance(0.10)
+	check(actor.pose.get_shader_parameter("strike_frame") > 0, "strike pose plays without impact effects")
+	_advance(0.09)
+	check(_effect("hit") == null and main.bt_enemy_hp.value == main.battle.foe.hp,
+		"hiding impact art preserves the timing of the health change")
+	_drain()
+	main.feedback.show_impact_fx = true
+	var helper: Dictionary = state.get_pet("pet_2")
+	main._queue_battle_impact(main.bt_enemy_tex, "-2", "aid", false, Color.WHITE, helper)
+	var paths := PackedStringArray()
+	for fighter in [main.bt_pet_tex, main.bt_enemy_tex, main.feedback.support]:
+		var id: String = fighter.texture.resource_path.get_file().get_basename()
+		var path := "res://assets/strike_uv/" + id + ".png"
+		paths.append(path)
+		check(ResourceLoader.has_cached(path), "battle participant has a bound strike map: " + id)
+	main._battle_flee()
+	check(main.current_screen == "explore", "flee returns to exploration")
+	for path in paths:
+		check(not ResourceLoader.has_cached(path), "leaving battle releases " + path)
+	_stage()
+	check(ResourceLoader.has_cached(paths[0]), "returning to battle reloads the strike map")
+	main._battle_flee()
 
 func _continue() -> void:
 	_stage()

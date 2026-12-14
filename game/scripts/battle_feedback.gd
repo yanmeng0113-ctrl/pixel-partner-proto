@@ -4,10 +4,13 @@ extends RefCounted
 signal impact(target: TextureRect, hp: Vector3i)
 signal finished
 
+const Life = preload("res://scripts/companion_life.gd")
 const Fx = preload("res://scripts/companion_fx.gd")
 const Appearance = preload("res://scripts/appearance.gd")
 
 var reduced := false
+# QA can inspect the poses at normal speed without the layers drawn on impact.
+var show_impact_fx := not OS.get_cmdline_user_args().has("--qa-hide-impact-fx")
 var support: TextureRect
 var stage: Control
 var player: TextureRect
@@ -29,6 +32,10 @@ func _init(arena: Control, friendly: TextureRect, opposing: TextureRect, sound_c
 	support.flip_h = true
 	support.hide()
 	stage.add_child(support)
+	var support_pose := Life.new()
+	support_pose.name = "Pose"
+	support_pose.arena = true
+	support.add_child(support_pose)
 
 func busy() -> bool:
 	return _motion != null
@@ -50,6 +57,11 @@ func clear() -> void:
 		layer.hide()
 		layer.queue_free()
 
+func release_strike_art() -> void:
+	for fighter in [player, enemy, support]:
+		fighter.get_node("Pose").release_strike_art()
+	_support_id = ""
+
 func _restore() -> void:
 	for fighter in [player, enemy]:
 		if not is_instance_valid(fighter):
@@ -57,6 +69,8 @@ func _restore() -> void:
 		fighter.position = Vector2.ZERO
 		fighter.self_modulate = Color.WHITE
 		fighter.get_node("Pose").set_action(0.0)
+		fighter.get_node("Pose").set_strike(0)
+	support.get_node("Pose").set_strike(0)
 	support.hide()
 
 func _next() -> void:
@@ -81,6 +95,7 @@ func _next() -> void:
 		recoil *= 0.4
 	elif kind == "dodge":
 		recoil.y = -target.size.y * 0.09
+	var actor := attacker if friendly.is_empty() else support
 	var lead := 0.12 if big else 0.075
 	var reach := 0.095 if strike else 0.055
 	_motion = stage.create_tween()
@@ -92,13 +107,19 @@ func _next() -> void:
 		_show_support(friendly, beat.art)
 		var enter := support.position + Vector2(support.size.x * 0.42, -3)
 		_motion.tween_property(support, "position", enter, lead + reach).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		if strike:
+			_motion.parallel().tween_method(_strike_cel.bind(actor, lead), 0.0, lead + reach, lead + reach)
 	elif strike:
 		_motion.tween_callback(_pose.bind(attacker, -0.55))
+		_motion.tween_callback(_set_cel.bind(attacker, 1))
 		_motion.tween_property(attacker, "position", left, lead).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		_motion.tween_callback(_pose.bind(attacker, 1.0 if big else 0.72))
+		_motion.tween_callback(_set_cel.bind(attacker, 2))
 		_motion.tween_property(attacker, "position", forward, reach).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	else:
 		_motion.tween_interval(lead + reach)
+	if not reduced and strike:
+		_motion.tween_callback(_set_cel.bind(actor, 3))
 	_motion.tween_callback(_land.bind(beat, direction))
 	if not reduced and strike:
 		_motion.tween_callback(_pose.bind(target, -0.8 if big else -0.45))
@@ -107,12 +128,27 @@ func _next() -> void:
 			_motion.parallel().tween_property(target, "self_modulate", Color("e9b9a4"), 0.055)
 		_motion.tween_property(target, "position", rest, 0.11).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		_motion.parallel().tween_property(target, "self_modulate", Color.WHITE, 0.11)
+		_motion.parallel().tween_method(_recover_cel.bind(actor), 0.0, 1.0, 0.11)
 		if friendly.is_empty():
-			_motion.parallel().tween_property(attacker, "position", rest, 0.11)
+			_motion.parallel().tween_property(attacker, "position", rest, 0.11).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	else:
 		_motion.tween_interval(0.14)
 	_motion.tween_callback(_restore)
 	_motion.tween_callback(_next)
+
+func _set_cel(actor: TextureRect, frame: int) -> void:
+	actor.get_node("Pose").set_strike(0 if reduced else frame)
+
+func _strike_cel(seconds: float, actor: TextureRect, lead: float) -> void:
+	_set_cel(actor, 1 if seconds < lead else 2)
+
+func _recover_cel(progress: float, actor: TextureRect) -> void:
+	# 55 ms of recoil + the first 45 ms of the existing 110 ms return.
+	# Hold the actual paw/wing/fin at contact for 100 ms without extending
+	# the turn, delaying HP feedback, or changing reduced-motion playback.
+	if progress * 110.0 < 45.0:
+		return
+	_set_cel(actor, 4 if progress * 110.0 < 78.0 else 5)
 
 func _pose(fighter: TextureRect, amount: float) -> void:
 	fighter.get_node("Pose").set_action(amount)
@@ -122,6 +158,8 @@ func _show_support(pet: Dictionary, art: Texture2D) -> void:
 		_support_id = pet.id
 		support.texture = art
 		Appearance.apply(support, pet)
+		support.get_node("Pose").bind_art()
+	support.get_node("Pose").set_reduced_motion(reduced)
 	var anchor := player.get_parent() as Control
 	var side := anchor.size.x * 0.73
 	var centre := player.get_global_rect().get_center() - stage.get_global_position()
@@ -134,7 +172,8 @@ func _land(beat: Dictionary, direction: float) -> void:
 	if beat.has("hp"):
 		impact.emit(target, beat.hp)
 	var kind: String = beat.kind
-	Fx.combat_hit(target.get_parent(), kind, beat.caption, beat.color, direction, beat.get("strong", false), reduced)
+	if show_impact_fx:
+		Fx.combat_hit(target.get_parent(), kind, beat.caption, beat.color, direction, beat.get("strong", false), reduced)
 	match kind:
 		"win": cue.call("win")
 		"heal": cue.call("heal")

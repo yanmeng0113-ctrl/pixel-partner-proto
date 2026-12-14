@@ -111,13 +111,13 @@ const TALENTS := {
 	"yuelang": {"name": "跃浪", "desc": "攻击伤害 +10%；二段进阶 +16%。"},
 }
 
-# 技能书可学通用技（每宠 4 技能位，含天赋与奇遇技）
+# 技能书可学通用技（每宠 4 技能位，含天赋，奇遇技不占位）
 const LEARNABLE := {
-	"mengyao": {"name": "猛咬", "desc": "每 3 回合自动释放一次 140% 伤害重击。", "kind": "active"},
-	"jifengshan": {"name": "疾风闪", "desc": "闪避 +15%。", "kind": "passive"},
-	"zhiyu":   {"name": "治愈术", "desc": "生命低于 40% 时自动回复 25%（每 4 回合至多一次）。", "kind": "active"},
-	"guwu":    {"name": "鼓舞", "desc": "攻击伤害 +15%。", "kind": "passive"},
-	"tiebi":   {"name": "铁壁", "desc": "受到的伤害 -15%。", "kind": "passive"},
+	"mengyao": {"name": "猛咬", "desc": "满两格可猛咬。自动对战每出手 3 次，力量 ×1.4。", "kind": "active"},
+	"jifengshan": {"name": "疾风闪", "desc": "闪避 +15%。满两格用突击可先手。", "kind": "passive"},
+	"zhiyu":   {"name": "治愈术", "desc": "用一格回复 25% 生命。自动对战低于 40% 时发动，冷却 4 回合。", "kind": "active"},
+	"guwu":    {"name": "鼓舞", "desc": "攻击伤害 +15%。空当时攻击直接满两格。", "kind": "passive"},
+	"tiebi":   {"name": "铁壁", "desc": "受到的伤害 -15%。守反时可多挡伤害。", "kind": "passive"},
 }
 
 # 探索章节（一期前三章；溪流湿地二期）
@@ -129,12 +129,12 @@ const CHAPTERS := [
 
 # 生境委托池（GDD 第十一章：判定只比对物种标签/生态位）
 const COMMISSIONS := [
-	{"kind": "eco", "eco": "水", "text": "带一只水生的回来（收服一只水生宠物）"},
-	{"kind": "eco", "eco": "空", "text": "去公园找一只会飞的（收服一只空生宠物）"},
-	{"kind": "eco", "eco": "陆", "text": "想见一只陆地小伙伴（收服一只陆生宠物）"},
-	{"kind": "pattern", "text": "想见一只带花纹的（收服一只花纹花色的宠物）"},
-	{"kind": "species", "species": "cat", "text": "想见一只猫（收服一只猫）"},
-	{"kind": "species", "species": "dog", "text": "想见一只狗（收服一只狗）"},
+	{"kind": "eco", "eco": "水", "partner": "水生伙伴", "text": "带一只水生的回来（收服一只水生宠物）"},
+	{"kind": "eco", "eco": "空", "partner": "会飞的伙伴", "text": "去公园找一只会飞的（收服一只空生宠物）"},
+	{"kind": "eco", "eco": "陆", "partner": "陆地伙伴", "text": "想见一只陆地小伙伴（收服一只陆生宠物）"},
+	{"kind": "pattern", "partner": "带花纹的伙伴", "text": "想见一只带花纹的（收服一只花纹花色的宠物）"},
+	{"kind": "species", "species": "cat", "partner": "猫", "text": "想见一只猫（收服一只猫）"},
+	{"kind": "species", "species": "dog", "partner": "狗", "text": "想见一只狗（收服一只狗）"},
 ]
 
 const BOND_STAGES := ["初识", "熟悉", "信任", "默契", "心意相通"]

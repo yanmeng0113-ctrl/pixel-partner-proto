@@ -288,18 +288,32 @@ func _check_care(label: String) -> void:
 		first.pressed.emit()
 		await _settle()
 		_check(S().data == before, label + " preview does not spend a book")
-		var confirm := _button(main.care_body, "学会「猛咬」 · 技能书 ×1")
-		if _check(confirm != null and confirm.visible, label + " preview offers a separate learn action"):
-			_fits_width(confirm, scroll.get_global_rect(), label + " preview confirm")
+		var trial: Node = main.skill_ring
+		_check(trial != null and not trial.accept.visible, label + " preview requires winning the actual trial")
+		_check(main.import_entry_suppressed, label + " no overlapping import button")
+		trial.back.pressed.emit()
 		last.pressed.emit()
-		_check(_button(main.care_body, "学会「铁壁」 · 技能书 ×1") != null and S().data == before, label + " changing preview is free")
-		if confirm and confirm.is_visible_in_tree() and not confirm.disabled:
+		await _settle()
+		trial = main.skill_ring
+		_check(trial.sid == "tiebi" and S().data == before, label + " changing preview is free")
+		for move in ["guard", "hit", "guard", "burst"]:
+			trial.drill.play(move)
+		trial._refresh()
+		await _settle()
+		var confirm := _button(trial, "学会「铁壁」 · 技能书 ×1")
+		if _check(confirm != null and confirm.visible, label + " trial offers a separate learn action"):
+			_on_screen(confirm, label + " trial settlement")
 			var books: int = S().inv("book")
 			confirm.pressed.emit()
-			_check(confirm.disabled and S().inv("book") == books - 1, label + " commit disables the old skill control")
+			_check(not confirm.visible and S().inv("book") == books - 1, label + " commit retires the skill control")
 			confirm.pressed.emit()
 			_check(S().inv("book") == books - 1, label + " queued skill tap cannot charge a second book")
-			S().data = before
+		trial.back.pressed.emit()
+		S().data = before
+		main._refresh_petcare()
+		await _settle()
+		first = _button(main.care_body, "学「猛咬」")
+		last = _button(main.care_body, "学「铁壁」")
 	if root.size.x <= 720 and first and last:
 		_check(last.position.y > first.position.y, label + " skills must wrap on a narrow canvas")
 
@@ -763,6 +777,59 @@ func _check_evolution_art() -> void:
 		_check(copy.contains("战力") and copy.contains("HP") and copy.count("→") >= 2, "evolution shows old and new stats")
 		_check(not copy.contains("暂用一段形象") and copy.count("已进阶") == 1, "art and talent captions match actual state")
 
+func _key(key: Key, shift := false) -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = key
+		event.shift_pressed = shift
+		event.pressed = down
+		root.push_input(event)
+		await process_frame
+
+func _modal_keys() -> void:
+	var opener := _button(main.screens.home, "设置 / 存档")
+	if not _check(opener != null, "settings opener visible"):
+		return
+	var before: Dictionary = S().data.duplicate(true)
+	var night: bool = main.home_night
+	opener.grab_focus()
+	await _key(KEY_ENTER)
+	await _settle()
+	if not _check(main.settings_layer != null and main.settings_layer.visible and not main.credits_layer, "settings opens independently"):
+		return
+	var first := root.gui_get_focus_owner()
+	_check(first != null and main.settings_layer.is_ancestor_of(first), "settings takes keyboard focus")
+	for reverse in [false, true]:
+		for step in 15:
+			await _key(KEY_TAB, reverse)
+			var focused := root.gui_get_focus_owner()
+			_check(focused != null and main.settings_layer.is_ancestor_of(focused), "Tab stays inside settings")
+	var reset := _button(main.settings_layer, "重置存档（保留上传照片）")
+	reset.grab_focus()
+	await _key(KEY_ENTER)
+	await _settle()
+	if not _check(is_instance_valid(main.reset_layer), "reset opens"):
+		return
+	var cancel := _button(main.reset_layer, "取消")
+	var confirm := _button(main.reset_layer, "确认重置")
+	_check(root.gui_get_focus_owner() == cancel, "reset defaults to cancel")
+	for direction in [KEY_TAB, KEY_RIGHT, KEY_LEFT]:
+		await _key(direction)
+		_check(root.gui_get_focus_owner() == confirm, "navigate to confirmation")
+		await _key(direction)
+		_check(root.gui_get_focus_owner() == cancel, "reset focus wraps")
+	await _key(KEY_TAB, true)
+	_check(root.gui_get_focus_owner() == confirm, "reverse reset focus wraps")
+	main.home_light.grab_focus()
+	await _key(KEY_ENTER)
+	_check(root.gui_get_focus_owner() == cancel and main.home_night == night, "background activation blocked even after stray focus")
+	await _key(KEY_ESCAPE)
+	_check(main.reset_layer == null and main.settings_layer.visible and root.gui_get_focus_owner() == reset, "Escape restores reset opener")
+	await _key(KEY_ESCAPE)
+	_check(not main.settings_layer.visible and root.gui_get_focus_owner() == opener, "second Escape restores settings opener")
+	_check(main.current_screen == "home" and S().data == before, "navigation never changes save or underlying page")
+	print("CHECKED nested keyboard dialogs, forward/reverse/arrow wrapping, stray focus and Escape restoration")
+
 func _run() -> void:
 	create_timer(40.0).timeout.connect(func() -> void:
 		if not finished:
@@ -792,10 +859,7 @@ func _run() -> void:
 	main.show_screen("commission")
 	_check(main.screens["commission"] == first, "second visit reuses the same page")
 	main.show_screen("home")
-	main._show_settings()
-	await _settle()
-	_check(main.settings_layer.visible and not main.credits_layer, "settings opens independently")
-	main._hide_settings()
+	await _modal_keys()
 	main.show_screen("explore")
 	_check(main.bt_timer == null, "exploration does not prepare combat until needed")
 	main.show_screen("home")
@@ -842,6 +906,13 @@ func _run() -> void:
 	await _check_evolution_art()
 	await _check_phone_feedback()
 	await _check_first_win_summary()
+	# Injected key presses unlock real streams in the headless mixer. Stop
+	# them through the production blur path and let pending mixes drain.
+	main.sound._suspend(true)
+	_check(not main.sound.music.playing and not main.sound.nature.playing, "background audio stops on blur")
+	for voice in main.sound.voices:
+		_check(not voice.playing, "effects stop on blur")
+	await create_timer(0.25).timeout
 	finished = true
 	main.queue_free()
 	await _settle()
