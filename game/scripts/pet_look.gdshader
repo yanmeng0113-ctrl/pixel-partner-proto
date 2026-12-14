@@ -2,6 +2,9 @@ shader_type canvas_item;
 render_mode unshaded;
 
 // Animated views set the pose uniforms. Static portraits use zero defaults.
+// Nearest sampled data texture: RG holds a source texel; B=1 identity, B=2 empty.
+uniform sampler2D strike_uv : filter_nearest, repeat_disable;
+uniform int strike_frame = 0;
 uniform vec4 tail_tip = vec4(0.0);
 uniform int lids = 0;
 uniform vec4 gesture_zone = vec4(0.0);
@@ -28,16 +31,28 @@ void fragment() {
 	// Use texture coordinates so the same markings follow facing, bounce and scale.
 	vec2 pos = UV * 256.0;
 	bool moved = false;
+	if (strike_frame > 0) {
+		vec2 cell = clamp(floor(pos), vec2(0.0), vec2(255.0));
+		vec2 atlas = (cell + vec2(float(strike_frame-1)*256.0, 0.0) + 0.5) / vec2(1280.0, 256.0);
+		vec3 lookup = floor(texture(strike_uv, atlas).rgb * 255.0 + vec3(0.5));
+		if (lookup.b > 1.5) {
+			discard;
+		}
+		if (lookup.b < 0.5) {
+			pos = lookup.rg + 0.5;
+			moved = true;
+		}
+	}
 	// A single continuous displacement, never a detached or erased layer.
 	// The 20 px falloffs are wider than the maximum 4 px tip travel.
-	if (tail_tip.w != 0.0 && pos.x > tail_tip.x && pos.y > tail_tip.y && pos.y < tail_tip.z) {
+	if (strike_frame == 0 && tail_tip.w != 0.0 && pos.x > tail_tip.x && pos.y > tail_tip.y && pos.y < tail_tip.z) {
 		float tip = smoothstep(tail_tip.x, tail_tip.x + 20.0, pos.x)
 			* smoothstep(tail_tip.y, tail_tip.y + 20.0, pos.y)
 			* (1.0 - smoothstep(tail_tip.z - 30.0, tail_tip.z, pos.y));
 		pos -= vec2(0.8, -0.6) * (tip * tail_tip.w);
 		moved = true;
 	}
-	if (gesture_shift != vec2(0.0)) {
+	if (strike_frame == 0 && gesture_shift != vec2(0.0)) {
 		vec2 offset = (pos - gesture_zone.xy) / max(gesture_zone.zw, vec2(1.0));
 		float region = 1.0 - smoothstep(0.08, 1.0, length(offset));
 		pos -= gesture_shift * region;
@@ -109,7 +124,7 @@ void fragment() {
 		c = mix(c, mark, smoothstep(0.12, 0.22, light) * 0.82);
 	}
 	// Stepped eyelids: sample the fur above each eye, then ink a smile or sleep arc.
-	if (lids != 0) {
+	if (strike_frame == 0 && lids != 0) {
 		vec2 eye = p.x < 0.0 ? eyes.xy : eyes.zw;
 		vec2 extent = vec2(clamp(span * (p.x < 0.0 ? 0.28 : 0.34), 10.0, 18.0), clamp(span * 0.36, 13.0, 18.0));
 		vec2 d = (pixel - eye) / extent;

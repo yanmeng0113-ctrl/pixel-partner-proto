@@ -383,6 +383,8 @@ func show_screen(name: String) -> void:
 		if bt_save_check:
 			bt_save_check.stop()
 		_stop_combat_motion()
+		if feedback:
+			feedback.release_strike_art()
 		_battle_hide_swap_picker()
 		battle = {}
 	match name:
