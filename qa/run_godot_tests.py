@@ -50,8 +50,12 @@ TESTS = {
     "mobile_layout_test": "MOBILE_LAYOUT_PASS",
     "photo_pattern_test": "PHOTO_PATTERN_PASS",
     "partner_growth_test": "PARTNER_GROWTH_PASS",
+    "skill_trial_test": "SKILL_TRIAL_PASS",
+    "world_test": "WORLD_PASS",
+    "tactic_test": "TACTIC_PASS",
 }
 TEST_SUPPORT = {
+    "tactic_test": ["battle_feedback_main.gd", "wild_match_main.gd"],
     "battle_feedback_test": ["battle_feedback_main.gd"],
     "wild_match_test": ["wild_match_main.gd"],
     "save_transaction_test": ["save_transaction_main.gd"],

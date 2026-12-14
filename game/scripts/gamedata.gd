@@ -111,13 +111,13 @@ const TALENTS := {
 	"yuelang": {"name": "跃浪", "desc": "攻击伤害 +10%；二段进阶 +16%。"},
 }
 
-# 技能书可学通用技（每宠 4 技能位，含天赋与奇遇技）
+# 技能书可学通用技（每宠 4 技能位，含天赋，奇遇技不占位）
 const LEARNABLE := {
-	"mengyao": {"name": "猛咬", "desc": "每 3 回合自动释放一次 140% 伤害重击。", "kind": "active"},
-	"jifengshan": {"name": "疾风闪", "desc": "闪避 +15%。", "kind": "passive"},
-	"zhiyu":   {"name": "治愈术", "desc": "生命低于 40% 时自动回复 25%（每 4 回合至多一次）。", "kind": "active"},
-	"guwu":    {"name": "鼓舞", "desc": "攻击伤害 +15%。", "kind": "passive"},
-	"tiebi":   {"name": "铁壁", "desc": "受到的伤害 -15%。", "kind": "passive"},
+	"mengyao": {"name": "猛咬", "desc": "满两格可猛咬。自动对战每出手 3 次，力量 ×1.4。", "kind": "active"},
+	"jifengshan": {"name": "疾风闪", "desc": "闪避 +15%。满两格用突击可先手。", "kind": "passive"},
+	"zhiyu":   {"name": "治愈术", "desc": "用一格回复 25% 生命。自动对战低于 40% 时发动，冷却 4 回合。", "kind": "active"},
+	"guwu":    {"name": "鼓舞", "desc": "攻击伤害 +15%。空当时攻击直接满两格。", "kind": "passive"},
+	"tiebi":   {"name": "铁壁", "desc": "受到的伤害 -15%。守反时可多挡伤害。", "kind": "passive"},
 }
 
 # 探索章节（一期前三章；溪流湿地二期）

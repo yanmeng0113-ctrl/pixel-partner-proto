@@ -15,6 +15,7 @@ const PatternEditor = preload("res://scripts/pattern_editor.gd")
 const Soundscape = preload("res://scripts/soundscape.gd")
 const CompanionLife = preload("res://scripts/companion_life.gd")
 const BattleFeedback = preload("res://scripts/battle_feedback.gd")
+const Tactics = preload("res://scripts/battle_tactics.gd")
 var sound := Soundscape.new()
 var life: CompanionLife
 var battle_sky: Control
@@ -242,6 +243,8 @@ func toast(msg: String, dur: float = 3.2) -> void:
 
 
 func _on_state_changed_save_check() -> void:
+	if is_instance_valid(skill_ring) and not skill_ring.busy and not _owns_trial(skill_ring):
+		_leave_trial(skill_ring, false)
 	if State.save_error != "" and State.save_error != _last_save_error:
 		_last_save_error = State.save_error
 		toast(State.save_error, 4.5)
@@ -352,6 +355,7 @@ func _ensure_screen(name: String) -> void:
 	move_child(toast_panel, get_child_count() - 1)
 
 func show_screen(name: String) -> void:
+	_close_trial()
 	if name in ["explore", "petcare"] and _outing_guard():
 		return
 	_close_pattern_editor()
@@ -366,6 +370,8 @@ func show_screen(name: String) -> void:
 	for k in screens.keys():
 		screens[k].visible = (k == name)
 	current_screen = name
+	if resource_bar:
+		resource_bar.visible = name != "home" or not first_visit
 	_layout_toast()
 	sound.battle = name == "battle"
 	sound.sync()
@@ -627,6 +633,50 @@ var chrome_sub: Label
 var _portrait_mode: bool = false
 var cap_choice_row: BoxContainer
 
+# Session-only invitation. Even an empty pre-existing save skips it. Check
+# before ensure_commission() gets a chance to create a save on first launch.
+var first_visit := false
+var home_invite: PanelContainer
+var home_brief: PanelContainer
+var first_sample: Button
+var first_photo: Button
+
+func _build_invitation() -> void:
+	first_visit = State.data == State.default_data() and State.load_warning.is_empty() and State.save_error.is_empty()
+	for path in [State.SAVE_PATH, State.SAVE_BAK_PATH, State.SAVE_TMP_PATH, State.SAVE_RESET_BAK_PATH]:
+		if FileAccess.file_exists(path):
+			first_visit = false
+	if not first_visit:
+		return
+	home_invite = panel_box(home_mid, Vector2.ZERO, Vector2.ZERO)
+	PixelUI.trim(home_invite, Color("142943fb"), Color("71abbc"), 16, 16)
+	home_invite.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	home_invite.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	home_invite.add_child(v)
+	v.add_child(reading_label("先领一只伙伴", 28, GOLD))
+	v.add_child(reading_label("收下它，一起去城市公园探索。", 17, INK))
+	first_sample = reading_button("从样本领一只", 0)
+	_style_capture_action(first_sample)
+	PixelUI.icon(first_sample, icon_tex("nav-04"), 44)
+	first_sample.pressed.connect(_first_sample_gallery)
+	v.add_child(first_sample)
+	v.add_child(reading_label("不用上传照片，不占专属位。", 16, MINT))
+	first_photo = reading_button("用我的宠物照片", 0)
+	PixelUI.icon(first_photo, icon_tex("nav-01"), 42)
+	first_photo.pressed.connect(show_screen.bind("capture"))
+	v.add_child(first_photo)
+	var settings := reading_button("设置 / 存档", 0)
+	PixelUI.button(settings, Color("14253c"), Color("344f70"))
+	settings.pressed.connect(_show_settings)
+	v.add_child(settings)
+
+func _first_sample_gallery() -> void:
+	if first_visit and current_screen == "home" and State.pets().is_empty():
+		show_screen("capture")
+		_cap_show_samples()
+
 func _build_home() -> void:
 	var s := make_screen()
 	screens["home"] = s
@@ -648,6 +698,7 @@ func _build_home() -> void:
 	home_scroll.add_child(home_root_v)
 
 	var brief := panel_box(home_root_v, Vector2.ZERO, Vector2.ZERO)
+	home_brief = brief
 	PixelUI.trim(brief, Color("192d44f7"), Color("47617b"), 14, 9)
 	var brief_body := VBoxContainer.new()
 	brief_body.add_theme_constant_override("separation", 8)
@@ -727,6 +778,7 @@ func _build_home() -> void:
 	home_pet_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	stage_v.add_child(home_pet_info)
 
+	_build_invitation()
 	home_side = VBoxContainer.new()
 	home_side.custom_minimum_size.x = 300
 	home_side.add_theme_constant_override("separation", 10)
@@ -866,6 +918,8 @@ func _layout_header() -> void:
 func _apply_responsive_layout(portrait: bool) -> void:
 	_portrait_mode = portrait
 	reading_scale = _ui_display_scale()
+	if is_instance_valid(skill_ring):
+		skill_ring.layout()
 	for label in get_tree().get_nodes_in_group("reading_labels"):
 		_size_reading_label(label)
 	for button in get_tree().get_nodes_in_group("reading_buttons"):
@@ -1106,9 +1160,22 @@ func _layout_battle() -> void:
 	bt_bg.size_flags_vertical = Control.SIZE_EXPAND_FILL if split else Control.SIZE_FILL
 	var side := 120.0 if compact else (134.0 if split else 158.0)
 	bt_actions.columns = 2 if compact or _battle_result_visible() else 4
+	# Keep both fighters above the controls and the Web import button.
+	var narrow_deck := not compact and not summary and height < 480.0
+	bt_deck.vertical = not narrow_deck
+	bt_pet_hp_lbl.visible = not narrow_deck or height >= 380.0
+	bt_enemy_hp_lbl.visible = bt_pet_hp_lbl.visible
+	for action in [bt_aid_btn, bt_swap_btn, bt_flee_btn, bt_pause_btn]:
+		if not action.has_meta("long_text"):
+			continue
+		action.text = action.get_meta("short_text" if narrow_deck else "long_text")
 	if bt_medal:
 		bt_medal.visible = bt_medal.texture != null and (size.y * reading_scale >= 620.0 or battle.has("visitor"))
 	bt_bg.custom_minimum_size.y = clampf(size.y * 0.30, 264.0, 465.0) if compact else (180.0 if split else 212.0)
+	if narrow_deck:
+		var arena_height := clampf((height - (246.0 if height < 380.0 else 282.0)) / reading_scale, 125.0, 185.0)
+		bt_bg.custom_minimum_size.y = arena_height
+		side = minf(side, floorf(arena_height * 0.75))
 	if summary and compact:
 		# 为顶栏、血条、路遇图、五行奖励、按钮和网页底栏留出空间。
 		bt_bg.custom_minimum_size.y = clampf((height - 520.0) / reading_scale, 180.0, bt_bg.custom_minimum_size.y)
@@ -1288,6 +1355,17 @@ func _refresh_home() -> void:
 	if home_pet_tex == null:
 		return
 	var pet := State.active_pet()
+	first_visit = first_visit and State.pets().is_empty()
+	home_brief.visible = not first_visit
+	home_side.visible = not first_visit
+	resource_bar.visible = not first_visit
+	if home_invite:
+		home_invite.visible = first_visit
+	if first_visit:
+		home_pet_tex.hide()
+		home_pet_info.text = "小屋还空着，带一只伙伴回家吧。"
+		home_pet_info.add_theme_color_override("font_color", GOLD)
+		return
 	# 委托提示
 	var collection := _collection_progress()
 	home_dex_button.text = "图鉴 %d/%d" % [collection.seen.size(), collection.total]
@@ -2864,18 +2942,28 @@ func _cap_finalize(pet: Dictionary, expected_session: int) -> void:
 	cap_match_session += 1
 	var join_msgs: PackedStringArray = []
 	join_msgs.append("新伙伴加入：%s" % String(pet["name"]))
-	if guide_granted:
+	if guide_granted and first_visit:
+		join_msgs.append("进化材料 ×20。先选想遇见的伙伴。")
+	elif guide_granted:
 		join_msgs.append("获得进化材料 ×20。去伙伴养成，首次进化需 20 份。")
 	var commission_after: Dictionary = State.data.get("commission", {})
 	if bool(commission_after.get("done", false)) and (commission_before.get("date", "") != commission_after.get("date", "") or not bool(commission_before.get("done", false))):
 		join_msgs.append("生境委托已完成，可领奖。")
 	toast(" ".join(join_msgs), 5.5)
 	_refresh_top()
+	if first_visit and is_first:
+		first_visit = false
+		show_screen("explore")
+		sound.cue("hello")
+		return
 	show_screen("home")
 	sound.cue("hello")
 	Fx.burst(home_pet_tex, icon_tex("ic-06"), CORAL, 8)
 
 # ================= 养成 =================
+const SkillTrial = preload("res://scripts/skill_trial.gd")
+const SkillRing = preload("res://scripts/skill_ring.gd")
+var skill_ring: SkillRing
 var care_body: VBoxContainer
 var care_scroll: ScrollContainer
 var care_hero: HBoxContainer
@@ -2979,6 +3067,7 @@ func _add_outing_info(pet: Dictionary) -> void:
 	_update_outing_info()
 
 func _refresh_petcare() -> void:
+	_close_trial()
 	_close_pattern_editor()
 	if care_body == null:
 		return
@@ -3051,40 +3140,16 @@ func _refresh_petcare() -> void:
 	care_body.add_child(reading_label("\n".join(skill_lines), 16, INK))
 	var slots_used: int = 1 + pet["skills"].size()  # 奇遇技不占技能位
 	care_body.add_child(reading_label("技能书 %d    已用技能位 %d/4" % [State.inv("book"), slots_used], 16, MUTED))
+	care_body.add_child(reading_label("对战试技能，过关再用书。只试不扣书。", 16, SKY))
 	var srow := HFlowContainer.new()
 	srow.add_theme_constant_override("h_separation", 10)
 	srow.add_theme_constant_override("v_separation", 10)
 	care_body.add_child(srow)
-	var preview := reading_label("点技能查看效果，确认后扣 1 本技能书。", 16, MUTED)
-	var learn := reading_button("确认", 160)
-	PixelUI.icon(learn, icon_tex("ic-04"))
-	learn.hide()
-	learn.pressed.connect(func() -> void:
-		if learn.disabled or learn.is_queued_for_deletion():
-			return
-		if learn.has_meta("skill") and State.active_pet().get("id") == pet["id"]:
-			learn.disabled = true
-			_learn(String(learn.get_meta("skill")))
-			if not learn.is_queued_for_deletion():
-				learn.disabled = false)
 	for sid in GameData.LEARNABLE.keys():
-		if pet["skills"].has(sid):
-			continue
-		var b := reading_button("学「%s」" % String(GameData.LEARNABLE[sid]["name"]), 150)
-		var key2: String = sid
-		b.pressed.connect(func() -> void:
-			var skill: Dictionary = GameData.LEARNABLE[key2]
-			preview.text = "%s   ·   %s" % [skill["name"], skill["desc"]]
-			preview.add_theme_color_override("font_color", SKY)
-			learn.set_meta("skill", key2)
-			learn.text = "学会「%s」 · 技能书 ×1" % skill["name"]
-			learn.disabled = slots_used >= 4 or State.inv("book") <= 0
-			if learn.disabled:
-				learn.text = "技能位已满" if slots_used >= 4 else "技能书不足"
-			learn.show())
+		var prefix := "已学" if pet.skills.has(sid) else "学"
+		var b := reading_button("%s「%s」" % [prefix, GameData.LEARNABLE[sid].name], 150)
+		b.pressed.connect(_open_trial.bind(sid, pet.id))
 		srow.add_child(b)
-	care_body.add_child(preview)
-	care_body.add_child(learn)
 
 	# ---- 进化 ----
 	_care_section("二段进化", "ic-05")
@@ -3246,29 +3311,55 @@ func _feed(fkey: String) -> void:
 		Fx.snack(care_hero_tex, icon_tex(GameData.FOODS[fkey]["icon"]), icon_tex("ic-06"))
 	toast(("喂对了食性，它吃得很香！" if right else "它勉强吃了下去（食性不对）。") + " 亲密度+%d 经验+%d %s" % [bond_gain, xp_gain, " ".join(msgs)], 3.2)
 
-func _learn(sid: String) -> void:
+func _open_trial(sid: String, pid: String) -> void:
+	var active := State.active_pet()
+	if current_screen != "petcare" or active.get("id") != pid or is_instance_valid(skill_ring):
+		return
+	if not SkillTrial.DRILLS.has(sid) or not GameData.LEARNABLE.has(sid) or _outing_guard():
+		return
+	skill_ring = SkillRing.new()
+	_set_import_entry_suppressed(true)
+	screens.petcare.hide()
+	skill_ring.launch(self, sid, active)
+
+func _owns_trial(ring: SkillRing) -> bool:
+	return is_instance_valid(ring) and ring == skill_ring and current_screen == "petcare" \
+		and not ring.is_queued_for_deletion() and ring.is_visible_in_tree() \
+		and is_same(State.active_pet(), ring.partner) and not Outing.busy(State.data, ring.partner.id)
+
+func _close_trial() -> void:
+	if is_instance_valid(skill_ring):
+		skill_ring.dismiss()
+		skill_ring = null
+		_set_import_entry_suppressed(false)
+		if current_screen == "petcare":
+			screens.petcare.show()
+
+func _leave_trial(ring: SkillRing, explore: bool) -> void:
+	if ring != skill_ring or ring.busy:
+		return
+	var same := _owns_trial(ring)
+	var refresh := ring.learned or not same
+	_close_trial()
+	if explore and same:
+		show_screen("explore")
+	elif refresh:
+		_refresh_petcare()
+
+func _learn(sid: String, ring: SkillRing) -> void:
+	if not _owns_trial(ring) or ring.busy or ring.learned or ring.feedback.busy():
+		return
+	if not ring.drill.won or not ring.accept.visible or sid != ring.sid or sid != ring.drill.sid:
+		return
 	var pet := State.active_pet().duplicate(true)
-	if pet.is_empty():
+	if not GameData.LEARNABLE.has(sid) or State.inv("book") <= 0 or pet.skills.has(sid) or pet.skills.size() >= 3:
 		return
-	if State.inv("book") <= 0:
-		toast("技能书不足。", 2.5)
-		return
-	if pet["skills"].has(sid):
-		toast("已经学会了。", 2.5)
-		return
-	var slots_used: int = 1 + pet["skills"].size()
-	if slots_used >= 4:
-		toast("技能位已满。", 2.5)
-		return
-	if not GameData.LEARNABLE.has(sid):
-		return
-	pet["skills"].append(sid)
-	if not State.commit_pet_update(pet, {"book": -1}):
-		_notify_save_result(false)
-		return
-	_refresh_top()
-	_refresh_petcare()
-	toast("学会了「%s」！" % String(GameData.LEARNABLE[sid]["name"]), 3.0)
+	ring.busy = true
+	ring.accept.disabled = true
+	pet.skills.append(sid)
+	var saved := State.commit_pet_update(pet, {"book": -1})
+	if ring == skill_ring:
+		ring.finish(saved)
 
 func _evolve_apply() -> bool:
 	# 可无头调用：重校验条件、扣材料、清 guide_evo。UI 仪式由 _evolve 负责。
@@ -3371,8 +3462,66 @@ func _evolve() -> void:
 var area_buttons := {}
 var area_hints := {}
 var area_titles := {}
+var trail_rows := {}
+var trail_choices := {}
+
+func _build_trail_row(parent: Control, area: String) -> void:
+	var hint := reading_label("", 16, MINT)
+	parent.add_child(hint)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	parent.add_child(row)
+	var buttons := []
+	for i in 2:
+		var b := reading_button("", 0)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(_choose_trail.bind(area, i))
+		row.add_child(b)
+		buttons.append(b)
+	trail_rows[area] = {"hint": hint, "row": row, "buttons": buttons, "keys": []}
+
+func _refresh_trail(area: String, seen: Dictionary, unlocked: bool) -> void:
+	var group: Dictionary = trail_rows[area]
+	var options := Journal.options(area, seen) if unlocked else PackedStringArray()
+	group["keys"] = options
+	group.hint.visible = unlocked
+	group.row.visible = not options.is_empty()
+	if options.is_empty():
+		group.hint.text = "路遇已齐，可去图鉴收服。" if unlocked else ""
+		return
+	group.hint.text = ("点选路遇，" if options.size() > 1 else "最后一只，") + "胜利后去图鉴收服。"
+	_choose_trail(area, 0)
+
+func _choose_trail(area: String, i: int) -> void:
+	var group: Dictionary = trail_rows[area]
+	var options: PackedStringArray = group["keys"]
+	if i < 0 or i >= options.size() or current_screen != "explore":
+		return
+	trail_choices[area] = options[i]
+	for j in 2:
+		var b: Button = group.buttons[j]
+		b.visible = j < options.size()
+		if not b.visible:
+			continue
+		var key := options[j]
+		var species := key.get_slice(":", 0)
+		var sp: Dictionary = GameData.SPECIES[species]
+		var title := Journal.title(key).get_slice("（", 0).replace(" · ", "·")
+		var talent: String = GameData.TALENTS[sp.talent].name
+		b.text = ("▶ " if i == j else "") + title + "\n天赋 · " + talent
+		PixelUI.button(b, Color("185254") if i == j else Color("243653"), MINT if i == j else Color("516d92"))
+
+# This signal follows the guarded battle start. The target belongs to
+# this encounter only: no counter, bonus, save migration or extra RNG.
+func _lock_trail(area: String) -> void:
+	if current_screen == "battle" and battle.get("chapter", {}).get("id") == area and trail_choices.has(area):
+		battle["trail"] = trail_choices[area]
+
+func _tracked_visitor() -> bool:
+	return battle.has("visitor") and battle.get("trail", "") == battle.visitor
 
 func _refresh_areas() -> void:
+	trail_choices.clear()
 	var p := Growth.progress(State.data)
 	var seen: Dictionary = Journal.snapshot(State.data).seen
 	for chapter in GameData.CHAPTERS:
@@ -3383,6 +3532,7 @@ func _refresh_areas() -> void:
 		var found := visitors.filter(func(key): return seen.has(key)).size()
 		area_titles[area].text = "%s  ·  Lv%d 起  ·  路遇 %d/%d" % [chapter.name, chapter.base_lv, found, visitors.size()]
 		var unlocked := Growth.area_open(p, area)
+		_refresh_trail(area, seen, unlocked)
 		var button: Button = area_buttons[area]
 		button.disabled = not unlocked
 		if unlocked:
@@ -3399,7 +3549,7 @@ func _build_explore() -> void:
 	_add_screen_back("explore")
 	var v := _reading_page(s)
 	v.add_child(reading_label("野外探索", 25, GOLD))
-	v.add_child(reading_label("对手随伙伴实力与战果变化。战败也有经验。", 16, MUTED))
+	v.add_child(reading_label("对手随战力与战果变化，输了也有经验。", 16, MUTED))
 	for ch in GameData.CHAPTERS:
 		var p := panel_box(v, Vector2.ZERO, Vector2(900, 130))
 		var pv := VBoxContainer.new()
@@ -3423,11 +3573,13 @@ func _build_explore() -> void:
 		var chid: String = ch["id"]
 		var hint := reading_label("", 16, GOLD)
 		pv.add_child(hint)
+		_build_trail_row(pv, chid)
 		area_buttons[chid] = b
 		area_hints[chid] = hint
-		b.pressed.connect(func() -> void: _start_battle(chid))
+		b.pressed.connect(func() -> void: _start_battle(chid, not bt_prefer_auto))
+		b.pressed.connect(_lock_trail.bind(chid))
 		pv.add_child(b)
-	v.add_child(reading_label("胜利后可路遇新花色。探索无需体力，撤退不计胜负。", 15, MUTED))
+	v.add_child(reading_label("胜利有机会获得技能书。探索无需体力，撤退不计胜负。", 15, MUTED))
 
 func _wild_names(ch: Dictionary) -> PackedStringArray:
 	var out := PackedStringArray()
@@ -3466,6 +3618,11 @@ var bt_enemy_hp_lbl: Label
 var bt_timer: Timer
 var bt_log_lines: Array = []
 var bt_auto_paused: bool = false
+var bt_prefer_auto := false  # Session preference, not part of the save data.
+var bt_deck: BoxContainer
+var bt_intent: Label
+var bt_moves: HBoxContainer
+var bt_move_buttons := {}
 var _bt_log_scroll_gen: int = 0
 var bt_content_scroll: ScrollContainer
 var bt_content: BoxContainer
@@ -3640,6 +3797,29 @@ func _build_battle() -> void:
 	bt_feed.add_child(bt_history)
 	bt_feed.add_child(bt_log)
 	# 操作行与结束按钮预留固定底部空间，避免「返回探索」压在日志上
+	bt_intent = reading_label("", 16, GOLD)
+	bt_intent.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bt_intent.add_theme_stylebox_override("normal", PixelUI.frame(Color("182e46"), Color("496880"), 2))
+	v.add_child(bt_intent)
+	bt_deck = BoxContainer.new()
+	bt_deck.vertical = true
+	bt_deck.add_theme_constant_override("separation", 8)
+	v.add_child(bt_deck)
+	bt_moves = HBoxContainer.new()
+	bt_moves.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bt_moves.add_theme_constant_override("separation", 7)
+	bt_deck.add_child(bt_moves)
+	for move in ["hit", "guard", "burst", "heal"]:
+		var button := reading_button("", 0)
+		button.custom_minimum_size.x = 0
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		match move:
+			"guard": PixelUI.button(button, Color("185254"), Color("68c8b1"))
+			"burst": _style_capture_action(button)
+			"heal": PixelUI.button(button, Color("36487a"), Color("7f97c5"))
+		button.pressed.connect(_battle_command.bind(move))
+		bt_move_buttons[move] = button
+		bt_moves.add_child(button)
 	bt_actions = GridContainer.new()
 	bt_actions.columns = 2
 	var orow := bt_actions
@@ -3648,7 +3828,7 @@ func _build_battle() -> void:
 	orow.custom_minimum_size.y = 48
 	orow.size_flags_vertical = Control.SIZE_SHRINK_END
 	orow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_child(orow)
+	bt_deck.add_child(orow)
 	bt_aid_btn = reading_button("援护技", 0)
 	PixelUI.button(bt_aid_btn, Color("185254"), Color("68c8b1"))
 	bt_aid_btn.pressed.connect(_battle_aid)
@@ -3696,11 +3876,11 @@ func _mk_combatant(pet: Dictionary, is_enemy: bool, lv: int, floatval: float) ->
 	tmp["float"] = floatval
 	var st := GameData.stats_of(tmp)
 	return {
-		"pet": pet, "is_enemy": is_enemy, "hp": int(st["hp"]), "max_hp": int(st["hp"]),
+		"energy": 0, "pet": pet, "is_enemy": is_enemy, "hp": int(st["hp"]), "max_hp": int(st["hp"]),
 		"shield": 0, "st": st, "aid_cd": 0, "heal_cd": 0, "atk_count": 0, "name": "",
 	}
 
-func _start_battle(chid: String) -> void:
+func _start_battle(chid: String, manual := false) -> void:
 	if _outing_guard():
 		return
 	var pet := State.active_pet()
@@ -3732,7 +3912,8 @@ func _start_battle(chid: String) -> void:
 	_bind_fighter(bt_pet_tex, pet_texture(pet), pet)
 	_bind_fighter(bt_enemy_tex, load_tex(PET_DIR + String(ecoat["pack"]) + ".png"), epet)
 	bt_log.add_theme_color_override("font_color", INK)
-	bt_auto_paused = false
+	bt_auto_paused = manual
+	battle["manual"] = manual
 	if bt_end_btn:
 		bt_end_btn.visible = false
 	if bt_pause_btn:
@@ -3752,7 +3933,10 @@ func _start_battle(chid: String) -> void:
 		_battle_fx(bt_pet_tex, "boost")
 	if pet["skills"].has("tiebi") or int(battle["me"].get("shield", 0)) > 0:
 		_battle_fx(bt_pet_tex, "guard")
-	bt_timer.start()
+	if manual:
+		bt_timer.stop()
+	else:
+		bt_timer.start()
 
 func _prepare_encounter(ch: Dictionary, pet: Dictionary, others: Array, save: Dictionary) -> void:
 	var wild: Array = ch["wild"]
@@ -3859,7 +4043,7 @@ func _battle_sync_ui() -> void:
 	var over: bool = bool(battle.get("over", false))
 	for button in [bt_pause_btn, bt_flee_btn, bt_swap_btn, bt_aid_btn]:
 		button.visible = not ended
-	var headline := "已暂停" if bt_auto_paused else "自动战斗"
+	var headline := ("手动战斗" if battle.get("manual", false) else "已暂停") if bt_auto_paused else "自动战斗"
 	var accent := GOLD if bt_auto_paused else SKY
 	if ended and (battle.has("settlement") or bt_confirmation == "unconfirmed"):
 		headline = "保存未确认 · 请重试保存" if bt_confirmation == "unconfirmed" else "保存失败 · 请重试保存"
@@ -3870,6 +4054,8 @@ func _battle_sync_ui() -> void:
 		headline = "胜利" if battle.get("victory", false) else "战败"
 		accent = GOLD if battle.get("victory", false) else CORAL
 	var round_text := "%d 回合" % int(battle.get("round", 0)) if battle.get("round", 0) else "准备中"
+	if bt_auto_paused and not over and not (feedback and feedback.busy()):
+		round_text = "请选择行动"
 	bt_status.text = "%s  ·  %s" % [headline, round_text]
 	if summary:
 		if battle.get("victory", false):
@@ -3892,8 +4078,59 @@ func _battle_sync_ui() -> void:
 	bt_flee_btn.disabled = over
 	if bt_pause_btn:
 		bt_pause_btn.disabled = over
-		bt_pause_btn.text = "继续自动" if bt_auto_paused and not over else "暂停自动"
+		bt_pause_btn.text = "自动战斗" if bt_auto_paused and not over else "暂停自动"
+	if not over:
+		var compact_actions := {
+			bt_aid_btn: "援护" + (str(battle.aid_cd) if battle.aid_cd else ""),
+			bt_swap_btn: "替换" + (str(swap_cd) if swap_cd else ""),
+			bt_flee_btn: "撤退", bt_pause_btn: "自动" if bt_auto_paused else "暂停"}
+		for button in compact_actions:
+			button.set_meta("long_text", button.text)
+			button.set_meta("short_text", compact_actions[button])
+			if not bt_deck.vertical:
+				button.text = compact_actions[button]
+	_refresh_tactics(over)
 	_sync_battle_end_button(ended)
+
+func _refresh_tactics(over: bool) -> void:
+	bt_intent.visible = not over
+	bt_moves.visible = not over
+	if over:
+		return
+	var me: Dictionary = battle.me
+	var skills: Array = me.pet.skills
+	var energy := int(me.get("energy", 0))
+	var threat := Tactics.intent(battle.chapter.id, battle.round)
+	var action := Tactics.title(skills, "burst")
+	var hint := "攻击加力" if energy < 2 else action + "可用"
+	if threat == "heavy":
+		hint = "守反减伤%s并满力" % ("85%" if skills.has("tiebi") else "75%")
+	elif threat == "open":
+		hint = action + "伤害加成" if energy == 2 else ("攻击满力" if skills.has("guwu") else "敌人攻击减弱")
+	var busy := feedback != null and feedback.busy()
+	var charge := ["○○", "●○", "●●"][energy] as String
+	bt_intent.text = ("行动中  ·  " + String(battle.get("last_move", "自动战斗"))) if busy else "%s  敌方%s  ·  %s" % [charge, Tactics.THREATS[threat], hint]
+	bt_intent.add_theme_color_override("font_color", MINT if threat == "open" else (CORAL if threat == "heavy" else SKY))
+	for move in bt_move_buttons:
+		var button: Button = bt_move_buttons[move]
+		button.visible = move != "heal" or skills.has("zhiyu")
+		button.disabled = busy or not Tactics.legal(me, move)
+		button.text = Tactics.title(skills, move)
+		match move:
+			"hit": button.text += (" +2" if threat == "open" and skills.has("guwu") and energy == 0 else " +1") if energy < 2 else ""
+			"burst": button.text += " -2"
+			"heal": button.text = "冷却%d" % me.heal_cd if me.heal_cd > 0 else "治愈 -1"
+
+func _battle_command(move: String) -> void:
+	if current_screen != "battle" or battle.is_empty() or battle.over or is_instance_valid(bt_swap_layer):
+		return
+	if (feedback and feedback.busy()) or not Tactics.legal(battle.me, move):
+		return
+	bt_timer.stop()
+	bt_auto_paused = true
+	bt_prefer_auto = false
+	battle["manual"] = true
+	_battle_round(move)
 
 func _blog(line: String, color := INK) -> void:
 	bt_log_lines.append(line)
@@ -4027,18 +4264,18 @@ func _show_victory_effect() -> void:
 	battle["victory_fx"] = true
 	_battle_fx(bt_pet_tex, "win")
 
-func _apply_hit(att: Dictionary, def: Dictionary, tex: TextureRect, bite := false) -> void:
+func _apply_hit(att: Dictionary, def: Dictionary, tex: TextureRect, bite := false, factor := 1.0, guarded := false) -> void:
 	var r := _dmg_calc(att, def)
 	if bool(r["miss"]):
 		_blog("%s 的攻击被 %s 闪开了！" % [String(att["name"]), String(def["name"])])
 		_queue_strike(tex, "闪开", false, "dodge")
 		return
-	var dmg := _deal_damage(def, int(r["dmg"]))
+	var dmg := _deal_damage(def, maxi(1, roundi(float(r.dmg) * factor)))
 	var actor := String(GameData.SPECIES[att.pet.species].name) if att.is_enemy else String(att.name)
 	var hit := "暴击" if r.crit else "命中"
 	_blog("%s  ·  %s  →  %s" % [actor, hit, "伤害 %d" % dmg if dmg > 0 else "护盾"], CORAL if att.is_enemy else MINT)
 	var effect := "bite" if bite else "hit"
-	if dmg == 0 or (not bite and def["pet"]["skills"].has("tiebi")):
+	if guarded or dmg == 0 or (not bite and def["pet"]["skills"].has("tiebi")):
 		effect = "guard"
 	_queue_strike(tex, ("-%d" % dmg) if dmg > 0 else "护盾", bool(r["crit"]), effect)
 	# 天赋连击
@@ -4048,14 +4285,26 @@ func _apply_hit(att: Dictionary, def: Dictionary, tex: TextureRect, bite := fals
 		if rng.randf() < chance:
 			var r2 := _dmg_calc(att, def)
 			if not bool(r2["miss"]):
-				var d2: int = int(round(float(r2["dmg"]) * 0.6))
+				var d2 := maxi(1, roundi(float(r2.dmg) * 0.6 * factor))
 				d2 = _deal_damage(def, d2)
 				_queue_strike(tex, ("-%d" % d2) if d2 > 0 else "护盾", false, "hit" if d2 > 0 else "guard")
 				_blog("连击！追加一击 %d 点。" % d2, GOLD)
 
-func _battle_round() -> void:
-	if battle.is_empty() or bool(battle["over"]):
+func _battle_round(move := "") -> void:
+	if battle.is_empty() or bool(battle["over"]) or (feedback and feedback.busy()):
 		return
+	if (move == "" and bt_auto_paused) or (move != "" and not Tactics.legal(battle.me, move)):
+		return
+	var threat := Tactics.intent(battle.chapter.id, battle.round)
+	var skills: Array = battle.me.pet.skills
+	var choice := Tactics.plan(skills, move, threat, battle.me.get("energy", 0))
+	var label := Tactics.title(skills, move) if move != "" else "自动战斗"
+	if move == "guard" and threat == "heavy":
+		label = "守反满力"
+	elif move == "burst" and threat == "open":
+		label += "对准空当"
+	battle["last_move"] = "%s  ·  对手%s" % [label, Tactics.THREATS[threat]]
+	_blog(battle.last_move, GOLD)
 	battle["round"] = int(battle["round"]) + 1
 	if int(battle["aid_cd"]) > 0:
 		battle["aid_cd"] = int(battle["aid_cd"]) - 1
@@ -4066,7 +4315,7 @@ func _battle_round() -> void:
 	# 治愈术自动触发
 	for c in [me, foe]:
 		var cp: Dictionary = c["pet"]
-		if cp["skills"].has("zhiyu") and int(c["hp"]) > 0 and float(c["hp"]) < float(c["max_hp"]) * 0.4 and int(c["heal_cd"]) <= 0:
+		if (c.is_enemy or move == "") and cp["skills"].has("zhiyu") and int(c["hp"]) > 0 and float(c["hp"]) < float(c["max_hp"]) * 0.4 and int(c["heal_cd"]) <= 0:
 			var heal: int = int(round(float(c["max_hp"]) * 0.25))
 			c["hp"] = mini(int(c["max_hp"]), int(c["hp"]) + heal)
 			c["heal_cd"] = 4
@@ -4076,23 +4325,37 @@ func _battle_round() -> void:
 			c["heal_cd"] = int(c["heal_cd"]) - 1
 	# 先手：疾风天赋或灵巧高者
 	var me_first: bool = float(me["st"]["agi"]) >= float(foe["st"]["agi"]) or String(GameData.SPECIES[me["pet"]["species"]]["talent"]) == "jifeng"
-	var order: Array = [me, foe] if me_first else [foe, me]
+	var order: Array = [me, foe] if me_first or choice.first else [foe, me]
 	for att in order:
 		var def: Dictionary = foe if att == me else me
 		if int(att["hp"]) <= 0 or int(def["hp"]) <= 0:
 			continue
+		var factor: float = choice.incoming if att.is_enemy else choice.power
+		if not att.is_enemy and move != "":
+			# Resolve the command only if the fighter survived to act.
+			me.energy = choice.energy
+			if move == "heal":
+				var points := mini(int(me.max_hp - me.hp), maxi(1, roundi(me.max_hp * choice.heal)))
+				me.hp += points
+				me.heal_cd = 4
+				_queue_heal(bt_pet_tex, points)
+				_blog("治愈术  ·  回复 %d 点生命" % points, MINT)
+			else:
+				_apply_hit(att, def, bt_enemy_tex, move == "burst", factor)
+			continue
 		att["atk_count"] = int(att["atk_count"]) + 1
-		# 猛咬：每 3 次攻击重击
+		# 猛咬：每 3 次自动攻击重击
 		if att["pet"]["skills"].has("mengyao") and int(att["atk_count"]) % 3 == 0:
 			var save_st: Dictionary = att["st"]
 			var boosted: Dictionary = save_st.duplicate()
 			boosted["str"] = float(boosted["str"]) * 1.4
 			att["st"] = boosted
-			_apply_hit(att, def, bt_enemy_tex if bool(def["is_enemy"]) else bt_pet_tex, true)
+			_apply_hit(att, def, bt_enemy_tex if bool(def["is_enemy"]) else bt_pet_tex, true, factor)
 			att["st"] = save_st
 			_blog("（猛咬重击！）")
 		else:
-			_apply_hit(att, def, bt_enemy_tex if bool(def["is_enemy"]) else bt_pet_tex)
+			_apply_hit(att, def, bt_enemy_tex if bool(def["is_enemy"]) else bt_pet_tex,
+				att.is_enemy and threat == "heavy", factor, att.is_enemy and move == "guard")
 	# 伙伴自动援护（概率受亲密度阶梯影响）
 	if int(foe["hp"]) > 0 and int(me["hp"]) > 0:
 		for pp in battle["partners"]:
@@ -4115,9 +4378,10 @@ func _battle_toggle_pause() -> void:
 	if battle.is_empty() or bool(battle.get("over", false)):
 		return
 	bt_auto_paused = not bt_auto_paused
+	bt_prefer_auto = not bt_auto_paused
 	if bt_auto_paused:
 		bt_timer.stop()
-		_blog("已暂停自动推进，你可以手动使用援护、替换或撤退。")
+		_blog("已暂停自动推进，选择攻击或守反。")
 	else:
 		_blog("继续自动推进。")
 		bt_timer.start()
@@ -4339,7 +4603,7 @@ func _settle_battle(candidate: Dictionary, message: String) -> void:
 		var today := State.today_str()
 		Journal.note(candidate, Journal.key_for(opponent), area, today)
 		if battle.get("victory", false):
-			var visitor := Journal.visit(candidate, area, today)
+			var visitor := Journal.visit(candidate, area, today, battle.get("trail", ""))
 			if not visitor.is_empty():
 				battle["visitor"] = visitor
 				message = "路遇 · %s  ✓ 图鉴\n%s" % [Journal.title(visitor), message]
@@ -4412,7 +4676,7 @@ func _sync_battle_end_button(ended: bool) -> void:
 		bt_end_btn.text = "重试保存"
 	elif bt_end_btn.disabled:
 		bt_end_btn.text = "正在核对存档…"
-	elif battle.has("next_area"):
+	elif battle.has("next_area") and not _tracked_visitor():
 		bt_end_btn.text = "前往" + Journal.source_name(battle.next_area)
 	elif battle.has("visitor"):
 		bt_end_btn.text = "查看路遇图鉴"
@@ -4434,8 +4698,8 @@ func _continue_from_battle() -> void:
 		return
 	if not _battle_result_ready():
 		return
-	if battle.has("next_area"):
-		_start_battle(battle.next_area)
+	if battle.has("next_area") and not _tracked_visitor():
+		_start_battle(battle.next_area, bt_auto_paused)
 	elif battle.has("visitor"):
 		var visitor := String(battle.visitor)
 		show_screen("dex")
@@ -4787,6 +5051,8 @@ func _dex_detail(collection: Dictionary) -> void:
 	dex_body.add_child(_dex_label(line, 16, DEX_INK[status]))
 	dex_body.add_child(_dex_label(Journal.locations(key), 18, SKY))
 	if collection.available.has(key):
+		if Journal.TRAILS.has(first.get("source", "")):
+			dex_body.add_child(_dex_label("从样本收下它，再去伙伴养成试技能。", 16, MINT))
 		_dex_chip(dex_body, "样本相遇", _meet_dex_sample.bind(collection.available[key]), true)
 	if collection.forms.has(key):
 		var action := "去养成" if State.data.get("active_pet") == pet.id else "切换伙伴并养成"
@@ -5355,6 +5621,7 @@ func _confirm_reset(clear_uploads: bool) -> void:
 		if not State.reset_game(clear_uploads):
 			_notify_save_result(false)
 			return
+		first_visit = false
 		var cleanup_error := State.save_error
 		outing_pet = ""
 		outing_alarm = 0
@@ -5589,6 +5856,7 @@ func _on_import_web_file_text(text: String) -> void:
 	if settings_layer:
 		settings_layer.visible = false
 	_dismiss_reset()
+	first_visit = false
 	# A different save can reuse the same pet IDs. Keep its persisted trip,
 	# but never inherit the old save's pending departure.
 	outing_pet = ""
@@ -5619,6 +5887,10 @@ func _input(event: InputEvent) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not event.is_action_pressed("ui_cancel"):
+		return
+	if is_instance_valid(skill_ring):
+		_leave_trial(skill_ring, false)
+		get_viewport().set_input_as_handled()
 		return
 	if OS.has_feature("web") and _import_ui_busy:
 		var overlay_was_open := _web_import_overlay_open() or _web_import_is_active()

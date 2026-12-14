@@ -120,13 +120,23 @@ func _test_appearance_round_trip() -> void:
 func _test_care_transactions() -> void:
 	var st := S()
 	var main: Node = load("res://qa/save_transaction_main.gd").new()
+	root.add_child(main)
+	main._ensure_screen("petcare")
+	main.outing_timer.stop()
 	for operation in ["feed", "learn", "evolve"]:
 		var before := baseline(st)
 		var disk_before := saved_bytes(st)
 		block_save(st)
 		match operation:
 			"feed": main._feed("meat")
-			"learn": main._learn("mengyao")
+			"learn":
+				main.show_screen("petcare")
+				main._open_trial("mengyao", "pet_1")
+				for move in ["guard", "burst", "hit"]:
+					main.skill_ring.drill.play(move)
+				main.skill_ring._refresh()
+				main.skill_ring.accept.pressed.emit()
+				check(not main.skill_ring.learned and main.skill_ring.accept.visible and not main.skill_ring.accept.disabled, "failed learn keeps won trial and retry")
 			"evolve": check(not main._evolve_apply(), "failed evolution must return false")
 		check(st.data == before, operation + " failure must keep all memory fields")
 		check(saved_bytes(st) == disk_before, operation + " failure must keep old save bytes")
@@ -137,7 +147,8 @@ func _test_care_transactions() -> void:
 				main._feed("meat")
 				check(st.inv("meat") == 2 and int(st.active_pet()["xp"]) == 6 and int(st.active_pet()["bond"]) == 4, "feed retry deducts and rewards once")
 			"learn":
-				main._learn("mengyao")
+				main.skill_ring.accept.pressed.emit()
+				main.skill_ring.accept.pressed.emit()
 				check(st.inv("book") == 0 and st.active_pet()["skills"] == ["mengyao"], "learn retry deducts and teaches once")
 			"evolve":
 				check(main._evolve_apply(), "evolution retry succeeds")

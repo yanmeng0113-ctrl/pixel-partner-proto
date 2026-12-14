@@ -88,8 +88,25 @@ static func note(save: Dictionary, key: String, source: String, date: String) ->
 	save.encounters[key] = {"source": source, "date": date}
 	return true
 
-static func visit(save: Dictionary, area: String, date: String) -> String:
+# Keep the original lead. If possible the second path previews a
+# different innate talent rather than another coat of the same species.
+static func options(area: String, seen: Dictionary) -> PackedStringArray:
+	var result := PackedStringArray()
+	for key in TRAILS.get(area, []):
+		if seen.has(key):
+			continue
+		if result.is_empty():
+			result.append(key)
+		elif key.get_slice(":", 0) != result[0].get_slice(":", 0):
+			return PackedStringArray([result[0], key])
+		elif result.size() == 1:
+			result.append(key)
+	return result
+
+static func visit(save: Dictionary, area: String, date: String, preferred := "") -> String:
 	var seen: Dictionary = snapshot(save).seen
+	if not preferred.is_empty() and preferred in options(area, seen) and note(save, preferred, area, date):
+		return preferred
 	for key in TRAILS.get(area, []):
 		if not seen.has(key) and note(save, key, area, date):
 			return key

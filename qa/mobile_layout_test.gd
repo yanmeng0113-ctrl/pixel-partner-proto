@@ -288,18 +288,32 @@ func _check_care(label: String) -> void:
 		first.pressed.emit()
 		await _settle()
 		_check(S().data == before, label + " preview does not spend a book")
-		var confirm := _button(main.care_body, "学会「猛咬」 · 技能书 ×1")
-		if _check(confirm != null and confirm.visible, label + " preview offers a separate learn action"):
-			_fits_width(confirm, scroll.get_global_rect(), label + " preview confirm")
+		var trial: Node = main.skill_ring
+		_check(trial != null and not trial.accept.visible, label + " preview requires winning the actual trial")
+		_check(main.import_entry_suppressed, label + " no overlapping import button")
+		trial.back.pressed.emit()
 		last.pressed.emit()
-		_check(_button(main.care_body, "学会「铁壁」 · 技能书 ×1") != null and S().data == before, label + " changing preview is free")
-		if confirm and confirm.is_visible_in_tree() and not confirm.disabled:
+		await _settle()
+		trial = main.skill_ring
+		_check(trial.sid == "tiebi" and S().data == before, label + " changing preview is free")
+		for move in ["guard", "hit", "guard", "burst"]:
+			trial.drill.play(move)
+		trial._refresh()
+		await _settle()
+		var confirm := _button(trial, "学会「铁壁」 · 技能书 ×1")
+		if _check(confirm != null and confirm.visible, label + " trial offers a separate learn action"):
+			_on_screen(confirm, label + " trial settlement")
 			var books: int = S().inv("book")
 			confirm.pressed.emit()
-			_check(confirm.disabled and S().inv("book") == books - 1, label + " commit disables the old skill control")
+			_check(not confirm.visible and S().inv("book") == books - 1, label + " commit retires the skill control")
 			confirm.pressed.emit()
 			_check(S().inv("book") == books - 1, label + " queued skill tap cannot charge a second book")
-			S().data = before
+		trial.back.pressed.emit()
+		S().data = before
+		main._refresh_petcare()
+		await _settle()
+		first = _button(main.care_body, "学「猛咬」")
+		last = _button(main.care_body, "学「铁壁」")
 	if root.size.x <= 720 and first and last:
 		_check(last.position.y > first.position.y, label + " skills must wrap on a narrow canvas")
 
