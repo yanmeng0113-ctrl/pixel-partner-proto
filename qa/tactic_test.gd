@@ -101,7 +101,7 @@ func _run() -> void:
 	main.bt_move_buttons.hit.pressed.emit()
 	_drain()
 	var hit_hp: int = ally.hp
-	var hit_enemy: int = foe.hp
+	var hit_enemy: int = int(foe.hp) + int(foe.shield)
 	check(ally.energy==1, "hit charges one")
 	main.battle = before.duplicate(true)
 	main.rng.state = chance
@@ -112,8 +112,9 @@ func _run() -> void:
 	main.bt_move_buttons.hit.pressed.emit()
 	check(main.battle.round==1 and ally.energy==2,"cannot submit twice")
 	_drain()
-	print("SAME SEED R1 attack=",hit_hp,"/",hit_enemy," guard=",ally.hp,"/",foe.hp)
-	check(ally.hp>hit_hp and foe.hp>hit_enemy,"trade outgoing damage for life")
+	var guard_enemy := int(foe.hp) + int(foe.shield)
+	print("SAME SEED R1 ally HP / enemy HP+shield attack=", hit_hp, "/", hit_enemy, " guard=", ally.hp, "/", guard_enemy)
+	check(ally.hp > hit_hp and guard_enemy > hit_enemy, "trade outgoing damage for life, including absorbed damage")
 	check(main.bt_intent.text.contains("空当") and not main.bt_move_buttons.burst.disabled,"exposed target")
 	var charged: Dictionary = main.battle.duplicate(true)
 	var after_guard: int = main.rng.state

@@ -54,10 +54,10 @@ TESTS = {
     "world_test": "WORLD_PASS",
     "tactic_test": "TACTIC_PASS",
 }
-# The production font and the rotation, capture and evolution matrix can take
-# over a minute on hosted runners. Still require a clean exit and completion marker.
+# The layout matrix and the five animated trial flows can take over a minute
+# with the production fonts. Still require a clean exit and completion marker.
 DEFAULT_TEST_TIMEOUT = 60
-TEST_TIMEOUTS = {"mobile_layout_test": 120}
+TEST_TIMEOUTS = {"mobile_layout_test": 120, "skill_trial_test": 150}
 TEST_SUPPORT = {
     "tactic_test": ["battle_feedback_main.gd", "wild_match_main.gd"],
     "battle_feedback_test": ["battle_feedback_main.gd"],
