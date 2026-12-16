@@ -370,7 +370,7 @@ func _sanitize_one_pet(raw: Variant, idx: int) -> Dictionary:
 		if ch_code < 32 or ch_code == 127:
 			continue
 		nm += String.chr(ch_code)
-		if nm.length() >= 16:
+		if nm.length() >= 64:
 			break
 	nm = nm.strip_edges()
 	out["name"] = nm if nm != "" else GameData.SPECIES[sp]["name"]
