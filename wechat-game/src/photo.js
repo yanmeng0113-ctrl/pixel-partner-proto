@@ -23,7 +23,9 @@ async function choose(wx,source,session={}) {
   M.must(!session.cancelled,'本次选择已取消')
   const result=await call(wx,'chooseMedia',{count:1,mediaType:['image'],sourceType:[source],sizeType:['compressed']})
   M.must(!session.cancelled,'本次选择已取消')
-  const path=result.tempFiles[0].tempFilePath
+  const file=result && Array.isArray(result.tempFiles) && result.tempFiles[0]
+  const path=file && file.tempFilePath
+  M.must(typeof path==='string' && path.trim(),'无法读取照片')
   const img=wx.createImage()
   await new Promise((ok,no)=>{img.onload=ok;img.onerror=no;img.src=path})
   M.must(!session.cancelled,'本次选择已取消')
@@ -48,11 +50,11 @@ function read(wx,path) {
   M.must(typeof str==='string' && str.startsWith('/9j/') && str.length<1100000,'请重新选择照片')
   return str
 }
-async function recognize(wx,photo,session) {
+async function recognize(wx,photo,session={}) {
   M.must(/^https:\/\/[a-z0-9.-]+\/wechat\/recognize$/.test(endpoint),'测试版仅在本机预览')
   const image=read(wx,photo.preview)
   const auth=await call(wx,'login',{timeout:10000})
-  M.must(auth.code && !session.cancelled,'本次识别已取消')
+  M.must(auth && typeof auth.code==='string' && auth.code.trim() && session && !session.cancelled,'本次识别已取消')
   const res=await new Promise((resolve,reject)=>{
     session.task=wx.request({url:endpoint,method:'POST',timeout:105000,
       header:{'content-type':'application/json','X-WeChat-Code':auth.code},

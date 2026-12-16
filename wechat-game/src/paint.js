@@ -108,12 +108,17 @@ function painter(wx,canvas,redraw) {
     if(!entry)return
     const action=id=>cel===null?null:{id,slot,cel}
     if(plate&&['black','blacklab','tortoiseshell'].includes(p.coat))box(x,y,w,h,'#9ab8ce')
+    let showFallback=false
     if(p.stage===2) {
       loadEvo()
-      if(ready && image('evolution/'+entry.advanced+'.png',x,y,w,h,false,0,faceRight,action(entry.advanced)))return
+      const src='evolution/'+entry.advanced+'.png'
+      if(ready && image(src,x,y,w,h,false,0,faceRight,action(entry.advanced)))return
+      // Loading the original sprite below can evict this entry.
+      const item=images.get(src)
+      showFallback=!ready || !item || item.error
     }
     image('pets/'+entry.pack+'.png',x,y,w,h,false,0,faceRight,action(entry.pack))
-    if(p.stage===2 && (!ready||images.get('evolution/'+entry.advanced+'.png').error))
+    if(showFallback)
       text(loading?'加载二段…':'二段 · 暂用原形',x+w/2,y+h-6,11,C.gold,w,'center')
   }
   function prepare(p) {
