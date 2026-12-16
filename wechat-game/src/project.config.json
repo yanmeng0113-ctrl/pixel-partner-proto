@@ -1,0 +1,11 @@
+{
+  "appid": "touristappid",
+  "projectname": "pixel-partner-minigame",
+  "compileType": "game",
+  "libVersion": "3.5.0",
+  "setting": {
+    "es6": true, "enhance": true, "minified": true, "urlCheck": true,
+    "ignoreUploadUnusedFiles": false, "uploadWithSourceMap": false,
+    "compileHotReLoad": false
+  }
+}

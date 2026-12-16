@@ -1,0 +1,9 @@
+{
+  "deviceOrientation": "portrait",
+  "showStatusBar": false,
+  "networkTimeout": {"request": 105000},
+  "subpackages": [
+    {"name": "evolution", "root": "evolution/"},
+    {"name": "strikes", "root": "strikes/"}
+  ]
+}
