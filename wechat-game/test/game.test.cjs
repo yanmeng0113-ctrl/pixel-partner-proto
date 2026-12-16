@@ -73,6 +73,18 @@ test('lost fight grants consolation only',()=>{
   b.over=true;b.me.hp=0;B.settle(s,b)
   assert.deepEqual([s.battles,s.wins,M.active(s).xp],[1,0,4])
 })
+test('exhausted roster partners cannot aid or swap, and auto zhiyu keeps 4-turn cooldown',()=>{
+  const s=newState();add(s,dog);s.active=s.pets[0].id
+  s.pets[0].skills=['zhiyu']
+  const b=B.start(s,M.D.CHAPTERS[0],()=>.5)
+  B.swap(b,s.pets[1]);b.me.hp=0;b.swap=0;B.swap(b,s.pets[0]);b.swap=0
+  assert.equal(B.partners(b).length,0)
+  assert.throws(()=>B.swap(b,s.pets[1]))
+  b.me.hp=b.me.st.hp;B.aid(b,()=>.5);assert.equal(b.aid,0)
+  b.me.hp=Math.floor(b.me.st.hp*.3);b.foe.hp=999;b.me.cd=0
+  B.turn(b,()=>.99)
+  assert.equal(b.me.cd,4)
+})
 test('corrupt primary, backup only, double cold restart, no read writes',()=>{
   const wx=memory(),db=open(wx)
   db.change(s=>add(s,cat));db.change(s=>add(s,dog))

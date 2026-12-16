@@ -59,7 +59,8 @@ func clear() -> void:
 
 func release_strike_art() -> void:
 	for fighter in [player, enemy, support]:
-		fighter.get_node("Pose").release_strike_art()
+		if is_instance_valid(fighter) and fighter.has_node("Pose"):
+			fighter.get_node("Pose").release_strike_art()
 	_support_id = ""
 
 func _restore() -> void:
@@ -70,8 +71,9 @@ func _restore() -> void:
 		fighter.self_modulate = Color.WHITE
 		fighter.get_node("Pose").set_action(0.0)
 		fighter.get_node("Pose").set_strike(0)
-	support.get_node("Pose").set_strike(0)
-	support.hide()
+	if is_instance_valid(support):
+		support.get_node("Pose").set_strike(0)
+		support.hide()
 
 func _next() -> void:
 	_motion = null
@@ -137,6 +139,8 @@ func _next() -> void:
 	_motion.tween_callback(_next)
 
 func _set_cel(actor: TextureRect, frame: int) -> void:
+	if not is_instance_valid(actor) or not actor.has_node("Pose"):
+		return
 	actor.get_node("Pose").set_strike(0 if reduced else frame)
 
 func _strike_cel(seconds: float, actor: TextureRect, lead: float) -> void:
@@ -151,6 +155,8 @@ func _recover_cel(progress: float, actor: TextureRect) -> void:
 	_set_cel(actor, 4 if progress * 110.0 < 78.0 else 5)
 
 func _pose(fighter: TextureRect, amount: float) -> void:
+	if not is_instance_valid(fighter) or not fighter.has_node("Pose"):
+		return
 	fighter.get_node("Pose").set_action(amount)
 
 func _show_support(pet: Dictionary, art: Texture2D) -> void:
@@ -169,10 +175,12 @@ func _show_support(pet: Dictionary, art: Texture2D) -> void:
 
 func _land(beat: Dictionary, direction: float) -> void:
 	var target: TextureRect = beat.target
+	if not is_instance_valid(target):
+		return
 	if beat.has("hp"):
 		impact.emit(target, beat.hp)
 	var kind: String = beat.kind
-	if show_impact_fx:
+	if show_impact_fx and is_instance_valid(target.get_parent()):
 		Fx.combat_hit(target.get_parent(), kind, beat.caption, beat.color, direction, beat.get("strong", false), reduced)
 	match kind:
 		"win": cue.call("win")

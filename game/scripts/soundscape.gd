@@ -117,6 +117,9 @@ func _loop(player: AudioStreamPlayer, key: String, audible: bool, db: float) -> 
 		return
 	player.volume_db = db
 	var track := _clip(key) as AudioStreamOggVorbis
+	if track == null:
+		player.stop()
+		return
 	if player.stream != track:
 		track.loop = true
 		player.stream = track
@@ -139,10 +142,13 @@ func sync() -> void:
 		return
 	for layer in get_tree().get_nodes_in_group("outdoor_layers"):
 		layer.set_weather(sky(layer.landscape))
-	if home_weather:
+	if is_instance_valid(home_weather):
 		home_weather.tooltip_text = "天气 · " + SKIES[weather]
 	for key in controls:
-		var b: Button = controls[key]
+		var raw_b = controls[key]
+		if not is_instance_valid(raw_b):
+			continue
+		var b: Button = raw_b
 		if key == "weather":
 			b.text = "天气 · " + SKIES[weather]
 		else:

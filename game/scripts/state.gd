@@ -363,7 +363,16 @@ func _sanitize_one_pet(raw: Variant, idx: int) -> Dictionary:
 	if not _coat_exists(sp, coat):
 		coat = _first_coat(sp)
 	out["coat"] = coat
-	var nm := String(p.get("name", "")).strip_edges()
+	var raw_nm := String(p.get("name", "")).strip_edges()
+	var nm := ""
+	for i in raw_nm.length():
+		var ch_code := raw_nm.unicode_at(i)
+		if ch_code < 32 or ch_code == 127:
+			continue
+		nm += String.chr(ch_code)
+		if nm.length() >= 16:
+			break
+	nm = nm.strip_edges()
 	out["name"] = nm if nm != "" else GameData.SPECIES[sp]["name"]
 	out["level"] = clampi(int(p.get("level", 1)), 1, 30)
 	out["xp"] = maxi(0, int(p.get("xp", 0)))
@@ -380,6 +389,8 @@ func _sanitize_one_pet(raw: Variant, idx: int) -> Dictionary:
 			var s := String(sid)
 			if GameData.LEARNABLE.has(s) and not skills.has(s):
 				skills.append(s)
+				if skills.size() >= 3:
+					break
 	out["skills"] = skills
 	out["photo"] = String(p.get("photo", ""))
 	var pk := String(p.get("photo_kind", "sample"))
