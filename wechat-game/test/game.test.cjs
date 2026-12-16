@@ -151,6 +151,14 @@ test('leaving the camera screen during a privacy prompt cannot reopen the camera
   await assert.rejects(Photo.choose(wx,'album',{}))
   assert.equal(opened,0)
 })
+test('empty or malformed media selections stop before image decoding',async()=>{
+  const bad=[undefined,null,{}, {tempFiles:{0:{tempFilePath:'not-an-array'}}},
+    ...[[],[null],[{}],[{tempFilePath:42}],[{tempFilePath:'  '}]].map(tempFiles=>({tempFiles}))]
+  for(const result of bad){
+    const wx={chooseMedia:o=>o.success(result),createImage:()=>assert.fail('unexpected decode')}
+    await assert.rejects(Photo.choose(wx,'album'),/无法读取照片/)
+  }
+})
 test('simulated camera and album compress to JPEG only after approval, without logging in or sending',async()=>{
   for(const source of ['camera','album']){
     const trace=[]
@@ -174,18 +182,57 @@ test('simulated camera and album compress to JPEG only after approval, without l
     assert.deepEqual(trace,['privacy',source,'draw'])
   }
 })
-test('test gateway transport mocked only, cancellation never submits late login',async()=>{
+function mockGateway(){
   const file=path.join(root,'photo.js')
   const stubs={exports:{}}
   require('node:vm').runInNewContext(fs.readFileSync(file,'utf8'),{
     module:stubs,require:name=>name==='./model'?M:{endpoint:'https://test.invalid/wechat/recognize'}
   })
+  return stubs.exports
+}
+test('missing or malformed login responses never send the photo',async()=>{
+  const adapter=mockGateway()
+  let sent=0
+  for(const auth of [undefined,null,{}, {code:''},{code:'  '},{code:42}]){
+    const wx={getFileSystemManager:()=>({readFileSync:()=>'/9j/AAA='}),login:o=>o.success(auth),
+      request(){sent++;assert.fail('unexpected request')}}
+    await assert.rejects(adapter.recognize(wx,{},{}),/本次识别已取消/)
+  }
+  assert.equal(sent,0)
+})
+test('test gateway transport mocked only, cancellation never submits late login',async()=>{
   let sent=0
   const wx={getFileSystemManager:()=>({readFileSync:()=>'/9j/AAA='}),login:o=>o.success({code:'demo'}),
     request(o){sent++;assert.equal(o.header['X-WeChat-Code'],'demo');assert.equal(o.data.image,'/9j/AAA=')
       o.success({statusCode:200,data:{ok:true,species:'cat',coat:'orange',confidence:.95,features:[]}})}}
-  const adapter=stubs.exports
-  await assert.rejects(adapter.recognize(wx,{},{cancelled:true}))
+  const adapter=mockGateway()
+  await assert.rejects(adapter.recognize(wx,{},{cancelled:true}),/本次识别已取消/)
+  await assert.rejects(adapter.recognize(wx,{},null),/本次识别已取消/)
   assert.equal(sent,0)
   assert.equal((await adapter.recognize(wx,{},{})).coat,'orange');assert.equal(sent,1)
+  assert.equal((await adapter.recognize(wx,{})).coat,'orange');assert.equal(sent,2)
+})
+test('evolution fallback survives eviction while loading the original sprite',t=>{
+  // Tied timestamps make the failed evolution image the oldest of 32 entries.
+  t.mock.method(Date,'now',()=>100)
+  const loaded=[],drawn=[],labels=[]
+  const ctx={scale(){},translate(){},save(){},restore(){},measureText:()=>({width:1}),
+    fillText:s=>labels.push(s),drawImage:img=>drawn.push(img.src)}
+  const wx={getWindowInfo:()=>({windowWidth:375,windowHeight:667}),loadSubpackage:o=>o.success(),
+    createImage:()=>({width:256,height:256,get src(){return this.path},set src(src){
+      this.path=src;loaded.push(src)
+      if(src.startsWith('evolution/'))this.onerror()
+      else this.onload()
+    }})}
+  const view=require(path.join(root,'paint')).painter(wx,{getContext:()=>ctx},()=>{})
+  const pet={...cat,stage:2}
+  view.prepare(pet)
+  for(const e of M.D.entries)view.image('samples/'+e.file,0,0,40,40)
+  assert.equal(loaded.length,32)
+  view.pet(pet,0,0,96,96)
+  assert.equal(loaded[32],'pets/'+cat.pack+'.png')
+  assert.equal(labels[0],'二段 · 暂用原形')
+  view.pet(pet,0,0,96,96)
+  assert.equal(loaded[33],'evolution/'+cat.advanced+'.png')
+  assert.deepEqual(drawn,['pets/'+cat.pack+'.png'])
 })
