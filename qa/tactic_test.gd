@@ -164,6 +164,22 @@ func _run() -> void:
 	check(main.battle.me.energy==0 and not main.bt_move_buttons.heal.visible,"new fighter own energy and skills")
 	main._battle_apply_swap(first_pet)
 	check(main.battle.me.energy==1 and main.bt_move_buttons.heal.visible,"restored fighter own energy and skills")
+	# Exhausted partner in roster cannot swap in or provide partner aid
+	main.battle["swap_cd"] = 0
+	main.battle["roster"]["pet_2"]["hp"] = 0
+	main._battle_sync_ui()
+	check(main._alive_battle_partners().is_empty() and main.bt_swap_btn.disabled, "exhausted partner excluded from swap")
+	main._battle_apply_swap(second_pet)
+	check(String(main.battle.me.pet.id) == String(first_pet["id"]), "cannot swap to 0-hp partner")
+	# Auto zhiyu sets 4-turn cooldown consistent with manual heal
+	main.battle.me.hp = maxi(1, int(floor(float(main.battle.me.max_hp) * 0.3)))
+	main.battle.me.heal_cd = 0
+	main.battle.foe.hp = 999
+	main.bt_auto_paused = false
+	main._battle_round("")
+	_drain()
+	check(int(main.battle.me.heal_cd) == 4, "auto zhiyu sets 4-turn cooldown")
+	main.bt_auto_paused = true
 	main._battle_flee()
 	main.bt_timer.timeout.emit()
 	main._battle_command("guard")

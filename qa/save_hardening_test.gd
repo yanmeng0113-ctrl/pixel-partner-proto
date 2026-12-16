@@ -54,6 +54,19 @@ func _test_deep_merge() -> bool:
 	if merged["pets"].size() != 1 or String(merged["pets"][0]["name"]) != "小橘":
 		print("FAIL merge pets not preserved")
 		good = false
+	var sanitized: Dictionary = st._sanitize_one_pet({
+		"id": "p_cap",
+		"name": "a".repeat(80),
+		"species": "cat",
+		"coat": "orange",
+		"skills": ["guwu", "tiebi", "mengyao", "zhiyu", "jifengshan"],
+	}, 0)
+	if String(sanitized.get("name", "")).length() != 64:
+		print("FAIL sanitize pet name cap not enforced")
+		good = false
+	if sanitized.get("skills", []).size() != 3:
+		print("FAIL sanitize pet skills cap not enforced")
+		good = false
 	if int(merged["inventory"]["meat"]) != 9:
 		print("FAIL merge meat not overlaid")
 		good = false

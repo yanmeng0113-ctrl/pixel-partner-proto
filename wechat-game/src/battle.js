@@ -14,7 +14,7 @@ function start(s,chapter,r=Math.random) {
   return {chapter,me,foe:fighter(wild),round:0,log:['遇到了'+wild.name],aid:0,swap:0,
     roster:{[p.id]:me},team:s.pets,over:false}
 }
-const partners=b=>b.team.filter(p=>p.id!==b.me.p.id)
+const partners=b=>b.team.filter(p=>p.id!==b.me.p.id && (!b.roster[p.id] || b.roster[p.id].hp>0))
 function damage(a,d,r) {
   const at=talent(a.p),dt=talent(d.p)
   let evade=max(-.05,min(.15,(d.st.agi-a.st.agi)*.004))
@@ -70,8 +70,7 @@ function turn(b,r=Math.random) {
       a.hp=min(a.st.hp,a.hp+round(a.st.hp*.25))
       a.cd=4
       b.log.push(a.p.name+' 发动治愈术')
-    }
-    a.cd=max(0,a.cd-1)
+    }else a.cd=max(0,a.cd-1)
   }
   const [a,d]=me.st.agi>=foe.st.agi||talent(me.p)==='jifeng'?[me,foe]:[foe,me]
   strike(b,a,d,r,events)

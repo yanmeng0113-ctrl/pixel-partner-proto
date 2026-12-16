@@ -88,6 +88,8 @@ var settings_layer: Control = null
 var reset_layer: Control = null
 var _settings_opener: Control
 var _reset_opener: Control
+var _sample_credits_cache: Dictionary = {}
+var _sample_credits_loaded := false
 var bt_swap_layer: Control = null
 var _export_cb: JavaScriptObject = null
 var _import_ui_busy: bool = false
@@ -943,14 +945,14 @@ func _apply_responsive_layout(portrait: bool) -> void:
 	# 各页返回键和正文共用触控尺寸，短屏也保留底部网页按钮的空间。
 	var bottom := -ceilf(64.0 / reading_scale) if portrait or OS.has_feature("web") or reading_scale < 0.8 else -26.0
 	var short_phone := size.y * reading_scale < 620.0
-	if home_scroll:
+	if is_instance_valid(home_scroll):
 		home_scroll.offset_bottom = bottom
 	for body in get_tree().get_nodes_in_group("reading_pages"):
 		body.offset_top = _nav_bottom() + 8
 		body.offset_bottom = bottom
-	if care_scroll:
+	if is_instance_valid(care_scroll):
 		care_scroll.offset_bottom = bottom
-	if dex_scroll:
+	if is_instance_valid(dex_scroll):
 		dex_scroll.offset_top = _nav_bottom() + 6
 		dex_scroll.offset_bottom = bottom
 	if home_mid:
@@ -973,14 +975,16 @@ func _apply_responsive_layout(portrait: bool) -> void:
 		outing_button.add_theme_font_size_override("font_size", maxi(20, ceili(16.0 / reading_scale)))
 		outing_button.custom_minimum_size.x = maxf(180.0, ceilf(132.0 / reading_scale))
 		var side := maxf(48.0, ceilf(44.0 / reading_scale))
-		sound.home_weather.custom_minimum_size = Vector2.ONE * side
-		sound.home_weather.offset_left = -12.0 - side
-		sound.home_weather.offset_right = -12.0
-		sound.home_weather.offset_top = 12.0
-		sound.home_weather.offset_bottom = 12.0 + side
-		sky_label.position = Vector2(-side * 1.6, side * 0.15)
-		sky_label.size = Vector2(side * 1.5, side * 0.70)
-		sound.home_weather.add_theme_constant_override("icon_max_width", roundi(side * 0.65))
+		if is_instance_valid(sound.home_weather):
+			sound.home_weather.custom_minimum_size = Vector2.ONE * side
+			sound.home_weather.offset_left = -12.0 - side
+			sound.home_weather.offset_right = -12.0
+			sound.home_weather.offset_top = 12.0
+			sound.home_weather.offset_bottom = 12.0 + side
+			sound.home_weather.add_theme_constant_override("icon_max_width", roundi(side * 0.65))
+		if is_instance_valid(sky_label):
+			sky_label.position = Vector2(-side * 1.6, side * 0.15)
+			sky_label.size = Vector2(side * 1.5, side * 0.70)
 	if home_side:
 		home_side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		home_side.custom_minimum_size.x = 0 if portrait else 300
@@ -1296,15 +1300,15 @@ func _finish_outing(now: int, intervene: bool) -> void:
 	if not State.commit_transaction(candidate):
 		_update_outing_view(now)
 		return
-	var trip: Dictionary = State.data.outing
-	var pet := State.get_pet(trip.id)
+	var trip: Dictionary = State.data.get("outing", {})
+	var pet := State.get_pet(String(trip.get("id", "")))
 	if current_screen == "home":
 		_refresh_home()
-		if trip.phase == "rest" and outing_slot.visible:
+		if String(trip.get("phase", "")) == "rest" and outing_slot.visible:
 			home_scroll.scroll_vertical = 0
 	_publish_qa_hook()
 	toast("%s · %s" % [pet_display_name(pet, false), Outing.report(trip)], 5.0)
-	if trip.phase == "home":
+	if String(trip.get("phase", "")) == "home":
 		sound.cue("hello")
 
 func _outing_intervene() -> void:
@@ -1318,11 +1322,12 @@ func _update_outing_view(now: int) -> void:
 	if not busy:
 		home_pet_tex.show()
 		return
-	var trip: Dictionary = State.data.outing
-	var away: bool = trip.phase == "away"
+	var trip: Dictionary = State.data.get("outing", {})
+	var phase := String(trip.get("phase", ""))
+	var away: bool = phase == "away"
 	home_pet_tex.visible = not away
-	if outing_button.get_meta("outing_phase", "") != trip.phase:
-		outing_button.set_meta("outing_phase", trip.phase)
+	if outing_button.get_meta("outing_phase", "") != phase:
+		outing_button.set_meta("outing_phase", phase)
 		outing_button.icon = icon_tex("nav-02" if away else "ic-06")
 		outing_slot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		outing_slot.anchor_top = 0.34 if away else 0.0
@@ -1351,7 +1356,7 @@ func _outing_guard() -> bool:
 	show_screen("home")
 	# On a short phone, the roster can scroll the care button behind the toast.
 	home_scroll.scroll_vertical = 0
-	var away: bool = State.data.outing.phase == "away"
+	var away: bool = String(State.data.get("outing", {}).get("phase", "")) == "away"
 	toast("伙伴外出中，可以提前回家。" if away else "伙伴在养伤，点立即照料就能恢复。", 3.0)
 	return true
 
@@ -1362,7 +1367,8 @@ func _refresh_home() -> void:
 	first_visit = first_visit and State.pets().is_empty()
 	home_brief.visible = not first_visit
 	home_side.visible = not first_visit
-	resource_bar.visible = not first_visit
+	if is_instance_valid(resource_bar):
+		resource_bar.visible = not first_visit
 	if home_invite:
 		home_invite.visible = first_visit
 	if first_visit:
@@ -1398,7 +1404,7 @@ func _refresh_home() -> void:
 	for p in State.pets():
 		var b := reading_button(String(p["name"]), 0)
 		if Outing.busy(State.data, p.id):
-			b.text += " · 外出" if State.data.outing.phase == "away" else " · 养伤"
+			b.text += " · 外出" if String(State.data.get("outing", {}).get("phase", "")) == "away" else " · 养伤"
 		if p["id"] == pet.get("id", ""):
 			b.text = "▶" + b.text
 		b.pressed.connect(func(pid := String(p["id"])) -> void:
@@ -2082,15 +2088,8 @@ func _on_web_file(args: Array) -> void:
 		toast("这张图片无法解码，请换一张 JPEG/PNG。", 4.0)
 		return
 	cap_upload_bytes = Marshalls.base64_to_raw(b64)
-	var img := Image.new()
-	var err := ERR_INVALID_DATA
-	if img.load_jpg_from_buffer(cap_upload_bytes) == OK:
-		err = OK
-	elif img.load_png_from_buffer(cap_upload_bytes) == OK:
-		err = OK
-	elif img.load_webp_from_buffer(cap_upload_bytes) == OK:
-		err = OK
-	if err != OK:
+	var img := _decode_image_buffer(cap_upload_bytes)
+	if img == null:
 		toast("这张图片读不出来，换一张试试。", 3.5)
 		return
 	cap_from_upload = true
@@ -3258,6 +3257,18 @@ func _pick_supplement(pid: String) -> void:
 	else:
 		show_screen("petcare")
 
+func _decode_image_buffer(bytes: PackedByteArray) -> Image:
+	if bytes.is_empty():
+		return null
+	var img := Image.new()
+	if img.load_jpg_from_buffer(bytes) == OK and not img.is_empty():
+		return img
+	if img.load_png_from_buffer(bytes) == OK and not img.is_empty():
+		return img
+	if img.load_webp_from_buffer(bytes) == OK and not img.is_empty():
+		return img
+	return null
+
 func _receive_supplement(pid: String, args: Array) -> void:
 	if current_screen != "capture" or State.active_pet().get("id") != pid:
 		return
@@ -3265,8 +3276,16 @@ func _receive_supplement(pid: String, args: Array) -> void:
 	if raw == "" or raw == "__CANCEL_PICKER__":
 		show_screen("petcare")
 		return
-	var img := Image.new()
-	if raw.begins_with("__ERR") or img.load_jpg_from_buffer(Marshalls.base64_to_raw(raw)) != OK:
+	if raw == "__ERR_HEIC__":
+		show_screen("petcare")
+		toast("当前浏览器无法读取这张 HEIC/HEIF 照片，请改用 JPG/PNG 后重试。", 4.5)
+		return
+	if raw.begins_with("__ERR"):
+		show_screen("petcare")
+		toast("无法读取新照片，原造型已保留。", 4.0)
+		return
+	var img := _decode_image_buffer(Marshalls.base64_to_raw(raw))
+	if img == null:
 		show_screen("petcare")
 		toast("无法读取新照片，原造型已保留。", 4.0)
 		return
@@ -3984,11 +4003,27 @@ func _prepare_encounter(ch: Dictionary, pet: Dictionary, others: Array, save: Di
 	if String(GameData.SPECIES[esp]["talent"]) == "paodun":
 		battle["foe"]["shield"] = int(round(float(battle["foe"]["max_hp"]) * 0.2))
 
-func _partner_pets(exclude_id: String) -> Array:
+func _partner_pets(exclude_id: String, roster: Dictionary = {}) -> Array:
 	var out: Array = []
 	for p in State.pets():
-		if p["id"] != exclude_id and not Outing.busy(State.data, p["id"]):
-			out.append(p)
+		var pid := String(p["id"])
+		if pid == exclude_id or Outing.busy(State.data, pid):
+			continue
+		if roster.has(pid) and int(roster[pid].get("hp", 0)) <= 0:
+			continue
+		out.append(p)
+	return out
+
+func _alive_battle_partners() -> Array:
+	if battle.is_empty():
+		return []
+	var roster: Dictionary = battle.get("roster", {})
+	var out: Array = []
+	for p in battle.get("partners", []):
+		var pid := String(p["id"])
+		if roster.has(pid) and int(roster[pid].get("hp", 0)) <= 0:
+			continue
+		out.append(p)
 	return out
 
 func _bind_fighter(sprite: TextureRect, art: Texture2D, pet: Dictionary) -> void:
@@ -4079,16 +4114,17 @@ func _battle_sync_ui() -> void:
 	else:
 		bt_status.add_theme_stylebox_override("normal", PixelUI.frame(Color("10233af5"), Color("385a77"), 2))
 	bt_status.add_theme_color_override("font_color", accent)
-	var full_solo: bool = battle["partners"].is_empty() and int(me["hp"]) >= int(me["max_hp"])
+	var live_partners := _alive_battle_partners()
+	var full_solo: bool = live_partners.is_empty() and int(me["hp"]) >= int(me["max_hp"])
 	bt_aid_btn.disabled = int(battle.get("aid_cd", 0)) > 0 or over or full_solo
-	bt_aid_btn.text = "援护 · 治疗" if battle["partners"].is_empty() else "伙伴援护"
+	bt_aid_btn.text = "援护 · 治疗" if live_partners.is_empty() else "伙伴援护"
 	if int(battle.get("aid_cd", 0)) > 0:
 		bt_aid_btn.text = "援护 · 冷却 %d" % int(battle["aid_cd"])
 	elif full_solo:
 		bt_aid_btn.text = "援护 · 满血"
 	var swap_cd := int(battle.get("swap_cd", 0))
 	if bt_swap_btn:
-		bt_swap_btn.disabled = over or battle["partners"].is_empty() or swap_cd > 0
+		bt_swap_btn.disabled = over or live_partners.is_empty() or swap_cd > 0
 		bt_swap_btn.text = ("替换冷却 %d" % swap_cd) if swap_cd > 0 else "替换伙伴"
 	bt_flee_btn.disabled = over
 	if bt_pause_btn:
@@ -4336,7 +4372,7 @@ func _battle_round(move := "") -> void:
 			c["heal_cd"] = 4
 			_queue_heal(bt_enemy_tex if c["is_enemy"] else bt_pet_tex, heal)
 			_blog("%s 的治愈术发动，回复 %d 点生命。" % [String(c["name"]), heal])
-		if int(c["heal_cd"]) > 0:
+		elif int(c["heal_cd"]) > 0:
 			c["heal_cd"] = int(c["heal_cd"]) - 1
 	# 先手：疾风天赋或灵巧高者
 	var me_first: bool = float(me["st"]["agi"]) >= float(foe["st"]["agi"]) or String(GameData.SPECIES[me["pet"]["species"]]["talent"]) == "jifeng"
@@ -4373,7 +4409,7 @@ func _battle_round(move := "") -> void:
 				att.is_enemy and threat == "heavy", factor, att.is_enemy and move == "guard")
 	# 伙伴自动援护（概率受亲密度阶梯影响）
 	if int(foe["hp"]) > 0 and int(me["hp"]) > 0:
-		for pp in battle["partners"]:
+		for pp in _alive_battle_partners():
 			var bs := GameData.bond_stage_of(int(pp["bond"]))
 			if rng.randf() < 0.22 + 0.08 * bs:
 				var pst := GameData.stats_of(pp)
@@ -4407,10 +4443,11 @@ func _battle_aid() -> void:
 		return
 	var me: Dictionary = battle["me"]
 	var foe: Dictionary = battle["foe"]
-	if battle["partners"].is_empty() and int(me["hp"]) >= int(me["max_hp"]):
+	var live_partners := _alive_battle_partners()
+	if live_partners.is_empty() and int(me["hp"]) >= int(me["max_hp"]):
 		return
 	battle["aid_cd"] = 4
-	if battle["partners"].is_empty():
+	if live_partners.is_empty():
 		# 无伙伴时：自援护（小治疗）
 		var heal: int = int(round(float(me["max_hp"]) * 0.15))
 		heal = mini(heal, int(me["max_hp"]) - int(me["hp"]))
@@ -4418,8 +4455,8 @@ func _battle_aid() -> void:
 		_queue_heal(bt_pet_tex, heal)
 		_blog("你为 %s 鼓劲，回复 %d 点生命。" % [String(me["name"]), heal])
 	else:
-		var pp: Dictionary = battle["partners"][0]
-		for cand in battle["partners"]:
+		var pp: Dictionary = live_partners[0]
+		for cand in live_partners:
 			if int(cand["bond"]) > int(pp["bond"]):
 				pp = cand
 		if float(me["hp"]) < float(me["max_hp"]) * 0.4:
@@ -4463,13 +4500,16 @@ func _battle_combatant_for(pet: Dictionary) -> Dictionary:
 	return c
 
 func _battle_apply_swap(np: Dictionary) -> void:
-	if Outing.busy(State.data, np.id):
+	var np_id := String(np["id"])
+	if Outing.busy(State.data, np_id):
+		return
+	if battle.get("roster", {}).has(np_id) and int(battle["roster"][np_id].get("hp", 0)) <= 0:
 		return
 	var me_pet: Dictionary = battle["me"]["pet"]
 	_battle_store_me()
 	battle["me"] = _battle_combatant_for(np)
-	# 其余伙伴按「未出战」列出，保证第三只也能上场（不再总把旧主角插回队头导致卡死）
-	battle["partners"] = _partner_pets(String(np["id"]))
+	# 其余伙伴按「未出战且存活」列出，保证第三只也能上场（不再总把旧主角插回队头导致卡死）
+	battle["partners"] = _partner_pets(np_id, battle.get("roster", {}))
 	battle["swap_cd"] = 3
 	if bt_pet_tex:
 		_stop_combat_motion()
@@ -4489,7 +4529,7 @@ func _battle_swap_menu() -> void:
 	if int(battle.get("swap_cd", 0)) > 0:
 		toast("替换冷却中（%d 回合）。" % int(battle["swap_cd"]), 2.5)
 		return
-	var others: Array = battle["partners"]
+	var others := _alive_battle_partners()
 	if others.is_empty():
 		return
 	bt_timer.stop()
@@ -5371,6 +5411,8 @@ func _build_credits() -> void:
 	v.add_child(close_b)
 
 func _load_sample_credits() -> Dictionary:
+	if _sample_credits_loaded:
+		return _sample_credits_cache
 	var path := "res://samples/credits.json"
 	if not FileAccess.file_exists(path):
 		push_warning("样本致谢缺失: %s" % path)
@@ -5380,7 +5422,9 @@ func _load_sample_credits() -> Dictionary:
 		push_warning("样本致谢解析失败: %s" % path)
 		toast("样本致谢读取失败。", 3.0)
 		return {}
-	return parsed
+	_sample_credits_cache = parsed
+	_sample_credits_loaded = true
+	return _sample_credits_cache
 
 func _credit_for_sample_file(filename: String) -> Dictionary:
 	var credits := _load_sample_credits()
