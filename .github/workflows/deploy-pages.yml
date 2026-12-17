@@ -92,6 +92,26 @@ jobs:
         run: python3 -B qa/web_build.py verify --directory "$RUNNER_TEMP/web-build/web" --expected-source "$(git rev-parse HEAD)" --expected-tree "$(git rev-parse HEAD^{tree})"
       - name: verify exported HTML boot structure
         run: node qa/check-export-html.js "$RUNNER_TEMP/web-build/web/index.html"
+      - name: fetch PR42 candidate release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pr42"
+          gh release download pr42-candidate-20261217 \
+            --repo "${{ github.repository }}" \
+            --pattern "pixel-partner-pr42-ci-16393119483-full-20261217.zip" \
+            --dir "$RUNNER_TEMP/pr42"
+      - name: unpack PR42 candidate into candidate-42 subpath
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/pr42"
+          unzip -q pixel-partner-pr42-ci-16393119483-full-20261217.zip -d outer
+          unzip -q outer/build.zip -d inner
+          dest="${{ runner.temp }}/web-build/web/candidate-42"
+          mkdir -p "$dest"
+          cp -a inner/web/. "$dest/"
+          echo "dd67ba077ce994231b2bdae0d4f7270dc9676c4f98e0a64dcc2020325c034691  $dest/build-info.json" | sha256sum -c -
       - name: Setup Pages
         uses: actions/configure-pages@v5
         with:
