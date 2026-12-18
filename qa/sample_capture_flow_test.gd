@@ -72,10 +72,11 @@ func _open_sample() -> bool:
 			return false
 	if not await _press(main, "打开样本库"):
 		return false
-	var sample_button: TextureButton
-	for candidate in _nodes(main.cap_stage, "TextureButton"):
-		if candidate.texture_normal != null and candidate.texture_normal.resource_path == "res://samples/" + SAMPLE_FILE:
-			sample_button = candidate
+	var sample_button: Button
+	for card in main.cap_samples_grid.get_children():
+		var photo := card.get_node("Content/Photo") as TextureRect
+		if photo.texture != null and photo.texture.resource_path == "res://samples/" + SAMPLE_FILE:
+			sample_button = card.get_node("SelectSample") as Button
 			break
 	if not _check(sample_button != null, "sample library must show tabby sample button"):
 		return false

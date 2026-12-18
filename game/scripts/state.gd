@@ -61,7 +61,7 @@ func _read_rescue() -> String:
 	return text if typeof(text) == TYPE_STRING else ""
 
 func _write_rescue(text: String) -> bool:
-	return JavaScriptBridge.eval("window.ppLocalRecovery?.write(%s) === true" % JSON.stringify(text), true) == true
+	return bool(JavaScriptBridge.eval("window.ppLocalRecovery?.write(%s) === true" % JSON.stringify(text), true))
 
 func _mirror_save() -> void:
 	if not OS.has_feature("web") or pets().is_empty():
@@ -92,7 +92,7 @@ func _restore_rescue(text: String) -> void:
 	var bundle = JSON.parse_string(raw)
 	if typeof(bundle) != TYPE_DICTIONARY or not _import_schema_valid(bundle) or bundle.save.get("pets", []).is_empty():
 		return
-	if import_bundle(bundle, true):
+	if import_bundle(bundle):
 		load_warning = "已从本机备份恢复伙伴与进度。" + load_warning
 	else:
 		_rescue_pending = true
@@ -908,7 +908,7 @@ func _import_photo_reference_valid(pet: Dictionary, uploads: Dictionary) -> bool
 		return path == UPLOAD_DIR + "/" + name and uploads.has(name)
 	return path.is_empty() or (path == "res://samples/" + name and ResourceLoader.exists(path, "Texture2D"))
 
-func import_bundle(bundle: Dictionary, restoring: bool = false) -> bool:
+func import_bundle(bundle: Dictionary) -> bool:
 	import_write_attempted = false
 	# Validate every known field and the complete JSON tree before touching data or photos.
 	# Unknown JSON-compatible fields remain allowed for forward-compatible metadata.
@@ -981,11 +981,10 @@ func import_bundle(bundle: Dictionary, restoring: bool = false) -> bool:
 		_rescue_pending = pending
 		discard_uncommitted_photos(created_photos)
 		return false
-	# Explicitly replacing progress must not leave an unrelated recovery candidate.
+	# An empty import intentionally clears progress. If a new mirror could
+	# not be written, the previous recovery packet is still the fallback.
 	if pets().is_empty():
 		_clear_rescue()
-	elif web_backup_limited and not restoring and OS.has_feature("web"):
-		_write_rescue("")
 	load_warning = warn
 	return true
 

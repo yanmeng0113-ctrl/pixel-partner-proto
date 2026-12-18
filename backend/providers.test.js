@@ -87,11 +87,25 @@ test("detectImageMime reads ftyp brands and prefers HEIC over generic HEIF", () 
   assert.equal(detectImageMime(truncatedBox.toString("base64")), "jpeg");
 });
 
+test("detectImageMime accepts an ftyp box up to 4096 bytes", () => {
+  for (const extendedSize of [false, true]) {
+    const brandCount = (4096 - (extendedSize ? 24 : 16)) / 4;
+    const brands = [...Array(brandCount - 1).fill("isom"), "heic"];
+    const atLimit = ftypBox("mif1", brands, { extendedSize });
+    const overLimit = ftypBox("mif1", [...brands, "isom"], { extendedSize });
+    assert.equal(atLimit.length, 4096);
+    assert.equal(overLimit.length, 4100);
+    assert.equal(detectImageMime(atLimit.toString("base64")), "heic");
+    assert.equal(detectImageMime(overLimit.toString("base64")), "jpeg");
+  }
+});
+
 // ---- doubao: request construction ----
 
 test("doubao provider builds correct request (URL, Bearer, model from env, image_url data URL, prompt passthrough)", async () => {
   const fetchImpl = mockFetchCapturing(async () => doubaoOkResponse('{"species":"cat","coat":"orange","features":["橘色短毛"],"confidence":0.9,"has_face":false}'));
-  const out = await runDoubao({ prompt: "PROMPT-TEXT-123", imageB64: JPEG_B64, env: DOUBAO_ENV, fetchImpl });
+  const env = { ARK_API_KEY: " test-ark-key \n", ARK_MODEL: "\ttest-ark-model " };
+  const out = await runDoubao({ prompt: "PROMPT-TEXT-123", imageB64: JPEG_B64, env, fetchImpl });
   assert.equal(typeof out, "string");
   assert.equal(fetchImpl.calls.length, 1);
   const { url, init } = fetchImpl.calls[0];
@@ -308,7 +322,7 @@ test("llama rejects a stalled binding at 60 seconds and clears its timer", async
   const result = runLlama({ prompt: "p", imageB64: JPEG_B64, env: { AI: { run: () => upstream } } });
 
   assert.equal(timers.set.mock.calls[0]?.arguments[1], 60_000);
-  const rejected = assert.rejects(result, { message: "llama provider: timeout after 60 seconds" });
+  const rejected = assert.rejects(result, { name: "TimeoutError", message: "llama provider: timeout after 60 seconds" });
   t.mock.timers.tick(59_999);
   assert.equal(timers.clear.mock.callCount(), 0);
   t.mock.timers.tick(1);
@@ -343,7 +357,7 @@ const KIMI_ENV = { KIMI_API_KEY: "test-kimi-key", KIMI_MODEL: "test-kimi-model" 
 test("kimi provider builds correct request (URL, Bearer, model from env, image_url data URL, prompt passthrough) and returns content verbatim", async () => {
   const payload = '{"species":"dog","coat":"bordercollie","features":["黑白拼色","尖耳朵"],"confidence":0.91,"has_face":false}';
   const fetchImpl = mockFetchCapturing(async () => kimiOkResponse(payload));
-  const env = { ...KIMI_ENV, KIMI_MODEL: " test-kimi-model \n" };
+  const env = { KIMI_API_KEY: "\t test-kimi-key ", KIMI_MODEL: " test-kimi-model \n" };
   const out = await runKimi({ prompt: "PROMPT-TEXT-456", imageB64: JPEG_B64, env, fetchImpl });
   assert.equal(out, payload);
   assert.equal(fetchImpl.calls.length, 1);
@@ -405,5 +419,35 @@ test("kimi upstream exception (fetch rejects) propagates as a throw", async () =
   await assert.rejects(
     () => runKimi({ prompt: "p", imageB64: JPEG_B64, env: KIMI_ENV, fetchImpl }),
     /network down/
+  );
+});
+
+test("blank configured credentials and the Doubao model are rejected before fetch", async () => {
+  const fetchImpl = mockFetchCapturing(() => { throw new Error("unexpected fetch"); });
+  const cases = [
+    [runDoubao, { ...DOUBAO_ENV, ARK_API_KEY: " \t" }, /ARK_API_KEY/],
+    [runDoubao, { ...DOUBAO_ENV, ARK_MODEL: "\n" }, /ARK_MODEL/],
+    [runKimi, { ...KIMI_ENV, KIMI_API_KEY: " \t\n" }, /KIMI_API_KEY/],
+  ];
+  for (const [run, env, error] of cases) {
+    await assert.rejects(run({ prompt: "p", imageB64: JPEG_B64, env, fetchImpl }), error);
+  }
+  assert.equal(fetchImpl.calls.length, 0);
+});
+
+test("HTTP provider body timeout keeps the signal's timeout reason", async (t) => {
+  const reason = new DOMException("fixture deadline", "TimeoutError");
+  const controller = new AbortController();
+  t.mock.method(AbortSignal, "timeout", () => controller.signal);
+  const fetchImpl = async () => ({
+    ok: true,
+    async json() {
+      controller.abort(reason);
+      throw new DOMException("body aborted", "AbortError");
+    },
+  });
+  await assert.rejects(
+    runKimi({ prompt: "p", imageB64: JPEG_B64, env: KIMI_ENV, fetchImpl }),
+    (error) => error === reason
   );
 });

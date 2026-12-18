@@ -97,7 +97,7 @@ func _run() -> void:
 	main.first_sample.pressed.emit()
 	await ticks()
 	check(main.cap_samples_grid.get_child_count()==31 and main.cap_http == null, "sample gallery")
-	main.cap_samples_grid.get_child(0).get_child(0).pressed.emit()
+	main.cap_samples_grid.get_child(0).get_node("SelectSample").pressed.emit()
 	await ticks()
 	check(main.cap_photo_ref.begins_with("res://samples") and main.cap_confirm_ok.is_visible_in_tree(),"sample local")
 	main.cap_confirm_ok.pressed.emit()
