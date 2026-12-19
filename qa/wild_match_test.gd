@@ -26,6 +26,32 @@ func _run() -> void:
 	for win in [true, true, true, false, false]:
 		Match.settle(legacy, win)
 	check(legacy.wild_rating == 0, "target win rate holds the rating")
+	# Fixed seeds, fresh isolated single-pet saves. Explicit choice is respected;
+	# compare the real guard -> burst -> auto path without forcing a battle outcome.
+	for species in ["cat","dog","rabbit","goldfish","turtle"]:
+		var lead := pet(species, false, [])
+		lead["guide_evo"] = true
+		lead["battles"] = 0
+		var fresh := {"pets":[lead],"battles":0,"guide_done":true}
+		var fresh_wins := 0
+		var regular_elites := 0
+		for i in 60:
+			sim.rng.seed = 121900 + i
+			sim._prepare_encounter(GameData.CHAPTERS[0], lead, [], fresh, "cat:orange")
+			check(sim.battle.foe.temper == "初阶" and sim.battle.foe.pet.level == 1 and sim.battle.foe.pet.species == "cat", "first match honours selection and introductory level")
+			while not sim.battle.over and sim.battle.round < 100:
+				if sim.battle.round == 0: sim._battle_round("guard")
+				elif sim.battle.round == 1: sim._battle_round("burst" if int(sim.battle.me.energy)>=2 else "hit")
+				else: sim._battle_round()
+			fresh_wins += int(sim.battle.get("victory",false))
+			var played := fresh.duplicate(true)
+			played["battles"] = 1
+			sim.rng.seed = 121900 + i
+			sim._prepare_encounter(GameData.CHAPTERS[0], lead, [], played, "goldfish:goldfish")
+			regular_elites += int(sim.battle.foe.temper == "精英")
+		print("INTRO ",species, " wins=",fresh_wins, "/60 regular_elites=",regular_elites)
+		check(fresh_wins >= 45 and regular_elites > 0, "introductory match approachable without changing returning matches: "+species)
+	sim.rng.seed = 213716
 	var total := 0
 	var wins := 0
 	var n := 400

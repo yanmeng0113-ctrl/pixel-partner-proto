@@ -312,7 +312,7 @@ body {
 }
 
 #pp-import-entry {
-	/* 避开竖屏确认页左下「确认无误」；仍保留入口，不删 */
+	/* Native Settings is the primary entry; expose this HTML fallback on keyboard focus or a failed bridge. */
 	position: fixed;
 	right: max(12px, env(safe-area-inset-right, 0px));
 	bottom: max(12px, env(safe-area-inset-bottom, 0px));
@@ -332,6 +332,10 @@ body {
 	color: #ffd27a;
 	box-shadow: 0 3px 0 #0914228a;
 	opacity: .92;
+}
+#pp-import-entry:not(:focus-visible):not(.pp-recovery-fallback) {
+	clip-path: inset(50%);
+	pointer-events: none;
 }
 #pp-import-entry:hover:not(:disabled) { opacity: 1; border-color: #6aa8ff; }
 #pp-import-entry:focus { outline: 2px solid #6aa8ff; outline-offset: 2px; }
@@ -927,6 +931,7 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 	}
 
 	function hideOverlayChrome() {
+		if (entryBtn) entryBtn.classList.remove('pp-recovery-fallback');
 		blurImportFocus();
 		overlay.classList.remove('open');
 		if (card) card.classList.remove('pp-dragover');
@@ -1060,6 +1065,9 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		entryBtn.title = window.__PP_importReady ? '导入存档包（网页入口）' : '游戏启动完成后可用';
 	}
 
+	window.__PP_revealImportFallback = function () {
+		if (entryBtn && window.__PP_importReady && !window.__PP_importEntrySuppressed) entryBtn.classList.add('pp-recovery-fallback');
+	};
 	window.__PP_setImportEntryEnabled = function (on) {
 		window.__PP_importReady = !!on;
 		ppApplyImportEntryVisibility();

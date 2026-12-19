@@ -835,7 +835,7 @@ func _set_home_light(night: bool) -> void:
 	sound.sync()
 	life.set_night(night)
 	home_scene.texture = load_tex(BG_DIR + ("BG-06.webp" if night else "BG-05.webp"))
-	home_light.text = "日光" if night else "月光"
+	home_light.text = "切至日光" if night else "切至月光"
 	home_light.tooltip_text = "切换小屋 · " + home_light.text
 	PixelUI.button(home_light, Color("172946ed"), Color("fdcd80") if night else Color("93c2ef"))
 	home_light.add_theme_color_override("font_color", GOLD if night else SKY)
@@ -922,8 +922,11 @@ func _layout_header() -> void:
 	for screen in screens.values():
 		screen.offset_top = content_top
 	if is_instance_valid(settings_close):
+		# This unparented-by-container button can keep its previous portrait height
+		# after rotation. Use the actual post-layout bounds for the scroll viewport.
+		settings_close.reset_size()
 		settings_close.position = SCREEN_BACK_POSITION + Vector2(0, content_top)
-		settings_scroll.offset_top = content_top + _nav_bottom() + 8
+		settings_scroll.offset_top = ceilf(settings_close.position.y + settings_close.size.y) + 12.0
 	_layout_toast()
 
 
@@ -1671,7 +1674,7 @@ func _cap_show_samples() -> void:
 	panel.add_child(gallery)
 	gallery.add_theme_constant_override("separation", 8)
 	gallery.add_child(reading_label("样本照片库 · 点选一张", 22, GOLD))
-	gallery.add_child(reading_label("照片来自 Wikimedia Commons，许可见样本致谢。", 15, MUTED))
+	gallery.add_child(reading_label("上下滑动查看更多样本 · 照片来自 Wikimedia Commons", 15, MUTED))
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3083,7 +3086,7 @@ func _add_outing_info(pet: Dictionary) -> void:
 	care_body.add_child(outing_info)
 	var trip: Dictionary = State.data.get("outing", {})
 	if trip.get("id") == pet.id and trip.phase in ["home", "recalled"]:
-		care_body.add_child(reading_label("上次外出 · " + Outing.report(trip), 16, MINT))
+		care_body.add_child(reading_label("伙伴自主外出 · " + Outing.report(trip), 16, MINT))
 	outing_help = reading_label(Outing.rules(), 16, SKY)
 	outing_help.hide()
 	care_body.add_child(outing_help)
@@ -3526,6 +3529,22 @@ func _build_trail_row(parent: Control, area: String) -> void:
 		buttons.append(b)
 	trail_rows[area] = {"hint": hint, "row": row, "buttons": buttons, "keys": []}
 
+# Only the actual first partner's first park encounter is introductory. No save
+# flag or migration; a completed win or loss immediately restores normal matching.
+func _first_park_match(area: String, pet: Dictionary, save: Dictionary) -> bool:
+	if area != "park" or pet.is_empty() or not bool(save.get("guide_done", false)) or bool(save.get("legacy_areas", false)):
+		return false
+	if int(save.get("battles", -1)) != 0 or save.get("pets", []).size() != 1:
+		return false
+	if not bool(pet.get("guide_evo", false)) or int(pet.get("battles", -1)) != 0:
+		return false
+	# A retreat has no settled battle count, but its sighting was already recorded.
+	# The starter's own sample/upload record is not a previous park encounter.
+	for record in save.get("encounters", {}).values():
+		if record.get("source", "") in Journal.TRAILS:
+			return false
+	return int(pet.get("stage", 0)) == 1 and int(pet.get("level", 0)) == 1
+
 func _refresh_trail(area: String, seen: Dictionary, unlocked: bool) -> void:
 	var group: Dictionary = trail_rows[area]
 	var options := Journal.options(area, seen) if unlocked else PackedStringArray()
@@ -3536,7 +3555,15 @@ func _refresh_trail(area: String, seen: Dictionary, unlocked: bool) -> void:
 		group.hint.text = "图鉴已记录本区域伙伴，可继续随机对战。" if unlocked else ""
 		return
 	group.hint.text = ("本轮可选对手 · 选一只挑战" if options.size() > 1 else "本轮对手 · 最后一只未遇见的伙伴")
-	_choose_trail(area, 0)
+	var first_choice := 0
+	if _first_park_match(area, State.active_pet(), State.data):
+		group.hint.text = "首次切磋 · 先试试守反，再找空当突击。"
+		# Avoid recommending the shielded fish when an unshielded alternative exists.
+		for j in options.size():
+			if options[j].get_slice(":", 0) != "goldfish":
+				first_choice = j
+				break
+	_choose_trail(area, first_choice)
 
 func _choose_trail(area: String, i: int) -> void:
 	var group: Dictionary = trail_rows[area]
@@ -3989,6 +4016,9 @@ func _prepare_encounter(ch: Dictionary, pet: Dictionary, others: Array, save: Di
 	var esp: String = String(wild[rng.randi_range(0, wild.size() - 1)])
 	var main_lv: int = int(pet["level"])
 	var e_lv: int = clampi(maxi(int(ch["base_lv"]), int(round((float(ch["base_lv"]) + float(main_lv)) / 2.0))) + rng.randi_range(0, 1), 1, 30)
+	var intro := _first_park_match(String(ch.id), pet, save)
+	if intro:
+		e_lv = 1
 	var ecoats: Array = GameData.COATS[esp]
 	var ecoat: Dictionary = ecoats[rng.randi_range(0, ecoats.size() - 1)]
 	var enemy_name := "野生的" + String(GameData.SPECIES[esp]["name"])
@@ -4012,7 +4042,8 @@ func _prepare_encounter(ch: Dictionary, pet: Dictionary, others: Array, save: Di
 		"roster": {},  # pet_id -> 本场战斗态（HP/护盾/冷却/攻击计数）
 	}
 	battle["roster"][String(pet["id"])] = me_c
-	WildMatch.match_foe(battle.foe, pet, others, save, ch.id, rng.randf())
+	var temper_roll := rng.randf()
+	WildMatch.match_foe(battle.foe, pet, others, save, ch.id, 0.0 if intro else temper_roll)
 	battle["foe"]["name"] = String(epet["name"]) + " Lv" + str(e_lv)
 	# 泡泡盾天赋
 	if String(GameData.SPECIES[pet["species"]]["talent"]) == "paodun":
@@ -4081,6 +4112,8 @@ func _battle_sync_ui() -> void:
 	if feedback == null or not feedback.busy():
 		_show_battle_hp(bt_pet_tex, _hp_snapshot(me))
 		_show_battle_hp(bt_enemy_tex, _hp_snapshot(foe))
+		if current_screen == "battle":
+			_publish_qa_hook()
 	var ended := _battle_result_visible()
 	var summary := _battle_result_ready() and battle.has("result_text")
 	var review: bool = summary and battle.get("review", false)
@@ -5972,9 +6005,10 @@ func _import_save_bundle() -> void:
 		var opened := _begin_web_import_overlay()
 		if not opened:
 			_import_ui_busy = false
-			toast("导入层未能打开，请改用右下角「导入存档」，或硬刷新后再试。", 4.5)
+			_eval_upload_js("window.__PP_revealImportFallback?.()")
+			toast("请点网页的「导入存档」，或刷新后再试。", 4.5)
 			return
-		toast("请在弹出层选择存档包；也可使用右下角「导入存档」。", 3.5)
+		toast("请在弹出层选择存档包，确认后才会替换。", 3.5)
 	else:
 		toast("请在 Web 试玩页使用导入；桌面调试可把包放到 user:// 后手动处理。", 4.0)
 
