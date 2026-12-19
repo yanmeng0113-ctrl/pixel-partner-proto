@@ -922,8 +922,11 @@ func _layout_header() -> void:
 	for screen in screens.values():
 		screen.offset_top = content_top
 	if is_instance_valid(settings_close):
+		# This unparented-by-container button can keep its previous portrait height
+		# after rotation. Use the actual post-layout bounds for the scroll viewport.
+		settings_close.reset_size()
 		settings_close.position = SCREEN_BACK_POSITION + Vector2(0, content_top)
-		settings_scroll.offset_top = content_top + _nav_bottom() + 8
+		settings_scroll.offset_top = ceilf(settings_close.position.y + settings_close.size.y) + 12.0
 	_layout_toast()
 
 
