@@ -451,3 +451,13 @@ test("HTTP provider body timeout keeps the signal's timeout reason", async (t) =
     (error) => error === reason
   );
 });
+
+test("provider selection normalizes config whitespace without changing legacy defaults", () => {
+  for (const [value, expected] of [
+    [" kimi ", "kimi"], ["doubao\r\n", "doubao"], ["\t ", "llama"],
+    ["unknown", "llama"], [undefined, "llama"], [null, "llama"],
+  ]) {
+    assert.equal(createProvider({ RECOG_PROVIDER: value }).name, expected);
+  }
+  assert.equal(createProvider(undefined).name, "llama");
+});

@@ -176,7 +176,7 @@ export async function runKimi({ prompt, imageB64, env, fetchImpl }) {
  * fetchImpl 仅供单测注入 mock，不发真实请求时使用。
  */
 export function createProvider(env, fetchImpl) {
-  const wanted = env && env.RECOG_PROVIDER;
+  const wanted = String(env?.RECOG_PROVIDER ?? "").trim();
   const name = wanted === "doubao" || wanted === "kimi" ? wanted : "llama";
   if (name === "doubao") {
     return {
