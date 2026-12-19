@@ -3529,7 +3529,18 @@ func _build_trail_row(parent: Control, area: String) -> void:
 # Only the actual first partner's first park encounter is introductory. No save
 # flag or migration; a completed win or loss immediately restores normal matching.
 func _first_park_match(area: String, pet: Dictionary, save: Dictionary) -> bool:
-	return area == "park" and not pet.is_empty() and bool(save.get("guide_done", false)) and not bool(save.get("legacy_areas", false)) and int(save.get("battles", -1)) == 0 and save.get("pets", []).size() == 1 and bool(pet.get("guide_evo", false)) and int(pet.get("battles", -1)) == 0 and int(pet.get("stage", 0)) == 1 and int(pet.get("level", 0)) == 1
+	if area != "park" or pet.is_empty() or not bool(save.get("guide_done", false)) or bool(save.get("legacy_areas", false)):
+		return false
+	if int(save.get("battles", -1)) != 0 or save.get("pets", []).size() != 1:
+		return false
+	if not bool(pet.get("guide_evo", false)) or int(pet.get("battles", -1)) != 0:
+		return false
+	# A retreat has no settled battle count, but its sighting was already recorded.
+	# The starter's own sample/upload record is not a previous park encounter.
+	for record in save.get("encounters", {}).values():
+		if record.get("source", "") in Journal.TRAILS:
+			return false
+	return int(pet.get("stage", 0)) == 1 and int(pet.get("level", 0)) == 1
 
 func _refresh_trail(area: String, seen: Dictionary, unlocked: bool) -> void:
 	var group: Dictionary = trail_rows[area]
