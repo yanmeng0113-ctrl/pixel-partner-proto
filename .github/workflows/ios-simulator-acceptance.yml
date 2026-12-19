@@ -1,0 +1,27 @@
+name: iPhone Simulator Safari acceptance
+on:
+  push:
+    branches: [qa/2026-12-10-mobile-simulator]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  safari:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Open the public game in iPhone Simulator Safari
+        run: python3 qa/ios_simulator_smoke.py
+      - name: Save the display and verification receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iphone-safari
+          path: ${{ runner.temp }}/iphone-smoke/
+          retention-days: 1
+
