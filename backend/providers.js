@@ -10,6 +10,7 @@ export const DOUBAO_ENDPOINT = "https://ark.cn-beijing.volces.com/api/v3/chat/co
 export const KIMI_ENDPOINT = "https://api.moonshot.cn/v1/chat/completions";
 export const KIMI_DEFAULT_MODEL = "kimi-k2.6";
 
+const MAX_FTYP_BOX_BYTES = 4096;
 const HEIC_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis"]);
 const HEIF_BRANDS = new Set(["mif1", "msf1"]);
 const AVIF_BRANDS = new Set(["avif", "avis"]);
@@ -36,7 +37,7 @@ export function detectImageMime(imageB64) {
       boxSize = Number(view.getBigUint64(8));
       majorBrandOffset = 16;
     }
-    if (boxSize < majorBrandOffset + 8 || boxSize % 4 !== 0 || boxSize > Math.floor(b64.length * 3 / 4)) {
+    if (boxSize < majorBrandOffset + 8 || boxSize > MAX_FTYP_BOX_BYTES || boxSize % 4 !== 0 || boxSize > Math.floor(b64.length * 3 / 4)) {
       return "jpeg";
     }
     const box = boxSize <= header.length ? header : atob(b64.slice(0, Math.ceil(boxSize / 3) * 4));
@@ -64,7 +65,7 @@ export async function runLlama({ prompt, imageB64, env }) {
   let timer;
   try {
     const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error("llama provider: timeout after 60 seconds")), 60_000);
+      timer = setTimeout(() => reject(new DOMException("llama provider: timeout after 60 seconds", "TimeoutError")), 60_000);
     });
     const r = await Promise.race([
       env.AI.run(LLAMA_MODEL, { prompt, image: imageB64, max_tokens: 400 }),
@@ -77,9 +78,47 @@ export async function runLlama({ prompt, imageB64, env }) {
   }
 }
 
+async function fetchCompletion(doFetch, endpoint, apiKey, body, provider) {
+  const signal = AbortSignal.timeout(90_000);
+  let res;
+  try {
+    res = await doFetch(endpoint, {
+      method: "POST",
+      signal,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    if (signal.aborted) throw signal.reason;
+    throw error;
+  }
+
+  const status = res && typeof res.status === "number" ? res.status : 0;
+  const ok = res && (typeof res.ok === "boolean" ? res.ok : status >= 200 && status < 300);
+  if (!ok) {
+    throw new Error(`${provider} provider: HTTP ${status || "unknown"}`);
+  }
+
+  let data;
+  try {
+    data = await res.json();
+  } catch {
+    if (signal.aborted) throw signal.reason;
+    throw new Error(`${provider} provider: response is not valid JSON`);
+  }
+  const content = data?.choices?.[0]?.message?.content;
+  if (typeof content !== "string" || content === "") {
+    throw new Error(`${provider} provider: missing choices[0].message.content`);
+  }
+  return content;
+}
+
 export async function runDoubao({ prompt, imageB64, env, fetchImpl }) {
-  const apiKey = env && env.ARK_API_KEY;
-  const model = env && env.ARK_MODEL;
+  const apiKey = String(env?.ARK_API_KEY ?? "").trim();
+  const model = String(env?.ARK_MODEL ?? "").trim();
   if (!apiKey) throw new Error("doubao provider: missing ARK_API_KEY");
   if (!model) throw new Error("doubao provider: missing ARK_MODEL");
   const doFetch = fetchImpl || (env && env.__fetch) || globalThis.fetch;
@@ -101,39 +140,11 @@ export async function runDoubao({ prompt, imageB64, env, fetchImpl }) {
     max_tokens: 400,
   };
 
-  const res = await doFetch(DOUBAO_ENDPOINT, {
-    method: "POST",
-    signal: AbortSignal.timeout(90_000),
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify(body),
-  });
-
-  const status = res && typeof res.status === "number" ? res.status : 0;
-  const ok = res && (typeof res.ok === "boolean" ? res.ok : status >= 200 && status < 300);
-  if (!ok) {
-    throw new Error(`doubao provider: HTTP ${status || "unknown"}`);
-  }
-
-  let data;
-  try {
-    data = await res.json();
-  } catch {
-    throw new Error("doubao provider: response is not valid JSON");
-  }
-  const content = data && data.choices && data.choices[0] && data.choices[0].message
-    ? data.choices[0].message.content
-    : undefined;
-  if (typeof content !== "string" || content === "") {
-    throw new Error("doubao provider: missing choices[0].message.content");
-  }
-  return content;
+  return fetchCompletion(doFetch, DOUBAO_ENDPOINT, apiKey, body, "doubao");
 }
 
 export async function runKimi({ prompt, imageB64, env, fetchImpl }) {
-  const apiKey = env && env.KIMI_API_KEY;
+  const apiKey = String(env?.KIMI_API_KEY ?? "").trim();
   if (!apiKey) throw new Error("kimi provider: missing KIMI_API_KEY");
   // KIMI_MODEL 缺失或全为空白时使用 kimi-k2.6。
   const model = String(env.KIMI_MODEL ?? "").trim() || KIMI_DEFAULT_MODEL;
@@ -157,35 +168,7 @@ export async function runKimi({ prompt, imageB64, env, fetchImpl }) {
     ...(model === "kimi-k2.6" ? { thinking: { type: "disabled" }, max_tokens: 512 } : { max_tokens: 4096 }),
   };
 
-  const res = await doFetch(KIMI_ENDPOINT, {
-    method: "POST",
-    signal: AbortSignal.timeout(90_000),
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify(body),
-  });
-
-  const status = res && typeof res.status === "number" ? res.status : 0;
-  const ok = res && (typeof res.ok === "boolean" ? res.ok : status >= 200 && status < 300);
-  if (!ok) {
-    throw new Error(`kimi provider: HTTP ${status || "unknown"}`);
-  }
-
-  let data;
-  try {
-    data = await res.json();
-  } catch {
-    throw new Error("kimi provider: response is not valid JSON");
-  }
-  const content = data && data.choices && data.choices[0] && data.choices[0].message
-    ? data.choices[0].message.content
-    : undefined;
-  if (typeof content !== "string" || content === "") {
-    throw new Error("kimi provider: missing choices[0].message.content");
-  }
-  return content;
+  return fetchCompletion(doFetch, KIMI_ENDPOINT, apiKey, body, "kimi");
 }
 
 /**

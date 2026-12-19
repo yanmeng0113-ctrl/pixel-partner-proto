@@ -770,3 +770,26 @@ test("BUDGET_WARN_REMAINING stays below the public daily AI cap", () => {
   assert.ok(BUDGET_WARN_REMAINING < GLOBAL_AI_PER_DAY);
   assert.equal(GLOBAL_AI_PER_DAY, 80);
 });
+
+test("provider timeout logs only the provider name and preserves the public error contract", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const env = {
+    __limiter: createMemoryLimiter(),
+    RECOG_PROVIDER: "kimi",
+    KIMI_API_KEY: "fixture-credential",
+    __fetch: async () => { throw new DOMException("contains fixture-credential", "TimeoutError"); },
+  };
+  const request = () => allowedPost({ image: detailedJpegB64() }, { "CF-Connecting-IP": "198.51.100.77" });
+  const response = await worker.fetch(request(), env);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: false, reason: "ai_error" });
+  assert.deepEqual(warn.mock.calls.map((call) => call.arguments), [
+    ["recog_provider_timeout", { provider: "kimi" }],
+  ]);
+
+  env.__fetch = async () => { throw new Error("non-timeout fixture-credential"); };
+  const other = await worker.fetch(request(), env);
+  assert.equal(other.status, 200);
+  assert.deepEqual(await other.json(), { ok: false, reason: "ai_error" });
+  assert.equal(warn.mock.callCount(), 1);
+});

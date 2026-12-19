@@ -1,4 +1,4 @@
-import { runVisionModel } from "./providers.js";
+import { createProvider } from "./providers.js";
 import { wechatConfigured, verifyWechatLogin } from "./wechat.js";
 
 // 逻辑模块（非常量入口）。workerd 入口是 worker.js，只导出 RecogLimiterDO 与 default。
@@ -600,11 +600,14 @@ export default {
       if (!budget.ok) {
         return json({ ok: false, reason: "budget" }, 429, cors);
       }
+      const provider = createProvider(env);
       let out;
       try {
-        // 供应商选择读 env.RECOG_PROVIDER："doubao" 用豆包、"kimi" 用 Kimi，未设置或其它值一律 llama（默认行为与现行完全一致）
-        out = await runVisionModel({ provider: env && env.RECOG_PROVIDER, prompt: PROMPT, imageB64: b64, env });
-      } catch (e) {
+        out = await provider.run({ prompt: PROMPT, imageB64: b64 });
+      } catch (error) {
+        if (error?.name === "TimeoutError") {
+          console.warn("recog_provider_timeout", { provider: provider.name });
+        }
         return json({ ok: false, reason: "ai_error" }, 200, cors);
       }
       let obj = out;

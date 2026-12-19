@@ -39,6 +39,7 @@ const CORAL := Color("#ffae9a")
 const INK := Color("#eff4fa")
 const MUTED := Color("#b9c9db")
 const PAPER := Color("101e32f7")
+const SCREEN_BACK_POSITION := Vector2(20, 8)
 var reading_scale := 1.0
 
 var screens: Dictionary = {}
@@ -85,6 +86,8 @@ var cap_finalize_busy: bool = false
 var cap_keep_btn: Button = null
 var credits_layer: Control = null
 var settings_layer: Control = null
+var settings_close: Button
+var settings_scroll: ScrollContainer
 var reset_layer: Control = null
 var _settings_opener: Control
 var _reset_opener: Control
@@ -410,7 +413,7 @@ func make_screen() -> Control:
 
 func _add_screen_back(page: String, action: Callable = Callable()) -> Button:
 	var back := reading_button("← 返回小屋", 150)
-	back.position = Vector2(20, 8)
+	back.position = SCREEN_BACK_POSITION
 	back.z_index = 1
 	back.pressed.connect(action if action.is_valid() else show_screen.bind("home"))
 	screens[page].add_child(back)
@@ -918,6 +921,9 @@ func _layout_header() -> void:
 	var content_top := maxf(56.0, ceilf(chrome_top.position.y + chrome_top.size.y + 5.0))
 	for screen in screens.values():
 		screen.offset_top = content_top
+	if is_instance_valid(settings_close):
+		settings_close.position = SCREEN_BACK_POSITION + Vector2(0, content_top)
+		settings_scroll.offset_top = content_top + _nav_bottom() + 8
 	_layout_toast()
 
 
@@ -1679,17 +1685,26 @@ func _cap_show_samples() -> void:
 	grid.add_theme_constant_override("v_separation", 10)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(grid)
+	var empty_style := StyleBoxEmpty.new()
+	var focus_style := PixelUI.frame(Color.TRANSPARENT, GOLD, 2)
+	focus_style.draw_center = false
 	for e in sample_entries:
-		var tb := TextureButton.new()
-		tb.texture_normal = load("res://samples/" + String(e["file"]))
-		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.ignore_texture_size = true
-		tb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
-		var card := VBoxContainer.new()
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", empty_style)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		card.add_theme_constant_override("separation", 0)
 		grid.add_child(card)
-		card.add_child(tb)
+		var content := VBoxContainer.new()
+		content.name = "Content"
+		content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		content.add_theme_constant_override("separation", 0)
+		card.add_child(content)
+		var photo := TextureRect.new()
+		photo.name = "Photo"
+		photo.texture = load("res://samples/" + String(e["file"]))
+		photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		photo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		content.add_child(photo)
 		var label := String(GameData.coat_info(e.species, e.coat)["name"]).get_slice("（", 0)
 		if e.species not in ["cat", "dog"]:
 			label = String(GameData.SPECIES[e.species]["name"])
@@ -1700,15 +1715,16 @@ func _cap_show_samples() -> void:
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		caption.add_theme_stylebox_override("normal", PixelUI.frame(Color("182f46"), Color("426280"), 2))
 		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.add_child(caption)
-		tb.tooltip_text = label if label == String(GameData.SPECIES[e.species].name) else String(GameData.SPECIES[e.species].name) + " · " + label
-		tb.draw.connect(func() -> void:
-			if tb.has_focus():
-				tb.draw_rect(Rect2(Vector2.ZERO, tb.size).grow(-2), GOLD, false, 4.0))
-		tb.focus_entered.connect(tb.queue_redraw)
-		tb.focus_exited.connect(tb.queue_redraw)
-		var entry: Dictionary = e
-		tb.pressed.connect(func() -> void: _cap_pick_sample(entry))
+		content.add_child(caption)
+		var select_button := Button.new()
+		select_button.name = "SelectSample"
+		select_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		select_button.tooltip_text = label if label == String(GameData.SPECIES[e.species].name) else String(GameData.SPECIES[e.species].name) + " · " + label
+		for style in ["normal", "hover", "pressed"]:
+			select_button.add_theme_stylebox_override(style, empty_style)
+		select_button.add_theme_stylebox_override("focus", focus_style)
+		select_button.pressed.connect(_cap_pick_sample.bind(e))
+		card.add_child(select_button)
 	_layout_sample_tiles()
 	# 底栏按当前触控尺寸参与排版，旋转时不覆盖最后一行。
 	var back_row := HBoxContainer.new()
@@ -1724,7 +1740,8 @@ func _cap_show_samples() -> void:
 func _layout_sample_tiles() -> void:
 	cap_samples_grid.columns = 2 if _portrait_mode else 5
 	for card in cap_samples_grid.get_children():
-		card.get_child(0).custom_minimum_size = Vector2(0, 214 if _portrait_mode else 148)
+		var photo := card.get_node("Content/Photo") as TextureRect
+		photo.custom_minimum_size.y = 214 if _portrait_mode else 148
 
 func _cap_pick_sample(entry: Dictionary) -> void:
 	# 切到样本：清空上次上传字节，避免摘要串到旧上传图
@@ -5628,7 +5645,7 @@ func _build_settings() -> void:
 	settings_layer.add_child(dim)
 	var v := _reading_page(settings_layer)
 	var scroll := v.get_parent() as ScrollContainer
-	scroll.offset_top = 88
+	settings_scroll = scroll
 	scroll.offset_bottom = -104
 	scroll.follow_focus = true
 	settings_layer.visibility_changed.connect(func() -> void:
@@ -5684,10 +5701,9 @@ func _build_settings() -> void:
 	reset_all.pressed.connect(func() -> void: _confirm_reset(true))
 	v.add_child(reset_all)
 	v.add_child(reading_label("许可：仓库 LICENSE（MIT）｜Godot MIT｜Noto CJK OFL 1.1。识别服务使用 Kimi。详见 docs/THIRD-PARTY.md。", 15, MUTED))
-	var close_b := reading_button("关闭", 160)
-	close_b.position = Vector2(24, 0)
-	close_b.pressed.connect(_hide_settings)
-	settings_layer.add_child(close_b)
+	settings_close = reading_button("关闭", 160)
+	settings_close.pressed.connect(_hide_settings)
+	settings_layer.add_child(settings_close)
 
 func _show_settings() -> void:
 	if settings_layer == null:
