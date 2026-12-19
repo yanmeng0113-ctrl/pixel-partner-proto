@@ -742,9 +742,9 @@ func _check_evolution_art() -> void:
 		_check(main.home_scene.texture.resource_path.ends_with("BG-05.webp"), "home has a sunlit rug for dark coats")
 		var stored: Dictionary = S().data.duplicate(true)
 		main.home_light.pressed.emit()
-		_check(main.home_scene.texture.resource_path.ends_with("BG-06.webp") and main.home_light.text == "日光", "moonlit room and daylight action")
+		_check(main.home_scene.texture.resource_path.ends_with("BG-06.webp") and main.home_light.text == "切至日光", "moonlit room and daylight action")
 		main.home_light.pressed.emit()
-		_check(main.home_light.text == "月光" and S().data == stored, "changing light preserves progress")
+		_check(main.home_light.text == "切至月光" and S().data == stored, "changing light preserves progress")
 		_check(main.home_scene.get_global_rect().encloses(main.home_pet_tex.get_global_rect()), "home sprite fits room")
 		main.show_screen("petcare")
 		await _settle()
@@ -883,6 +883,14 @@ func _run() -> void:
 	for character in main.UPLOAD_NOTICE:
 		if character.unicode_at(0) >= 0x3000:
 			_check(supported.contains(character), "upload notice has a glyph for " + character)
+	for viewport_size in [Vector2i(1366,610), Vector2i(1280,720), Vector2i(375,667)]:
+		root.size = viewport_size
+		await _settle()
+		main._show_settings()
+		await _settle()
+		_check(not main.settings_close.get_global_rect().intersects(main.chrome_title.get_global_rect()), "settings close clears brand " + str(viewport_size))
+		_check(_button(main.settings_scroll, "导入存档包") != null, "settings import accessible " + str(viewport_size))
+		main._hide_settings()
 	await _check_existing_credits()
 	_check_battle_save_boundary()
 	for logical_size in LOGICAL_SIZES:

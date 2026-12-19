@@ -136,7 +136,7 @@ func _draw_ambient() -> void:
 		for line in range(-3, 4):
 			var width := size.y * (0.49 - 0.028 * line * line)
 			draw_rect(Rect2((size.x - width) * 0.5, size.y * 0.843 + line * 3, width, 3), Color(0.31, 0.13, 0.05, 0.30))
-	if weather < 2:
+	if reduced or weather < 2:
 		return
 	# Map cottage glass in cover coordinates. Use only the inside of each arch.
 	var area := size
