@@ -202,6 +202,32 @@ function mockGateway(){
   })
   return stubs.exports
 }
+test('settings code license shows the configured edition',()=>{
+  const file=path.join(root,'play.js')
+  const source=fs.readFileSync(file,'utf8')
+  const loadDependency=require('node:module').createRequire(file)
+  const {runInNewContext}=require('node:vm')
+  const noop=()=>{}
+  for(const [photo,edition] of [[Photo,'游客测试版'],[mockGateway(),'微信版']]){
+    let openSettings,renderFrame,licenseLabel
+    const draw={
+      H:667,input:noop,begin:noop,clearTouches:noop,text:noop,center:noop,box:noop,
+      image:noop,pet:noop,bar:noop,primary:noop,hit:noop,purgePhotos:noop,
+      btn(id,label,x,y,w,h,action){
+        if(id==='settings')openSettings=action
+        if(id==='license')licenseLabel=label
+      }
+    }
+    const entry={exports:{}}
+    const replacements={'./photo':photo,'./paint':{painter:()=>draw,C:{}}}
+    runInNewContext(source,{module:entry,require:name=>replacements[name]??loadDependency(name),
+      setTimeout:fn=>{renderFrame=fn}})
+    entry.exports.start({...memory(),createCanvas:noop,onHide:noop,onShow:noop})
+    openSettings()
+    renderFrame()
+    assert.equal(licenseLabel,'像素拍档 · '+edition+' · 代码许可')
+  }
+})
 test('missing or malformed login responses never send the photo',async()=>{
   const adapter=mockGateway()
   let sent=0

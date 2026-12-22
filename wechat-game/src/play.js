@@ -419,7 +419,8 @@ function start(wx) {
         '只有点击同意并识别后才会经 Cloudflare 向 Kimi 发送压缩图。照片和进度在本机保存。':'当前测试版仅在本机压缩预览，不上传照片。')+
         '分享只包含游戏标题，不包含伙伴照片。'}))
     btn('share','分享小屋',14,387,347,49,()=>wx.shareAppMessage(share()),C.jade,'#478e81')
-    btn('license','像素拍档 · 游客测试版 · 代码许可',14,H-115,347,47,
+    const edition=Photo.endpoint?'微信版':'游客测试版'
+    btn('license','像素拍档 · '+edition+' · 代码许可',14,H-115,347,47,
       ()=>wx.showModal({title:'代码许可',content:D.codeNotice,showCancel:false}),C.navy,C.edge,C.gold,'',15)
     center(Photo.endpoint?'请勿上传含人脸的照片':'本机样本可玩  ·  未连接线上识别',H-46,14,C.dim)
   }
