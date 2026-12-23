@@ -1,0 +1,11 @@
+{
+ "assetId": "turtle_red_eared_slider",
+ "bodyType": "semi-aquatic",
+ "breed": "Red-Eared Slider",
+ "breedCn": "红耳龟",
+ "coat": "green patterned domed shell, red ear patch",
+ "license": "Original generated artwork created for this project; commercial use by the project owner. No third-party material used.",
+ "source": "AI-generated original via OpenAI API (gpt-image-2, style-anchored edit), post-processed locally",
+ "species": "turtle",
+ "version": "q-sample-1"
+}
