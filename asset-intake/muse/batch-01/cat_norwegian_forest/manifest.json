@@ -1,0 +1,11 @@
+{
+  "assetId": "cat_norwegian_forest",
+  "species": "cat",
+  "breed": "Norwegian Forest Cat",
+  "breedCn": "挪威森林猫",
+  "coat": "brown tabby and white longhair",
+  "bodyType": "land",
+  "version": "1.0",
+  "source": "AI-generated original via OpenAI API (gpt-image-1 family), post-processed locally",
+  "license": "Original generated artwork created for this project; commercial use by the project owner. No third-party material used."
+}

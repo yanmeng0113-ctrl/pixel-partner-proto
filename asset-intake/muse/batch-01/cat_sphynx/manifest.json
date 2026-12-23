@@ -1,0 +1,11 @@
+{
+  "assetId": "cat_sphynx",
+  "species": "cat",
+  "breed": "Sphynx",
+  "breedCn": "无毛猫（斯芬克斯）",
+  "coat": "hairless pink-grey skin",
+  "bodyType": "land",
+  "version": "1.0",
+  "source": "AI-generated original via OpenAI API (gpt-image-1 family), post-processed locally",
+  "license": "Original generated artwork created for this project; commercial use by the project owner. No third-party material used."
+}
