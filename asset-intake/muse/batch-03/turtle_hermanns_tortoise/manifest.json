@@ -1,0 +1,11 @@
+{
+ "assetId": "turtle_hermanns_tortoise",
+ "bodyType": "land",
+ "breed": "Hermann's Tortoise",
+ "breedCn": "赫曼陆龟",
+ "coat": "yellow and black domed shell",
+ "license": "Original generated artwork created for this project; commercial use by the project owner. No third-party material used.",
+ "source": "AI-generated original via OpenAI API (gpt-image-2, style-anchored edit), post-processed locally",
+ "species": "turtle",
+ "version": "q-redo-1"
+}

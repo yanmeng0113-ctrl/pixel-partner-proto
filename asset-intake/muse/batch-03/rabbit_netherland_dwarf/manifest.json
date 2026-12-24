@@ -1,0 +1,11 @@
+{
+ "assetId": "rabbit_netherland_dwarf",
+ "bodyType": "land",
+ "breed": "Netherland Dwarf",
+ "breedCn": "荷兰侏儒兔",
+ "coat": "blue-grey",
+ "license": "Original generated artwork created for this project; commercial use by the project owner. No third-party material used.",
+ "source": "AI-generated original via OpenAI API (gpt-image-2, style-anchored edit), post-processed locally",
+ "species": "rabbit",
+ "version": "q-redo-1"
+}
