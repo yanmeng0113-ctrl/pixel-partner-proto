@@ -19,3 +19,11 @@
 
 ## 待 Zeno 独立复验
 本报告为制作方自检，验收以 Zeno 复验为准。不合并不部署。
+
+## 复验修正（Zeno 首轮判定后，2026-12-24）
+- Zeno 判定 17/20 组通过、40/40 技术通过；仅调整 4 张，其余 36 张字节未动：
+  - cat_abyssinian 进化形重绘：去宽虎斑与大蓬尾，改细密 ticked 短毛、尾轮廓收窄（锚：本组初形原图＋PE-01）。
+  - cat_devon_rex 进化形重绘：改贴身短波浪毛、细尾，保留大耳（锚：本组初形原图＋PE-01）。
+  - cat_oriental_shorthair 初形＋进化形：本地处理（零生成）——保黑毛，内缘与腿尾加冷灰亮阶，深底 #182232 下 48px 腿尾可辨；无全身白描边。
+- 3 组 manifest version 更新为 q-redo-1-fix1；旧图以 evolved-prefix-zeno.png / base-prefix-zeno.png 与 originals/raw_evolved_v1.png 留档。
+- 总览与 48/96 深浅对比图已按新图重出。
