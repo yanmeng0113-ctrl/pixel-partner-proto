@@ -173,8 +173,16 @@
 | 鱼 | PS-06 | 水生：bbox y 42–213、中心 127.5（垂直居中） | 43（底边距参考） | 2026-12-24 取回实测 |
 | 鱼 | PE-07 | 水生：bbox y 40–214、中心 127.0（垂直居中） | 42（底边距参考） | 2026-12-24 取回实测 |
 
-### 订正 3 · 锚表补原作同类参考（锚表已更新；取回未完成，状态如实记录）
+原作参考文件 MD5（基线 2ec05b5，本地取回件与 Zeno 独立核对一致）：
+- 龟 PS-04（game/assets/pets/PS-04.png）：121ecb51a9c5dd387e9244c60673c8b6
+- 龟 PE-05（game/assets/pe/PE-05.png）：6160d71b9604533eb5447eea8f30632b
+- 兔 PS-05（game/assets/pets/PS-05.png）：475fdb3606c774f263016f3da3683b8c
+- 兔 PE-06（game/assets/pe/PE-06.png）：ea55a7719e1f9e859c1b6d9096aa7fdf
+- 鱼 PS-06（game/assets/pets/PS-06.png）：e24ad234f501ffad5e1679206f34d13d
+- 鱼 PE-07（game/assets/pe/PE-07.png）：f77c9b3ddf055a23f7767ed9cf1603ef
+
+### 订正 3 · 锚表补原作同类参考（锚表已更新；取回与实测已完成）
 
 - 第二节锚表已更新：兔 4 组锚加 PS-05／PE-06、龟 2 组加 PS-04／PE-05、鱼 3 组加 PS-06／PE-07，均与锁版代表图并用。
-- 取回状态：**已完成（2026-12-24）**。SSH 仍被掐，改走 HTTPS raw 取回 6 张（兔 PS-05、PE-06 在 game/assets/pets/，龟 PS-04 在 pets/、PE-05 在 pe/，鱼 PS-06 在 pets/、PE-07 在 pe/），均为 256×256 RGBA、md5 已记，落在 `asset-intake-work/style-refs/`；上表 6 行留白已补测补填（国强复测与取回方报告一致）。6 张已实际用于 redo-03 返工锚图。本订正包随本次推送入 PR #96 分支。
+- 取回状态：**已完成（2026-12-24）**。SSH 仍被掐，改走 HTTPS raw 取回 6 张（兔 PS-05 在 game/assets/pets/、PE-06 在 game/assets/pe/，龟 PS-04 在 pets/、PE-05 在 pe/，鱼 PS-06 在 pets/、PE-07 在 pe/），均为 256×256 RGBA、md5 已记，落在 `asset-intake-work/style-refs/`；上表 6 行留白已补测补填（国强复测与取回方报告一致）。6 张已实际用于 redo-03 返工锚图。本订正包随本次推送入 PR #96 分支。
 - 注：本地 production/ 目录另有同名 800×800 文件，与仓库素材不是同一文件（本地 BC-01 与仓库版 md5 已证不同），本次未用本地版任何数据，6 张一律以仓库 main 版为准。
