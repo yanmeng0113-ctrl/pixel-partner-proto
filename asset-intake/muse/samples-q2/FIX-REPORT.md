@@ -1,0 +1,77 @@
+# 代表图局部修正报告（samples-q2 · 按 Zeno 复验意见）
+
+日期：2026-12-24
+范围：samples-q2 四组 8 张。全程本地像素后处理，**零 API 调用、零费用**。未碰仓库，未动 samples-q 与 batch-01/02/03；各组 manifest.json、originals/ 未动。动手前已把 4 组原成品整份复制到 `samples-q2/prefix-backup/` 留底。
+
+## 修正 1：垂耳兔进化形（rabbit_holland_lop/evolved，初形未做造型编辑）
+
+三项局部编辑（均在 256 成品上逐像素操作）：
+1. **身位上移**：全图上移 6px，bbox 由 (12,12,244,236) 变为 (12,6,244,230)，底部留白 20→26px（仍在原游戏参考 19–26px 区间内），整体重心抬高。
+2. **前足错步**：右前足区域（x 144–171、y 196–236）整体上移 6px。逐列实测足底线：x=144–168 各列底边由 235/233 抬到 229/227/225，左前足（x≤140）保持 235 不动——两只前足已错开一阶，不再并排同线。
+3. **耳/胸剪影**：逐行从胸毛中心向两侧扫描，在胸毛亮色区与耳侧/体侧的过渡带把原有柔和阴影线压深（×0.76，仅作用于亮度 115–248 的过渡像素，不动亮部毛色与已有深色轮廓）。胸毛 bib 轮廓与两侧垂耳之间界线明确化。
+
+自查结论（看图核对，证据见 fix-comparison.png 兔进化块与处理前后并排图）：三点均改善——身位抬高、前足错步可辨、胸毛与垂耳剪影分开；仍是同一只兔子（脸、花纹、耳形未动），画风无损。
+
+## 修正 2：黑龙睛（goldfish_black_moor base+evolved）
+
+保留通体黑与双凸眼，只做三处局部提亮（先在调试图上标定环位、确认压准眼环才正式施加）：
+- **眼缘**：近眼与远眼的虹膜环带亮度 ×1.32（上限 150），眼球外缘环带向钢灰 (128,134,145) 混合（base 0.30 / evolved 0.38）。base 近眼中心 (79,133)、evolved 近眼中心 (72,132)，均按高光质心＋瞳孔位置实测标定。
+- **背鳍边缘**：背鳍上缘轮廓像素向 (150,158,170) 混合 0.5、次行 0.25，形成一道细亮边。
+- **双尾间隙**：沿尾鳍中部分裂线逐列追踪最暗行，把其上下膜面像素 ×1.3 提亮（上限 122），两叶尾之间出现一条浅色分隔缝。
+
+48px 自查（LANCZOS 实际缩放，深底/浅底各一，见 fix-comparison.png 鱼两块 48px 行）：深底下处理后双眼成两个可辨亮环、背鳍亮边与尾缝隐约可分，不再黑成一团；浅底下两版均为剪影（黑鱼本色使然），处理后眼部细节略多于处理前。提亮克制：全图亮度中位数仍在 43–44，黑鱼没有洗成灰鱼。
+
+注：区域化提亮会把同一源色按区域拆成多个新色，提亮后不透明区色数一度涨到 170/188——已由修正 3 的归量收回（见下），提亮效果经三方对照（原图/提亮后/归量后）确认无可见损失。
+
+## 修正 3：色数归量（8 张全做）
+
+做法：调色板取自该图不透明区——6 张图不透明色数 ≤80（59–78），直接用其精确色集作调色板，不透明区像素逐色原样保留、零改动；黑龙睛两张提亮后不透明色数超 80（170/188），改用从其不透明像素中位切分出的 80 色调色板。全图所有 alpha>0 像素（含半透明边缘）RGB 就近映射到调色板，alpha 通道原样保留，alpha=0 像素 RGB 清零。
+
+四项色数（全图 RGB / 不透明区 / 半透明边缘像素数 / 透明残色，处理前→处理后）：
+
+| 图 | 处理前 | 处理后 |
+|---|---|---|
+| dog_corgi/base | 349 / 59 / 3464 / 0 | **60 / 59 / 3464 / 0** |
+| dog_corgi/evolved | 442 / 61 / 3756 / 0 | **61 / 61 / 3756 / 0** |
+| rabbit_holland_lop/base | 343 / 60 / 3671 / 0 | **61 / 60 / 3671 / 0** |
+| rabbit_holland_lop/evolved | 343 / 61 / 3242 / 0（局部修正后 331 / 78 / 2846 / 36） | **78 / 78 / 2846 / 0** |
+| turtle_red_eared_slider/base | 325 / 61 / 3286 / 0 | **62 / 61 / 3286 / 0** |
+| turtle_red_eared_slider/evolved | 388 / 60 / 3736 / 0 | **60 / 60 / 3736 / 0** |
+| goldfish_black_moor/base | 282 / 60 / 3327 / 0（提亮后 411 / 170 / 3327 / 0） | **80 / 80 / 3327 / 0** |
+| goldfish_black_moor/evolved | 306 / 62 / 4138 / 0（提亮后 458 / 188 / 4138 / 0） | **80 / 80 / 4138 / 0** |
+
+8 张全图可见 RGB 均 ≤80，达成 ≤90 目标；透明残色全部归零；半透明边缘像素数不变（alpha 未动）。
+
+**锁定项执行情况**：柯基、红耳龟只参加本项归量且用的是精确色集调色板，不透明区画面逐像素未变，仅半透明边缘 RGB 被吸附到既有色，造型画风零改动（finals 总览逐张看过，腮红、花纹、壳纹均在）。垂耳兔初形同理。
+
+**红线**：无任何一张触发回退。8 张归量后逐张看图（256 原尺寸＋48/96 缩放、深浅双底，见 fix-comparison.png），腮红、渐变、毛色/壳纹层次均未被压平，无变脏变平。黑龙睛两张虽走了 80 色中位切分调色板，三方对照下与提亮后版本肉眼无差，古铜光泽保留。
+
+## verify 复核（process.py verify，输出原文）
+
+注：verify 会把批次目录下所有子目录当成组扫描，运行前将 prefix-backup 临时移出批次目录、验毕原样移回，避免备份目录被误报。
+
+```
+    colors[dog_corgi/base.png]: full_rgb=60 opaque=59 semi_edge_px=3464 semi_colors=26 transparent_residual_px=0
+PASS dog_corgi/base.png
+    colors[dog_corgi/evolved.png]: full_rgb=61 opaque=61 semi_edge_px=3756 semi_colors=39 transparent_residual_px=0
+PASS dog_corgi/evolved.png
+    colors[goldfish_black_moor/base.png]: full_rgb=80 opaque=80 semi_edge_px=3327 semi_colors=47 transparent_residual_px=0
+PASS goldfish_black_moor/base.png
+    colors[goldfish_black_moor/evolved.png]: full_rgb=80 opaque=80 semi_edge_px=4138 semi_colors=71 transparent_residual_px=0
+PASS goldfish_black_moor/evolved.png
+    colors[rabbit_holland_lop/base.png]: full_rgb=61 opaque=60 semi_edge_px=3671 semi_colors=18 transparent_residual_px=0
+PASS rabbit_holland_lop/base.png
+    colors[rabbit_holland_lop/evolved.png]: full_rgb=78 opaque=78 semi_edge_px=2846 semi_colors=33 transparent_residual_px=0
+PASS rabbit_holland_lop/evolved.png
+    colors[turtle_red_eared_slider/base.png]: full_rgb=62 opaque=61 semi_edge_px=3286 semi_colors=26 transparent_residual_px=0
+PASS turtle_red_eared_slider/base.png
+    colors[turtle_red_eared_slider/evolved.png]: full_rgb=60 opaque=60 semi_edge_px=3736 semi_colors=48 transparent_residual_px=0
+PASS turtle_red_eared_slider/evolved.png
+verify done: 4 items, 0 failures
+```
+
+## 交付物
+- 修正后成品已原位更新：4 组 base.png / evolved.png（manifest、originals 未动）。
+- `fix-comparison.png`：8 张 ×（处理前/处理后 × 48/96/256 × 深底/浅底）并排对照，带标注。
+- `prefix-backup/`：处理前 4 组完整留底。
+- 本报告。中间工作文件（调试标定图、三方对照、逐图指标 JSON）在 `asset-intake-work/fix-scratch/`。

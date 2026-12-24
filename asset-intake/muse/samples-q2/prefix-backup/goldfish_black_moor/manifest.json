@@ -1,0 +1,11 @@
+{
+ "assetId": "goldfish_black_moor",
+ "bodyType": "aquatic",
+ "breed": "Black Moor Goldfish",
+ "breedCn": "黑龙睛金鱼",
+ "coat": "all black, telescope eyes, flowing double tail",
+ "license": "Original generated artwork created for this project; commercial use by the project owner. No third-party material used.",
+ "source": "AI-generated original via OpenAI API (gpt-image-2, style-anchored edit), post-processed locally",
+ "species": "goldfish",
+ "version": "q-sample-1"
+}
