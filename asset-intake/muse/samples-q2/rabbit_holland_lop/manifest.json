@@ -1,0 +1,11 @@
+{
+ "assetId": "rabbit_holland_lop",
+ "bodyType": "land",
+ "breed": "Holland Lop",
+ "breedCn": "荷兰垂耳兔",
+ "coat": "cream white with light orange patches",
+ "license": "Original generated artwork created for this project; commercial use by the project owner. No third-party material used.",
+ "source": "AI-generated original via OpenAI API (gpt-image-2, style-anchored edit), post-processed locally",
+ "species": "rabbit",
+ "version": "q-sample-1"
+}
