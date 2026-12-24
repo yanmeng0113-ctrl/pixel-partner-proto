@@ -1,0 +1,11 @@
+{
+ "assetId": "dog_chow_chow",
+ "bodyType": "land",
+ "breed": "Chow Chow",
+ "breedCn": "松狮犬",
+ "coat": "red lion mane",
+ "license": "Original generated artwork created for this project; commercial use by the project owner. No third-party material used.",
+ "source": "AI-generated original via OpenAI API (gpt-image-2, style-anchored edit), post-processed locally",
+ "species": "dog",
+ "version": "q-redo-1"
+}
