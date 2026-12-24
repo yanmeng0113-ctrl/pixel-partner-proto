@@ -1,11 +1,1 @@
-{
-  "assetId": "cat_maine_coon",
-  "species": "cat",
-  "breed": "Maine Coon",
-  "breedCn": "缅因猫",
-  "coat": "brown tabby longhair",
-  "bodyType": "land",
-  "version": "1.0",
-  "source": "AI-generated original via OpenAI API (gpt-image-1 family), post-processed locally",
-  "license": "Original generated artwork created for this project; commercial use by the project owner. No third-party material used."
-}
+{"assetId":"cat_maine_coon","bodyType":"land","breed":"Maine Coon","breedCn":"缅因猫","coat":"brown tabby longhair","license":"Original generated artwork created for this project; commercial use by the project owner. No third-party material used.","source":"AI-generated original via OpenAI API (gpt-image-2, style-anchored edit), post-processed locally","species":"cat","version":"q-sample-1"}
