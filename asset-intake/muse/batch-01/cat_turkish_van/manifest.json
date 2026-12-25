@@ -1,0 +1,11 @@
+{
+ "assetId": "cat_turkish_van",
+ "bodyType": "land",
+ "breed": "Turkish Van",
+ "breedCn": "土耳其梵猫",
+ "coat": "white with red tabby head and tail",
+ "license": "Original generated artwork created for this project; commercial use by the project owner. No third-party material used.",
+ "source": "AI-generated original via OpenAI API (gpt-image-2, style-anchored edit), post-processed locally",
+ "species": "cat",
+ "version": "q-redo-1"
+}

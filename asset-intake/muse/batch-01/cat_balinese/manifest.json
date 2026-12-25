@@ -1,0 +1,11 @@
+{
+ "assetId": "cat_balinese",
+ "bodyType": "land",
+ "breed": "Balinese",
+ "breedCn": "巴厘猫",
+ "coat": "seal point longhair",
+ "license": "Original generated artwork created for this project; commercial use by the project owner. No third-party material used.",
+ "source": "AI-generated original via OpenAI API (gpt-image-2, style-anchored edit), post-processed locally",
+ "species": "cat",
+ "version": "q-redo-1"
+}

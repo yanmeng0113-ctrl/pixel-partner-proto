@@ -1,0 +1,11 @@
+{
+ "assetId": "cat_exotic_shorthair",
+ "bodyType": "land",
+ "breed": "Exotic Shorthair",
+ "breedCn": "加菲猫（异国短毛猫）",
+ "coat": "orange tabby short plush",
+ "license": "Original generated artwork created for this project; commercial use by the project owner. No third-party material used.",
+ "source": "AI-generated original via OpenAI API (gpt-image-2, style-anchored edit), post-processed locally",
+ "species": "cat",
+ "version": "q-redo-1"
+}
