@@ -27,3 +27,7 @@
   - dog_scottish_terrier 初形＋进化形：本地强化胡须/眉毛/前足轮廓。
 - 锚图勘误（Zeno 指出、国强核实认账）：首轮狗进化锚误用 PE-01——该图实为橘猫进化形；狗进化形锚应为 PE-02（金毛进化形）。本轮 5 张重绘已改锚 PE-02，PIPELINE 与 INDEX 引用同步更正。
 - 7 组 manifest version 更新为 q-redo-1-fix1；旧图留档同猫批口径。总览与 48/96 深浅对比图已按新图重出。
+
+## 二轮补正（Zeno 二轮意见后，2026-12-25）
+- 纽芬兰、苏格兰梗各 base/evolved 按二轮口径从 prefix-zeno 原画重做：废弃首轮水平带硬切，改沿形状椭圆勾亮＋轮廓内缘光、高斯羽化无硬边；提亮行间最大跳变由 16.6–20.1 降至 2.1–3.8，色带零残留；色数 65–69，Alpha 与透明区与原画逐字节一致。详见 zeno-fix2/FIX-REPORT-V2.md 与同目录对照图（非导包文件）。
+- 2 组 manifest version 更新为 q-redo-1-fix2；首轮版以 base-fix1.png / evolved-fix1.png 留档。
