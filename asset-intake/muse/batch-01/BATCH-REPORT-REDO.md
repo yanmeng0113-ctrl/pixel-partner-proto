@@ -27,3 +27,7 @@
   - cat_oriental_shorthair 初形＋进化形：本地处理（零生成）——保黑毛，内缘与腿尾加冷灰亮阶，深底 #182232 下 48px 腿尾可辨；无全身白描边。
 - 3 组 manifest version 更新为 q-redo-1-fix1；旧图以 evolved-prefix-zeno.png / base-prefix-zeno.png 与 originals/raw_evolved_v1.png 留档。
 - 总览与 48/96 深浅对比图已按新图重出。
+
+## 二轮补正（Zeno 二轮意见后，2026-12-25）
+- 东方短毛 base/evolved 按二轮口径从 prefix-zeno 原画重做：腿部改纵向渐变掩膜＋尾部勾亮（绿灰色系轻冷化），废弃首轮水平色带；深底 48px 腿尾中位对比 1.34→2.11 / 1.36→2.00，提亮行间最大跳变 21.1/19.1→3.4/4.2，色带零残留；色数 61/61，Alpha 与透明区与原画逐字节一致。详见 zeno-fix2/FIX-REPORT-V2.md 与同目录 48/256 深浅对照图（非导包文件）。
+- manifest version 更新为 q-redo-1-fix2；首轮版以 base-fix1.png / evolved-fix1.png 留档。
